@@ -2689,6 +2689,34 @@ static void prv_menu_ops_tap(void *w, GPoint point_on_screen) {
   menu_layer_touch_handle_tap((MenuLayer *)w, point_on_screen);
 }
 
+static void prv_menu_ops_long_press(void *w, GPoint point_on_screen) {
+  MenuLayer *menu_layer = w;
+  if (!menu_layer->callbacks.select_long_click || menu_layer->touch_tap_swallow) {
+    return;
+  }
+  prv_menu_touch_settle(menu_layer);
+  GRect scroll_frame;
+  layer_get_global_frame(&menu_layer->scroll_layer.layer, &scroll_frame);
+  const int16_t offset_y = scroll_layer_get_content_offset(&menu_layer->scroll_layer).y;
+  MenuIndex index;
+  if (!menu_layer_touch_find_row_at_content_y(
+          menu_layer, point_on_screen.y - scroll_frame.origin.y - offset_y, &index)) {
+    return;
+  }
+  // Select the row under the finger, then do what a long click of Select does
+  if (menu_index_compare(&index, &menu_layer->selection.index) != 0) {
+    const MenuIndex final = prv_menu_run_will_change(menu_layer, index);
+    if (menu_index_compare(&final, &index) != 0) {
+      return;
+    }
+    menu_layer_set_selected_index(menu_layer, final, MenuRowAlignCenter, false /* animated */);
+  }
+  menu_layer->double_tap_armed = false;
+  graphics_input_haptic(GraphicsHaptic_TouchTick);
+  menu_layer->callbacks.select_long_click(menu_layer, &menu_layer->selection.index,
+                                          menu_layer->callback_context);
+}
+
 static void prv_menu_ops_swipe(void *w, SwipeDirection dir) {
   menu_layer_touch_handle_swipe((MenuLayer *)w, dir);
 }
@@ -2703,6 +2731,7 @@ static const TouchNavWidgetOps s_menu_touch_nav_ops = {
   .pan_snap = prv_menu_ops_pan_snap,
   .pan_cancel = prv_menu_ops_pan_cancel,
   .tap = prv_menu_ops_tap,
+  .long_press = prv_menu_ops_long_press,
   .swipe = prv_menu_ops_swipe,
 };
 
