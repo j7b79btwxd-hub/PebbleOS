@@ -1,0 +1,54 @@
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include <pbl/util/uuid.h>
+
+#include <pebble/applib/graphics/gtypes.h>
+
+//! Number of entries kept in the recent list
+#define RECENT_APPS_MAX 3
+
+//! Record a user launch of an installed app, moving it to the front of the list.
+//! @param uuid The app's UUID
+void recent_apps_record_launch(const Uuid *uuid);
+
+//! @param index 0 is the most recent app
+//! @return The app at index, or false if there is no entry at that index
+bool recent_apps_get(size_t index, Uuid *uuid_out);
+
+//! @return The number of entries in the recent list
+size_t recent_apps_count(void);
+
+//! Size of a stored screenshot. On a round display only the pixels inside its circle are kept.
+#define RECENT_APPS_THUMB_W PBL_IF_ROUND_ELSE(140, 104)
+#define RECENT_APPS_THUMB_H PBL_IF_ROUND_ELSE(140, 118)
+
+//! Store a downscaled copy of an app's last frame, taken when the app closes.
+//! Ignored if the app is not in the recent list or the framebuffer format is unsupported.
+//! @param uuid The app's UUID
+//! @param framebuffer The app's framebuffer as a bitmap (native 8-bit format)
+void recent_apps_capture_thumbnail(const Uuid *uuid, const GBitmap *framebuffer);
+
+//! Reads a stored screenshot row by row, from the top
+typedef struct RecentAppsThumbReader {
+  const uint8_t *data;
+  uint8_t run;   //!< pixels left in the current run
+  uint8_t value; //!< color of the current run
+  uint8_t scale; //!< 1, or 2 for a screenshot kept at half the size
+  int16_t row;
+} RecentAppsThumbReader;
+
+//! @return False if there is no screenshot for the entry at index
+bool recent_apps_thumb_open(size_t index, RecentAppsThumbReader *reader);
+
+//! Decode the next row. Pixels outside the circle are clear.
+//! @param out RECENT_APPS_THUMB_W bytes
+void recent_apps_thumb_read_row(RecentAppsThumbReader *reader, uint8_t *out);
+
+//! @return Half the width of the circle of diameter d at row y, 0 outside of it
+int16_t recent_apps_circle_half_width(int16_t d, int16_t y);
