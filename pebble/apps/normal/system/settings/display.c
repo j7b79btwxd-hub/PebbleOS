@@ -4,6 +4,7 @@
 #include "display.h"
 
 #include "content_size.h"
+#include "motion_test.h"
 #include "window.h"
 
 #include <stdio.h>
@@ -717,6 +718,7 @@ enum SettingsDisplayItem {
   SettingsDisplayBacklightSettings,
 #ifdef CONFIG_SENSOR_ACCEL
   SettingsDisplayWake,
+  SettingsDisplayMotionTest,
 #endif
 #endif
 #ifdef CONFIG_TOUCH
@@ -746,7 +748,7 @@ static bool prv_display_item_is_visible(uint16_t item) {
     return backlight_get_preset() == BacklightPreset_Advanced;
   }
 #ifdef CONFIG_SENSOR_ACCEL
-  if (item == SettingsDisplayWake) {
+  if (item == SettingsDisplayWake || item == SettingsDisplayMotionTest) {
     return backlight_is_enabled();
   }
 #endif
@@ -793,6 +795,9 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
 #ifdef CONFIG_SENSOR_ACCEL
     case SettingsDisplayWake:
       prv_wake_menu_push((SettingsDisplayData *)context);
+      break;
+    case SettingsDisplayMotionTest:
+      settings_motion_test_push();
       break;
 #endif
 #endif
@@ -856,6 +861,9 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
     case SettingsDisplayWake:
       title = pbl_i18n_noop("Wake Gesture");
       subtitle = s_wake_labels[prv_wake_get_selection_index()];
+      break;
+    case SettingsDisplayMotionTest:
+      title = pbl_i18n_noop("Motion Test");
       break;
 #endif
 #endif
