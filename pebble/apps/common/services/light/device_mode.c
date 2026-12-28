@@ -1,0 +1,176 @@
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include <string.h>
+
+#include <pebble/services/accel_manager.h>
+#include <pebble/services/device_mode.h>
+#include <pebble/services/notifications/alerts_preferences_private.h>
+#include <pebble/services/notifications/do_not_disturb.h>
+#include <pebble/services/persist.h>
+#include <pebble/services/vibe_pattern.h>
+#include <pebble/shell/prefs.h>
+
+//! Persist store for watch-local settings, not synced with the phone
+static const Uuid s_mode_store_uuid = {
+  0x8d, 0x2b, 0x4e, 0x19, 0x7a, 0x3c, 0x4f, 0x60, 0xb1, 0x52, 0x0e, 0x9d, 0x6c, 0x37, 0x21, 0xf4,
+};
+#define DEVICE_MODE_KEY   1
+#define MODE_SETTINGS_KEY 2
+
+//! Not changed by the user yet
+#define SETTING_DEFAULT UINT8_MAX
+static uint8_t s_settings[DeviceModeCount][ModeSettingCount];
+static bool s_ready;
+
+// Quiet is never stored: it comes from Quiet Time. Stored modes are Normal, Theater or Sleep.
+static DeviceMode s_stored = DeviceModeNormal;
+
+static void prv_store(DeviceMode mode) {
+  s_stored = mode;
+  uint8_t value = (uint8_t)mode;
+  persist_service_set(&s_mode_store_uuid, DEVICE_MODE_KEY, &value, sizeof(value));
+}
+
+void device_mode_init(void) {
+  // Kept open for the life of the firmware
+  persist_service_client_open(&s_mode_store_uuid);
+  if (persist_service_get(&s_mode_store_uuid, MODE_SETTINGS_KEY, s_settings, sizeof(s_settings)) !=
+      0) {
+    memset(s_settings, SETTING_DEFAULT, sizeof(s_settings));
+  }
+  s_ready = true;
+  prv_store(DeviceModeNormal);
+  if (do_not_disturb_is_manually_enabled()) {
+    do_not_disturb_set_manually_enabled(false);
+  }
+  device_mode_changed();
+}
+
+DeviceMode device_mode_get(void) {
+  if (do_not_disturb_is_active()) {
+    return DeviceModeQuiet;
+  }
+  return s_stored;
+}
+
+void device_mode_set(DeviceMode mode) {
+  if (mode == DeviceModeQuiet) {
+    prv_store(DeviceModeNormal);
+    do_not_disturb_set_manually_enabled(true);
+    device_mode_changed();
+    return;
+  }
+  prv_store(mode);
+  if (do_not_disturb_is_manually_enabled()) {
+    do_not_disturb_set_manually_enabled(false);
+  }
+  device_mode_changed();
+}
+
+void device_mode_handle_quiet_time_started(void) {
+  if (s_stored != DeviceModeNormal) {
+    prv_store(DeviceModeNormal);
+  }
+}
+
+bool device_mode_allows_sound(bool critical) {
+  switch (device_mode_get()) {
+    case DeviceModeTheater:
+      return false;
+    case DeviceModeSleep:
+      return critical;
+    default:
+      // Normal and Quiet: Quiet Time rules still apply in the speaker service
+      return true;
+  }
+}
+
+bool device_mode_allows_auto_light(void) {
+  const DeviceMode mode = device_mode_get();
+  return mode == DeviceModeNormal || mode == DeviceModeQuiet;
+}
+
+bool device_mode_allows_alert_vibration(void) {
+  return device_mode_get() != DeviceModeSleep;
+}
+
+static uint8_t prv_get_default(DeviceMode mode, ModeSetting setting) {
+  switch (setting) {
+    case ModeSettingBrightness:
+      switch (mode) {
+        case DeviceModeQuiet:
+          return device_mode_get_setting(DeviceModeNormal, setting);
+        case DeviceModeTheater:
+          return ModeBrightnessOff;
+        case DeviceModeSleep:
+          return ModeBrightnessMin;
+        default:
+          return ModeBrightnessAuto;
+      }
+    case ModeSettingWake:
+      return mode == DeviceModeQuiet && backlight_is_motion_enabled() &&
+             alerts_preferences_dnd_get_motion_backlight();
+    case ModeSettingVibration:
+      return shell_prefs_get_vibe_level();
+    case ModeSettingCalls:
+      if (mode == DeviceModeQuiet) {
+        return (alerts_preferences_dnd_get_mask() & AlertMaskPhoneCalls) != 0;
+      }
+      return mode != DeviceModeSleep;
+    default:
+      return true;
+  }
+}
+
+uint8_t device_mode_get_setting(DeviceMode mode, ModeSetting setting) {
+  // Normal shares these with the Settings app
+  if (mode == DeviceModeNormal && setting == ModeSettingWake) {
+    return backlight_is_motion_enabled();
+  }
+  if (mode == DeviceModeNormal && setting == ModeSettingVibration) {
+    return shell_prefs_get_vibe_level();
+  }
+  const uint8_t value = s_settings[mode][setting];
+  return (value == SETTING_DEFAULT) ? prv_get_default(mode, setting) : value;
+}
+
+void device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value) {
+  if (mode == DeviceModeNormal && setting == ModeSettingWake) {
+    backlight_set_motion_enabled(value);
+  } else if (mode == DeviceModeNormal && setting == ModeSettingVibration) {
+    shell_prefs_set_vibe_level(value);
+  } else {
+    s_settings[mode][setting] = value;
+    persist_service_set(&s_mode_store_uuid, MODE_SETTINGS_KEY, s_settings, sizeof(s_settings));
+  }
+  device_mode_changed();
+}
+
+ModeBrightness device_mode_get_brightness(void) {
+  if (!s_ready) {
+    return ModeBrightnessAuto;
+  }
+  return (ModeBrightness)device_mode_get_setting(device_mode_get(), ModeSettingBrightness);
+}
+
+bool device_mode_wakes_on_motion(void) {
+  return s_ready && device_mode_get_setting(device_mode_get(), ModeSettingWake);
+}
+
+bool device_mode_vibrates_for_calls(bool by_default) {
+  const DeviceMode mode = device_mode_get();
+  if (s_settings[mode][ModeSettingCalls] == SETTING_DEFAULT) {
+    return by_default && mode != DeviceModeSleep;
+  }
+  return s_settings[mode][ModeSettingCalls];
+}
+
+void device_mode_changed(void) {
+  if (!s_ready) {
+    return;
+  }
+  // The accelerometer only looks for movements when they light the display
+  accel_manager_set_motion_backlight_enabled(device_mode_wakes_on_motion());
+  vibe_pattern_set_level(device_mode_get_setting(device_mode_get(), ModeSettingVibration));
+}

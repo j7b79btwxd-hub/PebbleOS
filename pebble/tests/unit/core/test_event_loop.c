@@ -54,9 +54,8 @@ FAKE_VOID_FUNC(battery_state_handle_connection_event, bool);
 FAKE_VOID_FUNC(light_enable_interaction, bool);
 FAKE_VOID_FUNC(light_handle_motion);
 FAKE_VOID_FUNC(stationary_handle_battery_connection_change_event);
-FAKE_VALUE_FUNC(bool, backlight_is_motion_enabled);
+FAKE_VALUE_FUNC(bool, device_mode_wakes_on_motion);
 FAKE_VALUE_FUNC(bool, do_not_disturb_is_active);
-FAKE_VALUE_FUNC(bool, alerts_preferences_dnd_get_motion_backlight);
 FAKE_VALUE_FUNC(bool, alerts_preferences_dnd_get_touch_backlight);
 FAKE_VALUE_FUNC(BacklightTouchWake, backlight_get_touch_wake);
 FAKE_VOID_FUNC(light_enable, bool);
@@ -132,9 +131,8 @@ FAKE_VOID_FUNC(modal_manager_event_loop_upkeep);
   FAKE(light_enable_interaction)                          \
   FAKE(light_handle_motion)                               \
   FAKE(stationary_handle_battery_connection_change_event) \
-  FAKE(backlight_is_motion_enabled)                       \
+  FAKE(device_mode_wakes_on_motion)                       \
   FAKE(do_not_disturb_is_active)                          \
-  FAKE(alerts_preferences_dnd_get_motion_backlight)       \
   FAKE(alerts_preferences_dnd_get_touch_backlight)        \
   FAKE(backlight_get_touch_wake)                          \
   FAKE(light_enable)                                      \
@@ -633,17 +631,10 @@ PBL_TEST(event_loop, shake_backlight) {
   prv_publish(&accel_motion_backlight_chan, nullptr);
   pbl_test_assert_eq(light_handle_motion_fake.call_count, 0);
 
-  backlight_is_motion_enabled_fake.return_val = true;
+  // The setting of the current mode decides
+  device_mode_wakes_on_motion_fake.return_val = true;
   prv_publish(&accel_motion_backlight_chan, nullptr);
   pbl_test_assert_eq(light_handle_motion_fake.call_count, 1);
-
-  // Do not disturb suppresses it unless allowed.
-  do_not_disturb_is_active_fake.return_val = true;
-  prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_handle_motion_fake.call_count, 1);
-  alerts_preferences_dnd_get_motion_backlight_fake.return_val = true;
-  prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_handle_motion_fake.call_count, 2);
 }
 
 PBL_TEST(event_loop, gesture_wake) {

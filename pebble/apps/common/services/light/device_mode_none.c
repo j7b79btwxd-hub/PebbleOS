@@ -1,0 +1,23 @@
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+// Firmware without notifications, e.g. recovery: always in Normal mode
+
+#include <pebble/services/device_mode.h>
+#include <pebble/shell/prefs.h>
+
+bool device_mode_allows_sound(bool critical) {
+  return true;
+}
+
+bool device_mode_allows_auto_light(void) {
+  return true;
+}
+
+ModeBrightness device_mode_get_brightness(void) {
+  return ModeBrightnessAuto;
+}
+
+bool device_mode_wakes_on_motion(void) {
+  return backlight_is_motion_enabled();
+}

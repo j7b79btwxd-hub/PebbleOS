@@ -136,7 +136,8 @@ void light_enable_respect_settings(bool enable);
  */
 //! Light the backlight for an interaction.
 //! @param user_initiated True when the user pressed a button or touched the screen. False for
-//!        automatic lighting (notifications, raise/shake, wake gesture, connection events).
+//!        automatic lighting (notifications, raise/shake, wake gesture, connection events). In
+//!        theater mode, only user-initiated lighting is allowed.
 void light_enable_interaction(bool user_initiated);
 
 //! The accelerometer detected a movement. Lights the screen if the watch ends up held to be read.
@@ -144,6 +145,10 @@ void light_handle_motion(void);
 
 //! Light the display because the watch moved. The caller checks that the mode allows it.
 void light_motion_wake(void);
+
+//! Let the running app light the display, at the minimum brightness, in modes that keep it dark.
+//! Ends with the app.
+void light_set_lit_in_dark_modes(bool lit);
 
 //! @internal
 //! Light the screen as the watch is held up, and keep it on until it is lowered. Lowering it turns

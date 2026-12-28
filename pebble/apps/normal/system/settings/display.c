@@ -21,6 +21,7 @@
 #include <pebble/apps/system/settings/option_menu.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/resource/language_pack.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/language_pack.h>
 #include <pebble/services/light.h>
 #include <pebble/shell/prefs.h>
@@ -127,6 +128,11 @@ static void prv_text_size_menu_push(SettingsDisplayData *data) {
 }
 
 #ifdef CONFIG_BACKLIGHT
+//! A brightness set here applies again, whatever was chosen in the control center
+static void prv_use_auto_brightness(void) {
+  device_mode_set_setting(DeviceModeNormal, ModeSettingBrightness, ModeBrightnessAuto);
+}
+
 // Intensity Settings
 /////////////////////////////
 
@@ -155,6 +161,7 @@ static int prv_intensity_get_selection_index() {
 }
 
 static void prv_intensity_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  prv_use_auto_brightness();
   backlight_set_intensity(s_intensity_values[selection]);
   app_window_stack_remove(&option_menu->window, true /*animated*/);
 }
@@ -352,6 +359,7 @@ static const char *s_dynamic_mode_labels[BacklightDynamicModeCount] = {
 };
 
 static void prv_dynamic_mode_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  prv_use_auto_brightness();
   light_set_dynamic_mode((BacklightDynamicMode)selection);
   app_window_stack_remove(&option_menu->window, true /* animated */);
 }
@@ -379,6 +387,7 @@ static const char *s_backlight_preset_labels[BacklightPresetCount] = {
 };
 
 static void prv_preset_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  prv_use_auto_brightness();
   backlight_set_preset((BacklightPreset)selection);
   if (selection != BacklightPreset_Advanced) {
     // Briefly turn the light on so the user sees the new preset's brightness.

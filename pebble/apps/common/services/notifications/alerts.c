@@ -7,6 +7,7 @@
 
 #include <pebble/core/low_power.h>
 #include <pebble/services/battery/battery_charger.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/firmware_update.h>
 #include <pebble/services/notifications/alerts.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
@@ -124,5 +125,6 @@ void alerts_set_notification_vibe_timestamp() {
 void alerts_init() {
   alerts_preferences_init();
   do_not_disturb_init();
+  device_mode_init();
   vibe_intensity_init();
 }

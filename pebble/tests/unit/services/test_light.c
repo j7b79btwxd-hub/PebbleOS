@@ -14,6 +14,7 @@
 #include <fake_rtc.h>
 #include <fake_work.h>
 #include <pbl_test.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 
 // Stubs
@@ -104,6 +105,10 @@ uint32_t backlight_get_timeout_ms(void) {
   return s_backlight_timeout_ms;
 }
 // Buttons and touches light the screen for as long as the rest
+static ModeBrightness s_mode_brightness;
+ModeBrightness device_mode_get_brightness(void) {
+  return s_mode_brightness;
+}
 uint32_t backlight_get_manual_timeout_ms(void) {
   return s_backlight_timeout_ms;
 }
@@ -581,4 +586,36 @@ PBL_TEST(light, day_night_clock_change_retints_lit_backlight) {
   prv_set_time_of_day(23, 0);
   light_handle_clock_change();
   pbl_test_assert_eq(s_backlight_color, s_night_color);
+}
+
+// Nothing lights the display in a dark mode, except for the app that may.
+PBL_TEST(light, dark_mode_blocks_every_light) {
+  s_mode_brightness = ModeBrightnessOff;
+  light_button_pressed();
+  pbl_test_assert(!light_is_on());
+  light_button_released();
+  light_enable_interaction(true);
+  pbl_test_assert(!light_is_on());
+  light_enable(true);
+  pbl_test_assert(!light_is_on());
+  light_enable(false);
+
+  light_set_lit_in_dark_modes(true);
+  light_enable_interaction(true);
+  pbl_test_assert(light_is_on());
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 1);
+
+  light_reset_user_controlled_by_task(PebbleTask_App);
+  pbl_test_assert(!light_is_on());
+  s_mode_brightness = ModeBrightnessAuto;
+}
+
+PBL_TEST(light, mode_brightness_max_and_min) {
+  s_mode_brightness = ModeBrightnessMax;
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 100);
+  s_mode_brightness = ModeBrightnessMin;
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 1);
+  s_mode_brightness = ModeBrightnessAuto;
 }

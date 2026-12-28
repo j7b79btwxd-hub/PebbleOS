@@ -5,6 +5,7 @@
 #include <pbl/drivers/backlight.h>
 
 #include <pebble/services/clock.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/services/light_level.h>
 #ifdef CONFIG_BACKLIGHT_HAS_COLOR
@@ -84,6 +85,8 @@ static bool s_user_controlled_state;
 static bool s_user_lit;
 // The watch is held up to be read, which keeps the light on
 static bool s_raised;
+//! The app may light the display even in a mode that keeps it dark
+static bool s_lit_in_dark_modes;
 static PebbleTask s_user_controlled_task;
 
 //! True while a touch is holding the backlight on. Lets app teardown release a
@@ -327,8 +330,10 @@ static bool prv_als_is_light(void) {
 }
 
 static void light_timer_callback(struct pbl_work *work) {
+  // Outside of the lock, as it asks another service
+  const bool wakes = device_mode_wakes_on_motion();
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
-  if (s_raised && s_light_state == LIGHT_STATE_ON_TIMED) {
+  if (s_raised && wakes && s_light_state == LIGHT_STATE_ON_TIMED) {
     // Still held up: from here on it is the raise that keeps the light on
     s_user_lit = false;
     prv_change_state(LIGHT_STATE_ON_TIMED);
@@ -338,7 +343,7 @@ static void light_timer_callback(struct pbl_work *work) {
   pbl_mutex_unlock(&s_mutex);
 }
 
-static uint8_t prv_backlight_get_intensity(void) {
+static uint8_t prv_get_user_intensity(void) {
   // low_power_mode backlight intensity (25% of max brightness)
   const uint8_t backlight_low_power_intensity = 25;
 
@@ -374,6 +379,23 @@ static uint8_t prv_backlight_get_intensity(void) {
 #endif
 
   return backlight_get_intensity();
+}
+
+static uint8_t prv_backlight_get_intensity(void) {
+  switch (device_mode_get_brightness()) {
+    case ModeBrightnessMax:
+      return low_power_is_active() ? prv_get_user_intensity() : 100;
+    case ModeBrightnessMin:
+    case ModeBrightnessOff: // lit on request only
+      return 1;
+    default:
+      return prv_get_user_intensity();
+  }
+}
+
+//! The mode keeps the display dark, whatever asks for light
+static bool prv_mode_is_dark(void) {
+  return !s_lit_in_dark_modes && device_mode_get_brightness() == ModeBrightnessOff;
 }
 
 static void prv_update_intensity_analytics(uint8_t new_intensity_pct) {
@@ -574,6 +596,9 @@ static uint32_t prv_timed_duration_ms(void) {
 
 static void prv_change_state(BacklightState new_state) {
   BacklightState old_state = s_light_state;
+  if ((new_state == LIGHT_STATE_ON || new_state == LIGHT_STATE_ON_TIMED) && prv_mode_is_dark()) {
+    new_state = LIGHT_STATE_OFF;
+  }
   s_light_state = new_state;
 
   // Calculate the new brightness and reset any timers based on our state.
@@ -789,11 +814,23 @@ static void prv_light_up(bool user_initiated) {
 }
 
 void light_enable_interaction(bool user_initiated) {
-  prv_light_up(user_initiated);
+  // Some modes block automatic lighting; button and touch interaction still light the screen
+  if (user_initiated || device_mode_allows_auto_light()) {
+    prv_light_up(user_initiated);
+  }
 }
 
 void light_motion_wake(void) {
   prv_light_up(false /* user_initiated */);
+}
+
+void light_set_lit_in_dark_modes(bool lit) {
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  s_lit_in_dark_modes = lit;
+  if (!lit && s_light_state != LIGHT_STATE_OFF && prv_mode_is_dark()) {
+    prv_change_state(LIGHT_STATE_OFF);
+  }
+  pbl_mutex_unlock(&s_mutex);
 }
 
 bool light_set_raised(bool raised) {
@@ -855,6 +892,9 @@ void light_enable_respect_settings(bool enable) {
 }
 
 void light_reset_user_controlled_by_task(PebbleTask task) {
+  if (task == PebbleTask_App) {
+    light_set_lit_in_dark_modes(false);
+  }
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
 
   if (s_user_controlled_state && s_user_controlled_task == task) {

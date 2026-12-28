@@ -21,6 +21,7 @@
 #include <pebble/resource/language_pack.h>
 #include <pebble/resource/system_resource.h>
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/hrm/hrm_manager.h>
 #include <pebble/services/language_pack.h>
 #include <pebble/services/light.h>
@@ -550,6 +551,7 @@ static bool prv_set_s_backlight_wake_gesture(uint8_t *gesture) {
 static bool prv_set_s_backlight_motion_enabled(bool *enabled) {
   s_backlight_motion_enabled = *enabled;
   accel_manager_set_motion_backlight_enabled(*enabled);
+  device_mode_changed();
   return true;
 }
 
