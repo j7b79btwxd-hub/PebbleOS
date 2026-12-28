@@ -14,6 +14,7 @@
 typedef struct RecentCard {
   AppInstallId id;
   Uuid uuid;
+  uint32_t place; //!< where the app was left
   uint8_t *thumb; //!< screenshot, may be NULL
   size_t thumb_len;
   KinoReel *icon; //!< may be NULL

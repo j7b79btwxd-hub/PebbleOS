@@ -13,6 +13,8 @@
 
 #include <pebble/applib/app_malloc.h>
 #include <pebble/graphics/draw/gcolor_definitions.h>
+#include <pebble/process_management/app_manager.h>
+#include <pebble/process_management/process_manager.h>
 #include <pebble/process_management/recent_apps.h>
 
 //! Most bytes a screenshot may use. A busier one is kept at half the size.
@@ -23,6 +25,7 @@ typedef struct {
   //! Run-length encoded screenshot: a scale byte, then (run, color) pairs. NULL if in storage.
   uint8_t *thumb;
   size_t thumb_len; //!< 0 without a screenshot
+  uint32_t place;   //!< Where the app was left, 0 for its start
   uint8_t file;     //!< Number of the entry's file, which no other entry has
 } RecentApp;
 
@@ -32,6 +35,8 @@ static RecentApp s_recent[RECENT_APPS_MAX] = {
 };
 static_assert(RECENT_APPS_MAX == 5, "Every entry needs a file number");
 static size_t s_count;
+//! Place of the running app when Back was pressed
+static uint32_t s_held_place;
 //! Main records, the system work queue stores, and the launcher reads and removes
 static PBL_MUTEX_DEFINE(s_lock);
 
@@ -114,6 +119,7 @@ void recent_apps_record_launch(const Uuid *uuid) {
   RecentApp app = s_recent[slot];
   prv_drop_thumb(&app);
   app.uuid = *uuid;
+  app.place = 0;
   memmove(&s_recent[1], &s_recent[0], slot * sizeof(s_recent[0]));
   s_recent[0] = app;
   pbl_mutex_unlock(&s_lock);
@@ -132,6 +138,41 @@ void recent_apps_remove(const Uuid *uuid) {
     s_recent[s_count] = app;
   }
   pbl_mutex_unlock(&s_lock);
+}
+
+//! Lock before. @return The entry of the running app, or NULL
+static RecentApp *prv_find_running(void) {
+  const PebbleProcessMd *md = app_manager_get_current_app_md();
+  const size_t index = md ? prv_find(&md->uuid) : s_count;
+  return (index < s_count) ? &s_recent[index] : nullptr;
+}
+
+void recent_apps_set_place(uint32_t place) {
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  RecentApp *app = prv_find_running();
+  if (app) {
+    app->place = place;
+  }
+  pbl_mutex_unlock(&s_lock);
+}
+
+void recent_apps_hold_place(void) {
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  const RecentApp *app = prv_find_running();
+  s_held_place = app ? app->place : 0;
+  pbl_mutex_unlock(&s_lock);
+}
+
+void recent_apps_restore_held_place(void) {
+  recent_apps_set_place(s_held_place);
+}
+
+uint32_t recent_apps_get_launch_place(void) {
+  if (process_manager_get_current_process_launch_reason() != APP_LAUNCH_USER) {
+    return 0;
+  }
+  // From a card, the arguments of the launch are the place
+  return (uint32_t)(uintptr_t)process_manager_get_current_process_args();
 }
 
 int16_t recent_apps_circle_half_width(int16_t d, int16_t y) {
@@ -227,7 +268,7 @@ bool recent_apps_get(size_t index, RecentAppInfo *info) {
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
   const bool found = index < s_count;
   if (found) {
-    *info = (RecentAppInfo){.uuid = s_recent[index].uuid};
+    *info = (RecentAppInfo){.uuid = s_recent[index].uuid, .place = s_recent[index].place};
   }
   pbl_mutex_unlock(&s_lock);
   return found;

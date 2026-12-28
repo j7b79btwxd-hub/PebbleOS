@@ -594,6 +594,7 @@ static void prv_launch(const RecentCard *card) {
   app_manager_put_launch_app_event(&(AppLaunchEventConfig){
     .id = card->id,
     .common.reason = APP_LAUNCH_USER,
+    .common.args = (const void *)(uintptr_t)card->place,
     .common.button = BUTTON_ID_SELECT,
   });
 }
@@ -919,6 +920,7 @@ static void prv_load_cards(RecentsLayer *recents, AppMenuDataSource *data_source
       RecentCard *card = &recents->cards[recents->count++];
       card->id = node->install_id;
       card->uuid = info.uuid;
+      card->place = info.place;
       card->thumb = recent_apps_thumb_load(&info.uuid, &card->thumb_len);
       strncpy(card->name, node->name, sizeof(card->name) - 1);
       if (node->icon_resource_id != 0) {

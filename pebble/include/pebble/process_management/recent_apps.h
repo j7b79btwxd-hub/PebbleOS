@@ -22,11 +22,26 @@ void recent_apps_remove(const Uuid *uuid);
 
 typedef struct RecentAppInfo {
   Uuid uuid;
+  uint32_t place; //!< Where the app was left, for the arguments of its launch
 } RecentAppInfo;
 
 //! @param index 0 is the most recent app
 //! @return False if there is no entry at index
 bool recent_apps_get(size_t index, RecentAppInfo *info);
+
+//! Remember where the running app is, to open it there from its card. Only for system apps.
+//! @param place Up to the app, 0 for its start
+void recent_apps_set_place(uint32_t place);
+
+//! The Back button was pressed. If it stays held it closes the app, but its press already left the
+//! page that was open, so keep the place.
+void recent_apps_hold_place(void);
+
+//! The held Back button closes the running app: go back to the place of its press.
+void recent_apps_restore_held_place(void);
+
+//! @return The place to open the running app at, 0 for its start. Only for system apps.
+uint32_t recent_apps_get_launch_place(void);
 
 //! @return The number of entries in the recent list
 size_t recent_apps_count(void);
