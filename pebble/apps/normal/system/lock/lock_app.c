@@ -5,12 +5,15 @@
 #include <string.h>
 
 #include <pbl/util/math.h>
+#include <pbl/util/size.h>
 
 #include <pebble/applib/app.h>
 #include <pebble/applib/app_malloc.h>
+#include <pebble/applib/app_timer.h>
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/applib/touch_service.h>
+#include <pebble/applib/ui/vibes.h>
 #include <pebble/apps/system/lock_app.h>
 #include <pebble/graphics/ui/input.h>
 #include <pebble/graphics/ui/window_private.h>
@@ -37,6 +40,13 @@
 #define DIGIT_GAP   4
 #define BACKSPACE_W 32
 
+//! How long an entered digit shows before a dot takes its place
+#define REVEAL_MS 500
+
+//! The header blinks in red for a wrong passcode: on, off, on, off, on, off
+#define FLASH_MS    160
+#define FLASH_STEPS 6
+
 typedef enum {
   LockModeUnlock, //!< Enter the PIN to unlock
   LockModeSetup,  //!< Enter a new PIN twice to set it
@@ -52,6 +62,10 @@ typedef struct {
   char first[LOCK_PIN_LEN]; //!< First PIN in setup mode
   bool have_first;
   char message[40];
+  int8_t revealed; //!< the entered digit that shows, or -1
+  uint8_t flash_steps_left;
+  AppTimer *reveal_timer;
+  AppTimer *flash_timer;
 } LockAppData;
 
 //! Keypad order, row-major. ' ' is an empty cell.
@@ -78,6 +92,11 @@ static GRect prv_digit_rect(const LockAppData *data, int index) {
   return GRect(box.origin.x + (box.size.w - total) / 2 + index * (DIGIT_W + DIGIT_GAP),
                box.origin.y + HEADER_H - DIGIT_H - 5, index < LOCK_PIN_LEN ? DIGIT_W : BACKSPACE_W,
                DIGIT_H);
+}
+
+//! @return The header is red now. The steps left go down from an even number, so odd is off.
+static bool prv_flash_is_on(const LockAppData *data) {
+  return data->flash_steps_left > 0 && data->flash_steps_left % 2 == 0;
 }
 
 static void prv_draw_centered(GContext *ctx, const char *text, const char *font_key, int16_t font_h,
@@ -111,13 +130,18 @@ static void prv_draw_digits(GContext *ctx, const LockAppData *data) {
     const bool current = (i == data->entry.count);
     graphics_context_set_fill_color(ctx, current ? highlight : system_theme_get_bg_color());
     graphics_fill_round_rect(ctx, &rect, 6, GCornersAll);
-    if (i < data->entry.count) {
+    if (i < data->entry.count && i == data->revealed) {
+      graphics_context_set_text_color(ctx, system_theme_get_fg_color());
+      const char digit[2] = {data->entry.digits[i], '\0'};
+      prv_draw_centered(ctx, digit, FONT_KEY_GOTHIC_28_BOLD, 28, &rect);
+    } else if (i < data->entry.count) {
       graphics_context_set_fill_color(ctx, system_theme_get_fg_color());
       graphics_fill_circle(ctx, grect_center_point(&rect), 5);
     } else if (current) {
       // The digit that Up and Down change
       graphics_context_set_text_color(ctx, gcolor_legible_over(highlight));
-      const char digit[2] = {data->entry.digits[i], '\0'};
+      const uint8_t cursor = data->entry.cursor;
+      const char digit[2] = {cursor == PIN_CURSOR_NONE ? '_' : (char)('0' + cursor), '\0'};
       prv_draw_centered(ctx, digit, FONT_KEY_GOTHIC_28_BOLD, 28, &rect);
     }
   }
@@ -147,7 +171,8 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
     title = data->have_first ? "Confirm code" : "Set passcode";
   }
   const GRect box = popup_frame_get_box(&data->frame);
-  graphics_context_set_text_color(ctx, popup_frame_get_header_fg_color());
+  graphics_context_set_text_color(
+      ctx, prv_flash_is_on(data) ? GColorWhite : popup_frame_get_header_fg_color());
   graphics_draw_text(ctx, title, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                      GRect(box.origin.x + 40, box.origin.y + 9, box.size.w - 80, 18),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
@@ -158,6 +183,55 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
 static void prv_set_message(LockAppData *data, const char *text) {
   strncpy(data->message, text, sizeof(data->message) - 1);
   data->message[sizeof(data->message) - 1] = '\0';
+}
+
+static void prv_cancel_timer(AppTimer **timer) {
+  if (*timer) {
+    app_timer_cancel(*timer);
+    *timer = nullptr;
+  }
+}
+
+static void prv_flash_update(LockAppData *data) {
+  popup_frame_set_header_color(&data->frame,
+                               prv_flash_is_on(data) ? PopupColorAlert : PopupColorAccent);
+}
+
+static void prv_flash_timer_cb(void *context) {
+  LockAppData *data = context;
+  data->flash_steps_left--;
+  data->flash_timer = (data->flash_steps_left > 0)
+                          ? app_timer_register(FLASH_MS, prv_flash_timer_cb, data)
+                          : nullptr;
+  prv_flash_update(data);
+}
+
+//! Say no: two firm buzzes, and the header blinks in red
+static void prv_refuse(LockAppData *data) {
+  static const uint32_t s_no[] = {180, 90, 320};
+  vibes_enqueue_custom_pattern(
+      (VibePattern){.durations = s_no, .num_segments = PBL_ARRAY_SIZE(s_no)});
+  prv_cancel_timer(&data->flash_timer);
+  data->flash_steps_left = FLASH_STEPS;
+  data->flash_timer = app_timer_register(FLASH_MS, prv_flash_timer_cb, data);
+  prv_flash_update(data);
+}
+
+static void prv_reveal_timer_cb(void *context) {
+  LockAppData *data = context;
+  data->reveal_timer = nullptr;
+  data->revealed = -1;
+  layer_mark_dirty(&data->layer);
+}
+
+//! Show the last digit for a moment if it was just entered, and none otherwise
+static void prv_update_revealed(LockAppData *data, bool entered) {
+  prv_cancel_timer(&data->reveal_timer);
+  data->revealed = -1;
+  if (entered && data->entry.count > 0) {
+    data->revealed = (int8_t)(data->entry.count - 1);
+    data->reveal_timer = app_timer_register(REVEAL_MS, prv_reveal_timer_cb, data);
+  }
 }
 
 static void prv_finish(LockAppData *data) {
@@ -175,12 +249,14 @@ static void prv_submit_unlock(LockAppData *data) {
       return;
     case LockAttemptWrong:
       prv_set_message(data, "Wrong passcode");
+      prv_refuse(data);
       return;
     case LockAttemptLockedOut: {
       char text[40];
       snprintf(text, sizeof(text), "Try again in %lus",
                (unsigned long)lock_service_retry_after_s());
       prv_set_message(data, text);
+      prv_refuse(data);
       return;
     }
   }
@@ -205,11 +281,13 @@ static void prv_submit_setup(LockAppData *data) {
   data->have_first = false;
   pin_entry_reset(&data->entry);
   prv_set_message(data, "Not the same");
+  prv_refuse(data);
 }
 
 //! Applies one PIN event and submits when the 4th digit is in.
 static void prv_apply(LockAppData *data, PinEvent event, char digit) {
   data->message[0] = '\0';
+  const uint8_t old_count = data->entry.count;
   PinOutcome outcome = pin_entry_handle(&data->entry, event, digit);
 
   if (outcome == PinOutcomeCancelled) {
@@ -223,6 +301,7 @@ static void prv_apply(LockAppData *data, PinEvent event, char digit) {
       prv_submit_unlock(data);
     }
   }
+  prv_update_revealed(data, data->entry.count > old_count);
   popup_frame_set_back_action(&data->frame,
                               data->entry.count > 0 ? PopupBackDelete : PopupBackClose);
   layer_mark_dirty(&data->layer);
@@ -278,6 +357,7 @@ static void handle_init(LockMode mode) {
   LockAppData *data = app_malloc_check(sizeof(LockAppData));
   memset(data, 0, sizeof(*data));
   data->mode = mode;
+  data->revealed = -1;
   pin_entry_reset(&data->entry);
   app_state_set_user_data(data);
 
@@ -303,6 +383,8 @@ static void handle_init(LockMode mode) {
 
 static void handle_deinit(void) {
   LockAppData *data = app_state_get_user_data();
+  prv_cancel_timer(&data->reveal_timer);
+  prv_cancel_timer(&data->flash_timer);
   tap_area_deinit(&data->tap_area);
   popup_frame_deinit(&data->frame);
   app_free(data);
