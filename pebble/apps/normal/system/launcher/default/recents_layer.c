@@ -58,6 +58,8 @@
 #define EMPTY_INSET 44
 //! What stays at the top when the menu scrolls: the time and the separator
 #define STICKY_H 30
+//! A straight separator bends into the arc over this distance, until only the time is left
+#define MORPH_H 28
 #else
 //! A card is a rectangle, with a title bar above the screenshot
 #define CARD_W           120
@@ -341,10 +343,49 @@ static void prv_draw_empty(const RecentsLayer *recents, GContext *ctx) {
   ctx->draw_state.clip_box = saved_clip;
 }
 
+//! @return How round the separator is, in hundredths
+static int32_t prv_curve([[maybe_unused]] int16_t bottom) {
+  if (separator_is_rounded()) {
+    return HUNDRED;
+  }
+#if PBL_ROUND
+  return PBL_CLAMP((STICKY_H + MORPH_H - bottom) * HUNDRED / MORPH_H, 0, HUNDRED);
+#else
+  return 0;
+#endif
+}
+
+//! @return Half the width of a circle at some distance from its lowest point
+static int32_t prv_half_chord(int32_t radius, int32_t distance) {
+  return (distance <= 0) ? 0 : integer_sqrt(distance * (2 * radius - distance));
+}
+
+//! The separator between straight and rounded, and the background of the menu below it
+static void prv_draw_bent_separator(GContext *ctx, int16_t width, int16_t bottom, int32_t curve,
+                                    GColor line_color) {
+  const int32_t radius = SEPARATOR_RADIUS * HUNDRED / curve;
+  const int16_t middle = width / 2;
+  for (int16_t i = 0; i < bottom; i++) {
+    const int16_t outer = (int16_t)PBL_MIN(prv_half_chord(radius, i + 1), middle);
+    const int16_t inner =
+        (int16_t)PBL_MIN(prv_half_chord(radius - BORDER_H, i + 1 - BORDER_H), middle);
+    if (inner == middle) {
+      break;
+    }
+    const int16_t y = bottom - 1 - i;
+    graphics_context_set_fill_color(ctx, system_theme_get_bg_color());
+    graphics_fill_rect(ctx, &GRect(0, y, middle - outer, 1));
+    graphics_fill_rect(ctx, &GRect(middle + outer, y, middle - outer, 1));
+    graphics_context_set_fill_color(ctx, line_color);
+    graphics_fill_rect(ctx, &GRect(middle - outer, y, outer - inner, 1));
+    graphics_fill_rect(ctx, &GRect(middle + inner, y, outer - inner, 1));
+  }
+}
+
 //! The time alone, over the rows that scroll below it
 static void prv_draw_sticky(const RecentsLayer *recents, GContext *ctx) {
   const int16_t width = recents->layer.bounds.size.w;
-  if (separator_is_rounded()) {
+  if (prv_curve(STICKY_H) == HUNDRED) {
     separator_fill_header(ctx, width / 2, STICKY_H, SEPARATOR_RADIUS, prv_background_color());
   } else {
     prv_fill_background(recents, ctx, &GRect(0, 0, width, STICKY_H));
@@ -352,7 +393,8 @@ static void prv_draw_sticky(const RecentsLayer *recents, GContext *ctx) {
 }
 
 //! What is between the top of the display and the separator
-static void prv_draw_content(const RecentsLayer *recents, GContext *ctx, int16_t bottom) {
+static void prv_draw_content(const RecentsLayer *recents, GContext *ctx, int16_t bottom,
+                             int32_t curve) {
   const int16_t width = recents->layer.bounds.size.w;
   prv_fill_background(recents, ctx, &GRect(0, 0, width, bottom));
   if (recents->count == 0) {
@@ -366,7 +408,7 @@ static void prv_draw_content(const RecentsLayer *recents, GContext *ctx, int16_t
                     recents->open && i == recents->selected);
     }
   }
-  if (separator_is_rounded()) {
+  if (curve == HUNDRED) {
     separator_fill_outside(ctx, width / 2, bottom, system_theme_get_bg_color());
   }
 }
@@ -378,18 +420,21 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   const int16_t bottom = PBL_MAX(menu_top, STICKY_H);
   // Black, or white in dark mode
   const GColor line_color = system_theme_get_fg_color();
+  const int32_t curve = prv_curve(bottom);
 
   // The menu's first row covers the cards
   const GRect saved_clip = ctx->draw_state.clip_box;
   const GRect header = GRect(0, 0, width, bottom);
   grect_clip(&ctx->draw_state.clip_box, &header);
   if (menu_top >= STICKY_H) {
-    prv_draw_content(recents, ctx, bottom);
+    prv_draw_content(recents, ctx, bottom, curve);
   } else {
     prv_draw_sticky(recents, ctx);
   }
-  if (separator_is_rounded()) {
+  if (curve == HUNDRED) {
     separator_draw_line(ctx, width / 2, bottom, SEPARATOR_RADIUS, BORDER_H, line_color);
+  } else if (curve > 0) {
+    prv_draw_bent_separator(ctx, width, bottom, curve, line_color);
   } else {
     graphics_context_set_fill_color(ctx, line_color);
     graphics_fill_rect(ctx, &GRect(0, bottom - BORDER_H, width, BORDER_H));
