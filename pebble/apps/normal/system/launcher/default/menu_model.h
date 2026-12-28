@@ -13,6 +13,7 @@
 typedef struct {
   char name[MENU_FOLDER_NAME_LEN];
   bool used;
+  uint8_t color; //!< an accent color in ARGB8, 0 for the theme's
 } MenuFolder;
 
 typedef struct {

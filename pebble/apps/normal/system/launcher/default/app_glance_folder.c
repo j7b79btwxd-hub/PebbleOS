@@ -65,7 +65,7 @@ static const LauncherAppGlanceStructuredImpl s_folder_impl = {
 };
 
 LauncherAppGlance *launcher_app_glance_folder_create(const char *name, uint16_t num_apps,
-                                                     int16_t screen_center_y) {
+                                                     int16_t round_inset) {
   LauncherAppGlanceFolder *folder = app_zalloc_check(sizeof(*folder));
   strncpy(folder->title, name, sizeof(folder->title) - 1);
   snprintf(folder->subtitle, sizeof(folder->subtitle), "%u %s", (unsigned)num_apps,
@@ -79,6 +79,6 @@ LauncherAppGlance *launcher_app_glance_folder_create(const char *name, uint16_t 
   LauncherAppGlanceStructured *structured_glance = launcher_app_glance_structured_create(
       &s_no_uuid, &s_folder_impl, should_consider_slices, folder);
   PBL_ASSERTN(structured_glance);
-  structured_glance->glance.screen_center_y = screen_center_y;
+  structured_glance->glance.round_inset = round_inset;
   return &structured_glance->glance;
 }

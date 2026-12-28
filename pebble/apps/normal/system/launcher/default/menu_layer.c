@@ -101,13 +101,13 @@ static void prv_menu_layer_select_long([[maybe_unused]] MenuLayer *menu_layer,
     }
     return;
   }
-  if (!rows->move_app) {
+  if (!rows->app_options) {
     return;
   }
   if (!prv_node_for_row(launcher_menu_layer, cell_index->row)) {
     return;
   }
-  rows->move_app(rows->rows[cell_index->row].index, rows->context);
+  rows->app_options(rows->rows[cell_index->row].index, rows->context);
 }
 
 static void prv_menu_layer_select([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_index,
@@ -163,6 +163,21 @@ static uint16_t prv_menu_layer_get_num_rows([[maybe_unused]] MenuLayer *menu_lay
   return data_source ? app_menu_data_source_get_count(data_source) : (uint16_t)0;
 }
 
+//! @return How far the round edge is from the side of the list, at a height on the screen
+static int16_t prv_round_inset([[maybe_unused]] const LauncherMenuLayer *launcher_menu_layer,
+                               [[maybe_unused]] int16_t screen_center_y) {
+#if PBL_ROUND && PBL_DISPLAY_HEIGHT >= 200
+  // For a circle: x = R - sqrt(R^2 - (y - R)^2)
+  const GRect *box = &launcher_menu_layer->box;
+  const int32_t radius = box->size.w / 2;
+  const int32_t dy = screen_center_y - (box->origin.y + radius);
+  // A row can be outside of the circle during scroll animations
+  return (int16_t)(radius - integer_sqrt(PBL_MAX(0, radius * radius - dy * dy)));
+#else
+  return 0;
+#endif
+}
+
 static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index,
                                     void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
@@ -186,11 +201,12 @@ static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, Menu
       launcher_menu_layer->container_layer.frame.origin.y - launcher_menu_layer->resting_offset;
   const int16_t screen_center_y =
       global_frame.origin.y - list_offset + animation_offset + (global_frame.size.h / 2);
+  const int16_t inset = prv_round_inset(launcher_menu_layer, screen_center_y);
 
   if (prv_row_is_folder(launcher_menu_layer, cell_index->row)) {
     const LauncherMenuRows *rows = launcher_menu_layer->rows;
     if (rows->draw_folder) {
-      rows->draw_folder(ctx, cell_layer_bounds, is_highlighted, screen_center_y,
+      rows->draw_folder(ctx, cell_layer_bounds, is_highlighted, inset,
                         rows->rows[cell_index->row].index, rows->context);
     }
     return;
@@ -200,9 +216,8 @@ static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, Menu
   if (!node) {
     return;
   }
-  launcher_app_glance_service_draw_glance_for_app_node(&launcher_menu_layer->glance_service, ctx,
-                                                       cell_layer_bounds, is_highlighted,
-                                                       screen_center_y, node);
+  launcher_app_glance_service_draw_glance_for_app_node(
+      &launcher_menu_layer->glance_service, ctx, cell_layer_bounds, is_highlighted, inset, node);
 
   // If we should launch an app after this render, push a callback to do that on the app task
   if (launcher_menu_layer->app_to_launch_after_next_render != INSTALL_ID_INVALID) {
@@ -225,6 +240,9 @@ static int16_t prv_menu_layer_get_cell_height([[maybe_unused]] MenuLayer *menu_l
 #if PBL_RECT
   return style->cell_height;
 #elif PBL_ROUND
+  if (launcher_menu_layer->in_popup) {
+    return style->unfocused_cell_height;
+  }
   return menu_layer_is_index_selected(menu_layer, cell_index) ? style->focused_cell_height
                                                               : style->unfocused_cell_height;
 #else
@@ -278,15 +296,37 @@ PBL_T_STATIC void prv_launcher_menu_layer_set_selection_index(
 static void prv_touch_register(MenuLayer *menu_layer);
 #endif
 
-void launcher_menu_layer_init(LauncherMenuLayer *launcher_menu_layer,
-                              AppMenuDataSource *data_source) {
-  if (!launcher_menu_layer) {
-    return;
-  }
+#if PBL_ROUND
+//! A blank section after the rows of a popup, so the last one clears the round edge
+#define POPUP_END_H 28
 
-  // We force the launcher menu layer to be the size of the display so that the calculation of
-  // LAUNCHER_MENU_LAYER_NUM_VISIBLE_ROWS in launcher_menu_layer_private.h is valid
-  const GRect frame = DISP_FRAME;
+static uint16_t prv_popup_num_sections([[maybe_unused]] MenuLayer *menu_layer,
+                                       [[maybe_unused]] void *context) {
+  return 2;
+}
+
+static uint16_t prv_popup_num_rows(MenuLayer *menu_layer, uint16_t section_index, void *context) {
+  return (section_index == 0) ? prv_menu_layer_get_num_rows(menu_layer, section_index, context) : 0;
+}
+
+static int16_t prv_popup_header_height([[maybe_unused]] MenuLayer *menu_layer,
+                                       uint16_t section_index, [[maybe_unused]] void *context) {
+  return (section_index == 1) ? POPUP_END_H : 0;
+}
+
+static void prv_popup_draw_header([[maybe_unused]] GContext *ctx,
+                                  [[maybe_unused]] const Layer *cell_layer,
+                                  [[maybe_unused]] uint16_t section_index,
+                                  [[maybe_unused]] void *context) {
+}
+#endif
+
+static void prv_init(LauncherMenuLayer *launcher_menu_layer, AppMenuDataSource *data_source,
+                     const GRect *list_frame, const GRect *box) {
+  const GRect frame = *list_frame;
+  launcher_menu_layer->resting_offset = frame.origin.y;
+  launcher_menu_layer->in_popup = (box != nullptr);
+  launcher_menu_layer->box = box ? *box : frame;
 
   launcher_menu_layer->content_size = system_theme_get_content_size();
 
@@ -295,30 +335,41 @@ void launcher_menu_layer_init(LauncherMenuLayer *launcher_menu_layer,
 
   launcher_menu_layer->data_source = data_source;
 
-  GRect menu_layer_frame = frame;
+  // In the container, which has the position
+  GRect menu_layer_frame = (GRect){.size = frame.size};
 #if PBL_ROUND
-  const LauncherMenuLayerStyle *style =
-      &system_theme_get_style_for_size(launcher_menu_layer->content_size)->launcher;
-  const int top_bottom_inset =
-      (frame.size.h - style->focused_cell_height -
-       (2 * prv_num_unfocused_rows_per_side(style) * style->unfocused_cell_height)) /
-      2;
-  const GEdgeInsets menu_layer_frame_insets = GEdgeInsets(top_bottom_inset, 0);
-  menu_layer_frame = grect_inset(menu_layer_frame, menu_layer_frame_insets);
+  if (!launcher_menu_layer->in_popup) {
+    const LauncherMenuLayerStyle *style =
+        &system_theme_get_style_for_size(launcher_menu_layer->content_size)->launcher;
+    const int top_bottom_inset =
+        (frame.size.h - style->focused_cell_height -
+         (2 * prv_num_unfocused_rows_per_side(style) * style->unfocused_cell_height)) /
+        2;
+    menu_layer_frame = grect_inset(menu_layer_frame, GEdgeInsets(top_bottom_inset, 0));
+  }
 #endif
 
   MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
   menu_layer_init(menu_layer, &menu_layer_frame);
   menu_layer_pad_bottom_enable(menu_layer, false);
-  menu_layer_set_callbacks(menu_layer, launcher_menu_layer,
-                           &(MenuLayerCallbacks){
-                             .get_num_rows = prv_menu_layer_get_num_rows,
-                             .draw_row = prv_menu_layer_draw_row,
-                             .select_click = prv_menu_layer_select,
-                             .select_long_click = prv_menu_layer_select_long,
-                             .get_cell_height = prv_menu_layer_get_cell_height,
-                             .selection_will_change = prv_menu_layer_selection_will_change,
-                           });
+  MenuLayerCallbacks callbacks = {
+    .get_num_rows = prv_menu_layer_get_num_rows,
+    .draw_row = prv_menu_layer_draw_row,
+    .select_click = prv_menu_layer_select,
+    .select_long_click = prv_menu_layer_select_long,
+    .get_cell_height = prv_menu_layer_get_cell_height,
+    .selection_will_change = prv_menu_layer_selection_will_change,
+  };
+#if PBL_ROUND
+  if (launcher_menu_layer->in_popup) {
+    menu_layer_set_center_focused(menu_layer, false);
+    callbacks.get_num_sections = prv_popup_num_sections;
+    callbacks.get_num_rows = prv_popup_num_rows;
+    callbacks.get_header_height = prv_popup_header_height;
+    callbacks.draw_header = prv_popup_draw_header;
+  }
+#endif
+  menu_layer_set_callbacks(menu_layer, launcher_menu_layer, &callbacks);
   menu_layer_set_scroll_wrap_around(menu_layer, shell_prefs_get_menu_scroll_wrap_around_enable());
   menu_layer_set_scroll_vibe_on_wrap(
       menu_layer, shell_prefs_get_menu_scroll_vibe_behavior() == MenuScrollVibeOnWrapAround);
@@ -385,6 +436,23 @@ void launcher_menu_layer_init(LauncherMenuLayer *launcher_menu_layer,
   const bool animated = false;
   prv_launcher_menu_layer_set_selection_index(launcher_menu_layer, first_index, MenuRowAlignBottom,
                                               animated);
+}
+
+void launcher_menu_layer_init(LauncherMenuLayer *launcher_menu_layer,
+                              AppMenuDataSource *data_source) {
+  if (!launcher_menu_layer) {
+    return;
+  }
+  // We force the launcher menu layer to be the size of the display so that the calculation of
+  // LAUNCHER_MENU_LAYER_NUM_VISIBLE_ROWS in launcher_menu_layer_private.h is valid
+  const GRect frame = DISP_FRAME;
+  prv_init(launcher_menu_layer, data_source, &frame, nullptr);
+}
+
+void launcher_menu_layer_init_in_popup(LauncherMenuLayer *launcher_menu_layer,
+                                       AppMenuDataSource *data_source, const GRect *frame,
+                                       const GRect *box) {
+  prv_init(launcher_menu_layer, data_source, frame, box);
 }
 
 Layer *launcher_menu_layer_get_layer(LauncherMenuLayer *launcher_menu_layer) {
@@ -461,6 +529,16 @@ void launcher_menu_layer_set_click_config_onto_window(LauncherMenuLayer *launche
     return;
   }
   menu_layer_set_click_config_onto_window(&launcher_menu_layer->menu_layer, window);
+}
+
+void launcher_menu_layer_set_highlight(LauncherMenuLayer *launcher_menu_layer, GColor color) {
+  MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
+  if (gcolor_is_transparent(color)) {
+    menu_layer->highlight_colors_follow_theme = true;
+  } else {
+    menu_layer_set_highlight_colors(menu_layer, color, gcolor_legible_over(color));
+  }
+  prv_launcher_menu_layer_mark_dirty(launcher_menu_layer);
 }
 
 void launcher_menu_layer_set_rows(LauncherMenuLayer *launcher_menu_layer,

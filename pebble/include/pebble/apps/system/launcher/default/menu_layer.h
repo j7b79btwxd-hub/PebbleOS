@@ -23,14 +23,14 @@ typedef struct LauncherMenuRows {
   const LauncherRow *rows;
   uint16_t count;
   //! Draw a folder row
-  void (*draw_folder)(GContext *ctx, const GRect *frame, bool is_highlighted,
-                      int16_t screen_center_y, uint16_t folder_index, void *context);
+  void (*draw_folder)(GContext *ctx, const GRect *frame, bool is_highlighted, int16_t round_inset,
+                      uint16_t folder_index, void *context);
   //! Open a folder when its row is selected
   void (*open_folder)(uint16_t folder_index, void *context);
   //! Optional. What to launch for an app row, if not the app itself
   AppInstallId (*get_launch_id)(const AppMenuNode *node, void *context);
   //! Long press Select on an app row; list_index is the app's index in the data source's list
-  void (*move_app)(uint16_t list_index, void *context);
+  void (*app_options)(uint16_t list_index, void *context);
   //! Long press Select on a folder row
   void (*folder_options)(uint16_t folder_index, void *context);
   //! Up on the first row, or the list pulled down from there
@@ -59,6 +59,9 @@ typedef struct LauncherMenuLayer {
   bool selection_hidden;
   //! How far down the list rests, as opposed to being moved away
   int16_t resting_offset;
+  //! What the rows are cut to: the display, or the box of a popup
+  GRect box;
+  bool in_popup;
 } LauncherMenuLayer;
 
 typedef struct LauncherMenuLayerSelectionState {
@@ -74,12 +77,22 @@ const LauncherMenuLayerStyle *launcher_menu_layer_get_style(void);
 void launcher_menu_layer_init(LauncherMenuLayer *launcher_menu_layer,
                               AppMenuDataSource *data_source);
 
+//! Initialize the list for a popup.
+//! @param frame Where the rows are
+//! @param box The box of the popup, which is a circle on a round display
+void launcher_menu_layer_init_in_popup(LauncherMenuLayer *launcher_menu_layer,
+                                       AppMenuDataSource *data_source, const GRect *frame,
+                                       const GRect *box);
+
 Layer *launcher_menu_layer_get_layer(LauncherMenuLayer *launcher_menu_layer);
 
 void launcher_menu_layer_set_click_config_onto_window(LauncherMenuLayer *launcher_menu_layer,
                                                       Window *window);
 
 void launcher_menu_layer_reload_data(LauncherMenuLayer *launcher_menu_layer);
+
+//! Color of the selected row, or GColorClear for the accent color
+void launcher_menu_layer_set_highlight(LauncherMenuLayer *launcher_menu_layer, GColor color);
 
 //! Show folder rows instead of the plain app list. Pass NULL to go back to the app list.
 void launcher_menu_layer_set_rows(LauncherMenuLayer *launcher_menu_layer,

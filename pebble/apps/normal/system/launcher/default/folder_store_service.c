@@ -3,6 +3,8 @@
 
 #include "folder_store_service.h"
 
+#include <string.h>
+
 #include <pbl/util/math.h>
 
 #include <pebble/services/persist.h>
@@ -13,10 +15,16 @@ static const Uuid s_folder_store_uuid = {
 };
 
 #define KEY_HEADER   1
+#define KEY_COLORS   2
 #define KEY_APP_BASE 100
 
 typedef struct {
-  MenuFolder folders[MENU_MAX_FOLDERS];
+  char name[MENU_FOLDER_NAME_LEN];
+  bool used;
+} FolderRecord;
+
+typedef struct {
+  FolderRecord folders[MENU_MAX_FOLDERS];
   uint8_t num_apps;
 } FolderStoreHeader;
 
@@ -25,8 +33,16 @@ static void prv_load(FolderStore *store) {
   if (persist_service_get(&s_folder_store_uuid, KEY_HEADER, &header, sizeof(header)) != 0) {
     return;
   }
+  // Folders from before they had colors have none stored
+  uint8_t colors[MENU_MAX_FOLDERS];
+  if (persist_service_get(&s_folder_store_uuid, KEY_COLORS, colors, sizeof(colors)) != 0) {
+    memset(colors, 0, sizeof(colors));
+  }
   for (size_t i = 0; i < MENU_MAX_FOLDERS; i++) {
-    store->folders[i] = header.folders[i];
+    MenuFolder *folder = &store->folders[i];
+    memcpy(folder->name, header.folders[i].name, sizeof(folder->name));
+    folder->used = header.folders[i].used;
+    folder->color = colors[i];
   }
   const uint8_t count = PBL_MIN(header.num_apps, FOLDER_STORE_MAX_APPS);
   for (uint8_t i = 0; i < count; i++) {
@@ -48,11 +64,16 @@ void folder_store_service_load(FolderStore *store) {
 void folder_store_service_save(const FolderStore *store) {
   persist_service_client_open(&s_folder_store_uuid);
   FolderStoreHeader header;
+  uint8_t colors[MENU_MAX_FOLDERS];
   for (size_t i = 0; i < MENU_MAX_FOLDERS; i++) {
-    header.folders[i] = store->folders[i];
+    const MenuFolder *folder = &store->folders[i];
+    memcpy(header.folders[i].name, folder->name, sizeof(folder->name));
+    header.folders[i].used = folder->used;
+    colors[i] = folder->color;
   }
   header.num_apps = store->num_apps;
   persist_service_set(&s_folder_store_uuid, KEY_HEADER, &header, sizeof(header));
+  persist_service_set(&s_folder_store_uuid, KEY_COLORS, colors, sizeof(colors));
   for (uint8_t i = 0; i < store->num_apps; i++) {
     persist_service_set(&s_folder_store_uuid, KEY_APP_BASE + i, &store->apps[i],
                         sizeof(store->apps[i]));

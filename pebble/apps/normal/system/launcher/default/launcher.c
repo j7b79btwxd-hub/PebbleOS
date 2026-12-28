@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include <pbl/kernel/compiler.h>
+#include <pbl/util/math.h>
 
 #include <pebble/applib/app.h>
 #include <pebble/applib/app_focus_service.h>
@@ -23,10 +24,12 @@
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
+#include <pebble/shell/accent_colors.h>
 #include <pebble/shell/normal/app_idle_timeout.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/app_window_stack.h>
+#include <pebble/ui/popup_frame.h>
 #include <pebble/ui/popup_menu.h>
 #include <pebble/ui/text_entry.h>
 
@@ -114,14 +117,19 @@ static const Uuid s_watchfaces_app_uuid = {
   0x18, 0xe4, 0x43, 0xce, 0x38, 0xfd, 0x47, 0xc8, 0x84, 0xd5, 0x6d, 0x0c, 0x77, 0x5f, 0xbe, 0x55,
 };
 
-//! Picker entries that are not folders
-#define PICKER_REMOVE_FROM_FOLDER (-2)
-#define PICKER_NEW_FOLDER         (-1)
-#define PICKER_RENAME_FOLDER      (-3)
-#define PICKER_CHANGE_WATCHFACE   (-4)
+//! Items of the long press menus. The ones from 0 are folders to move an app to.
+typedef enum {
+  OptionMoveToFolder = -6,
+  OptionRemoveFromFolder,
+  OptionNewFolder,
+  OptionRenameFolder,
+  OptionFolderColor,
+  OptionChangeWatchface,
+} Option;
 
 typedef struct LauncherFolderWindowData {
   Window window;
+  PopupFrame frame;
   LauncherMenuLayer launcher_menu_layer;
   LauncherRowsContext rows_context;
   uint16_t folder_index;
@@ -132,8 +140,8 @@ typedef struct LauncherFolderWindowData {
 //! What the long press menu is for, and its items
 typedef struct LauncherOptions {
   FolderStore *store;
-  int8_t folder;    //!< the folder the options are for, or -1 to pick one for the app
-  uint8_t uuid[16]; //!< the app to move
+  int8_t folder;    //!< the folder the options are for, or -1 for the app
+  uint8_t uuid[16]; //!< the app
   AppInstallId app_id;
   int8_t items[MENU_MAX_FOLDERS + 2];
   uint8_t num_items;
@@ -248,19 +256,36 @@ static void prv_build_folder_rows(LauncherFolderWindowData *data) {
 }
 
 static void prv_draw_folder(GContext *ctx, const GRect *frame, bool is_highlighted,
-                            int16_t screen_center_y, uint16_t folder_index, void *context) {
+                            int16_t round_inset, uint16_t folder_index, void *context) {
   const LauncherRowsContext *rc = context;
   LauncherAppGlance *glance = launcher_app_glance_folder_create(
       rc->store->folders[folder_index].name,
-      prv_folder_app_count(rc->data_source, rc->store, folder_index), screen_center_y);
+      prv_folder_app_count(rc->data_source, rc->store, folder_index), round_inset);
   launcher_app_glance_draw(ctx, frame, glance, is_highlighted);
   launcher_app_glance_destroy(glance);
+}
+
+//! @return The color of a row's folder, or GColorClear for the accent color
+static GColor prv_row_color(const LauncherAppWindowData *data, uint16_t row) {
+  if (row >= data->menu_rows.count || !data->rows[row].is_folder) {
+    return GColorClear;
+  }
+  return (GColor){.argb = data->store.folders[data->rows[row].index].color};
+}
+
+static uint16_t prv_selected_row(const LauncherAppWindowData *data) {
+  return menu_layer_get_selected_index(&data->launcher_menu_layer.menu_layer).row;
 }
 
 //! Rebuild every list on show, after the apps or the folders changed
 static void prv_refresh(LauncherAppWindowData *data) {
   prv_build_root_rows(data);
   launcher_menu_layer_reload_data(&data->launcher_menu_layer);
+  if (!data->recents.open) {
+    // The selected row may be another one now
+    launcher_menu_layer_set_highlight(&data->launcher_menu_layer,
+                                      prv_row_color(data, prv_selected_row(data)));
+  }
   if (data->folder_window && !data->store.folders[data->folder_window->folder_index].used) {
     // The last app left the open folder, which deleted it
     app_window_stack_remove(&data->folder_window->window, false /* animated */);
@@ -311,59 +336,128 @@ static int prv_create_new_folder(FolderStore *store) {
 }
 
 /////////////////////
-// Long press menu
+// Folder colors
+
+typedef struct FolderColor {
+  FolderStore *store;
+  int folder;
+} FolderColor;
+
+static const char *prv_color_label(uint16_t index, [[maybe_unused]] void *context) {
+  return accent_color_get_name(index);
+}
+
+static GColor prv_color_accent(uint16_t index, [[maybe_unused]] void *context) {
+  return accent_color_get(index);
+}
+
+static bool prv_color_select(uint16_t index, void *context) {
+  const FolderColor *color = context;
+  color->store->folders[color->folder].color = accent_color_get(index).argb;
+  folder_store_service_save(color->store);
+  prv_refresh(app_state_get_user_data());
+  return true;
+}
+
+static void prv_open_colors(FolderStore *store, int folder) {
+  static const PopupMenuConfig s_config = {
+    .get_label = prv_color_label,
+    .select = prv_color_select,
+    .get_accent = prv_color_accent,
+  };
+  // One folder is changed at a time
+  static FolderColor s_color;
+  s_color = (FolderColor){.store = store, .folder = folder};
+  const int current = accent_color_find((GColor){.argb = store->folders[folder].color});
+  popup_menu_push_selected("Folder color", folder_icon_create(), ACCENT_COLOR_COUNT,
+                           (uint16_t)PBL_MAX(current, 0), &s_config, &s_color);
+}
+
+/////////////////////
+// Long press menus
+
+static void prv_push_picker(const LauncherOptions *app);
 
 static const char *prv_options_label(uint16_t index, void *context) {
   const LauncherOptions *options = context;
   const int8_t item = options->items[index];
   switch (item) {
-    case PICKER_REMOVE_FROM_FOLDER:
+    case OptionMoveToFolder:
+      return "Move to folder";
+    case OptionRemoveFromFolder:
       return "Remove from folder";
-    case PICKER_NEW_FOLDER:
+    case OptionNewFolder:
       return "New folder";
-    case PICKER_RENAME_FOLDER:
+    case OptionRenameFolder:
       return "Rename folder";
-    case PICKER_CHANGE_WATCHFACE:
+    case OptionFolderColor:
+      return "Folder color";
+    case OptionChangeWatchface:
       return "Change watchface";
     default:
       return options->store->folders[item].name;
   }
 }
 
+//! Move the app to a folder, or out of its folder with -1
+static bool prv_move_app(const LauncherOptions *options, int folder) {
+  const bool moved = folder_store_move_app(options->store, options->uuid, folder);
+  folder_store_service_save(options->store);
+  prv_refresh(app_state_get_user_data());
+  return moved;
+}
+
+static void prv_move_to_new_folder(const LauncherOptions *options) {
+  const int folder = prv_create_new_folder(options->store);
+  if (folder < 0) {
+    return;
+  }
+  if (prv_move_app(options, folder)) {
+    prv_open_rename(options->store, folder);
+  } else {
+    folder_store_delete(options->store, folder);
+  }
+}
+
 static bool prv_options_select(uint16_t index, void *context) {
   LauncherOptions *options = context;
-  FolderStore *store = options->store;
   const int8_t item = options->items[index];
-  if (item == PICKER_CHANGE_WATCHFACE) {
-    // The Watchfaces app is the list to choose from
-    app_manager_put_launch_app_event(&(AppLaunchEventConfig){
-      .id = options->app_id,
-      .common.reason = APP_LAUNCH_USER,
-      .common.button = BUTTON_ID_SELECT,
-    });
-    return true;
-  }
-  int rename = -1;
-  if (item == PICKER_RENAME_FOLDER) {
-    rename = options->folder;
-  } else if (item == PICKER_REMOVE_FROM_FOLDER) {
-    folder_store_move_app(store, options->uuid, -1);
-  } else if (item == PICKER_NEW_FOLDER) {
-    const int folder = prv_create_new_folder(store);
-    if (folder >= 0 && folder_store_move_app(store, options->uuid, folder)) {
-      rename = folder;
-    } else {
-      folder_store_delete(store, folder);
-    }
-  } else {
-    folder_store_move_app(store, options->uuid, item);
-  }
-  folder_store_service_save(store);
-  prv_refresh(app_state_get_user_data());
-  if (rename >= 0) {
-    prv_open_rename(store, rename);
+  switch (item) {
+    case OptionMoveToFolder:
+      prv_push_picker(options);
+      break;
+    case OptionRemoveFromFolder:
+      prv_move_app(options, -1);
+      break;
+    case OptionNewFolder:
+      prv_move_to_new_folder(options);
+      break;
+    case OptionRenameFolder:
+      prv_open_rename(options->store, options->folder);
+      break;
+    case OptionFolderColor:
+      prv_open_colors(options->store, options->folder);
+      break;
+    case OptionChangeWatchface:
+      // The Watchfaces app is the list to choose from
+      app_manager_put_launch_app_event(&(AppLaunchEventConfig){
+        .id = options->app_id,
+        .common.reason = APP_LAUNCH_USER,
+        .common.button = BUTTON_ID_SELECT,
+      });
+      break;
+    default:
+      prv_move_app(options, item);
+      break;
   }
   return true;
+}
+
+static GColor prv_options_accent([[maybe_unused]] uint16_t index, void *context) {
+  const LauncherOptions *options = context;
+  const int8_t item = options->items[index];
+  const int folder = (item >= 0) ? item : options->folder;
+  return (folder >= 0) ? (GColor){.argb = options->store->folders[folder].color} : GColorClear;
 }
 
 static void prv_options_closed(void *context) {
@@ -374,69 +468,84 @@ static const PopupMenuConfig s_options_config = {
   .get_label = prv_options_label,
   .select = prv_options_select,
   .closed = prv_options_closed,
+  .get_accent = prv_options_accent,
 };
 
-static void prv_load_options(LauncherOptions *options) {
-  if (options->folder >= 0) {
-    options->items[options->num_items++] = PICKER_RENAME_FOLDER;
-    return;
-  }
-  if (memcmp(options->uuid, &s_watchfaces_app_uuid, sizeof(Uuid)) == 0) {
-    options->items[options->num_items++] = PICKER_CHANGE_WATCHFACE;
-    return;
-  }
+static void prv_add_option(LauncherOptions *options, int8_t item) {
+  options->items[options->num_items++] = item;
+}
+
+//! The folders to move an app to
+static void prv_push_picker(const LauncherOptions *app) {
+  LauncherOptions *options = app_zalloc_check(sizeof(*options));
+  options->store = app->store;
+  options->folder = -1;
+  memcpy(options->uuid, app->uuid, sizeof(options->uuid));
   const int current = folder_store_app_folder(options->store, options->uuid);
-  if (current >= 0) {
-    options->items[options->num_items++] = PICKER_REMOVE_FROM_FOLDER;
-  }
   size_t num_folders = 0;
   for (int8_t i = 0; i < MENU_MAX_FOLDERS; i++) {
     if (options->store->folders[i].used) {
       num_folders++;
       if (i != current) {
-        options->items[options->num_items++] = i;
+        prv_add_option(options, i);
       }
     }
   }
   if (num_folders < MENU_MAX_FOLDERS) {
-    options->items[options->num_items++] = PICKER_NEW_FOLDER;
+    prv_add_option(options, OptionNewFolder);
   }
+  popup_menu_push("Move to folder", folder_icon_create(), options->num_items, &s_options_config,
+                  options);
 }
 
-//! @param app The app to move, or NULL for the options of the folder
-static void prv_push_options(FolderStore *store, int8_t folder, const AppMenuNode *app) {
+static KinoReel *prv_create_app_icon(const AppMenuNode *app) {
+  return (app->icon_resource_id != 0)
+             ? kino_reel_create_with_resource_system(app->app_num, app->icon_resource_id)
+             : nullptr;
+}
+
+static void prv_push_app_options(FolderStore *store, const AppMenuNode *app) {
+  LauncherOptions *options = app_zalloc_check(sizeof(*options));
+  options->store = store;
+  options->folder = -1;
+  options->app_id = app->install_id;
+  memcpy(options->uuid, &app->uuid, sizeof(options->uuid));
+  if (uuid_equal(&app->uuid, &s_watchfaces_app_uuid)) {
+    prv_add_option(options, OptionChangeWatchface);
+  } else {
+    prv_add_option(options, OptionMoveToFolder);
+    if (folder_store_app_folder(store, options->uuid) >= 0) {
+      prv_add_option(options, OptionRemoveFromFolder);
+    }
+  }
+  popup_menu_push(app->name, prv_create_app_icon(app), options->num_items, &s_options_config,
+                  options);
+}
+
+static void prv_push_folder_options(FolderStore *store, int8_t folder) {
   LauncherOptions *options = app_zalloc_check(sizeof(*options));
   options->store = store;
   options->folder = folder;
-  const char *title;
-  KinoReel *icon = nullptr;
-  if (app) {
-    memcpy(options->uuid, &app->uuid, sizeof(options->uuid));
-    options->app_id = app->install_id;
-    title = app->name;
-    if (app->icon_resource_id != 0) {
-      icon = kino_reel_create_with_resource_system(app->app_num, app->icon_resource_id);
-    }
-  } else {
-    title = store->folders[folder].name;
-    icon = folder_icon_create();
+  prv_add_option(options, OptionRenameFolder);
+  if (PBL_IF_COLOR_ELSE(true, false)) {
+    prv_add_option(options, OptionFolderColor);
   }
-  prv_load_options(options);
-  popup_menu_push(title, icon, options->num_items, &s_options_config, options);
+  popup_menu_push(store->folders[folder].name, folder_icon_create(), options->num_items,
+                  &s_options_config, options);
 }
 
-static void prv_open_picker(uint16_t list_index, void *context) {
+static void prv_open_app_options(uint16_t list_index, void *context) {
   const LauncherRowsContext *rc = context;
   AppMenuNode *node = (AppMenuNode *)list_get_at((ListNode *)rc->data_source->list, list_index);
   if (!node) {
     return;
   }
-  prv_push_options(rc->store, -1, node);
+  prv_push_app_options(rc->store, node);
 }
 
 static void prv_open_folder_options(uint16_t folder_index, void *context) {
   const LauncherRowsContext *rc = context;
-  prv_push_options(rc->store, (int8_t)folder_index, nullptr);
+  prv_push_folder_options(rc->store, (int8_t)folder_index);
 }
 
 /////////////////////
@@ -446,16 +555,31 @@ static void prv_folder_window_load(Window *window) {
   LauncherFolderWindowData *data = window_get_user_data(window);
   prv_build_folder_rows(data);
 
-  launcher_menu_layer_init(&data->launcher_menu_layer, data->rows_context.data_source);
-  launcher_menu_layer_set_rows(&data->launcher_menu_layer, &data->menu_rows);
-  launcher_menu_layer_set_click_config_onto_window(&data->launcher_menu_layer, window);
-  layer_add_child(window_get_root_layer(window),
-                  launcher_menu_layer_get_layer(&data->launcher_menu_layer));
+  const MenuFolder *folder = &data->rows_context.store->folders[data->folder_index];
+  const GColor color = (GColor){.argb = folder->color};
+  Layer *root = window_get_root_layer(window);
+  PopupFrame *popup = &data->frame;
+  popup_frame_init(popup, &root->bounds, POPUP_FRAME_HEADER_H, folder->name, folder_icon_create());
+  popup_frame_set_header_in_front(popup);
+  popup_frame_set_accent(popup, color);
+  layer_add_child(root, &popup->back);
+
+  const GRect content = popup_frame_get_content(popup);
+  const GRect box = popup_frame_get_box(popup);
+  LauncherMenuLayer *menu = &data->launcher_menu_layer;
+  launcher_menu_layer_init_in_popup(menu, data->rows_context.data_source, &content, &box);
+  launcher_menu_layer_set_rows(menu, &data->menu_rows);
+  launcher_menu_layer_set_highlight(menu, color);
+  launcher_menu_layer_set_click_config_onto_window(menu, window);
+  layer_add_child(root, launcher_menu_layer_get_layer(menu));
+
+  layer_add_child(root, &popup->front);
 }
 
 static void prv_folder_window_unload(Window *window) {
   LauncherFolderWindowData *data = window_get_user_data(window);
   launcher_menu_layer_deinit(&data->launcher_menu_layer);
+  popup_frame_deinit(&data->frame);
   ((LauncherAppWindowData *)app_state_get_user_data())->folder_window = nullptr;
   app_free(data);
 }
@@ -469,7 +593,7 @@ static void prv_open_folder(uint16_t folder_index, void *context) {
     .rows = data->rows,
     .count = 0,
     .draw_folder = prv_draw_folder,
-    .move_app = prv_open_picker,
+    .app_options = prv_open_app_options,
     .context = &data->rows_context,
   };
   ((LauncherAppWindowData *)app_state_get_user_data())->folder_window = data;
@@ -551,6 +675,7 @@ static void prv_recents_open_changed(bool open, void *context) {
 
 static void prv_selection_changed(uint16_t row, [[maybe_unused]] void *context) {
   LauncherAppWindowData *data = app_state_get_user_data();
+  launcher_menu_layer_set_highlight(&data->launcher_menu_layer, prv_row_color(data, row));
   recents_layer_set_menu_at_top(&data->recents, row == 0);
 }
 
@@ -577,7 +702,7 @@ static void prv_init_menu_rows(LauncherAppWindowData *data) {
     .count = 0,
     .draw_folder = prv_draw_folder,
     .open_folder = prv_open_folder,
-    .move_app = prv_open_picker,
+    .app_options = prv_open_app_options,
     .folder_options = prv_open_folder_options,
     .get_launch_id = prv_get_launch_id,
     .up_at_top = prv_open_recents,
@@ -647,10 +772,13 @@ static void prv_window_unload(Window *window) {
   launcher_menu_layer_get_selection_vertical_range(&data->launcher_menu_layer,
                                                    &launcher_selection_vertical_range);
 
+  const GColor row_color = prv_row_color(data, prv_selected_row(data));
+
   // Save the draw state for the transition to the next app
   s_launcher_app_persisted_data = (LauncherAppPersistedData){
     .draw_state.selection_vertical_range = launcher_selection_vertical_range,
-    .draw_state.selection_background_color = shell_prefs_get_theme_highlight_color(),
+    .draw_state.selection_background_color =
+        gcolor_is_transparent(row_color) ? shell_prefs_get_theme_highlight_color() : row_color,
   };
 
   pbl_wire_unsubscribe(&data->pref_change_subscriber);
