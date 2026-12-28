@@ -1,0 +1,66 @@
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+#pragma once
+
+#include <pebble/apps/system/launcher/default/menu_layer.h>
+#include <pebble/graphics/animation/animation.h>
+#include <pebble/graphics/ui/layer.h>
+#include <pebble/process_management/app_install_types.h>
+#include <pebble/process_management/app_menu_data_source.h>
+#include <pebble/process_management/recent_apps.h>
+#include <pebble/ui/kino/reel.h>
+#include <pebble/ui/tap_area.h>
+
+typedef struct RecentCard {
+  AppInstallId id;
+  uint8_t recent_index; //!< index in the recent apps list
+  KinoReel *icon;       //!< may be NULL
+  char name[24];
+} RecentCard;
+
+//! What is above the launcher's first row: the time and a stack of recent apps. Closed, the menu
+//! hides most of the stack. Open, the menu moves down and the buttons go through the cards.
+typedef struct RecentsLayer {
+  Layer layer;
+  LauncherMenuLayer *menu;
+  RecentCard cards[RECENT_APPS_MAX];
+  uint8_t count;
+  uint8_t selected; //!< 0 is the most recent app
+  bool open;
+  bool menu_at_top;
+  //! The menu's highlight, put away while the stack is open
+  GColor menu_highlight[MenuLayerColor_Count];
+  bool menu_highlight_follows_theme;
+  //! Animated, in hundredths: 0 closed to 100 open, and the card in front
+  int16_t open_amount;
+  int16_t preview_amount; //!< 100 while the first row is selected, for a taller preview
+  int16_t position;
+  int16_t open_from;
+  int16_t preview_from;
+  int16_t position_from;
+  Animation *animation;
+  TapArea tap_area;
+  //! The stack opened or closed, so the window has to change its click configuration
+  void (*open_changed)(bool open, void *context);
+  //! Back, from a swipe over the closed recent apps
+  void (*back)(void *context);
+  void *context;
+} RecentsLayer;
+
+void recents_layer_init(RecentsLayer *recents, LauncherMenuLayer *menu,
+                        AppMenuDataSource *data_source);
+
+void recents_layer_deinit(RecentsLayer *recents);
+
+//! Open or close the stack. Does nothing without recent apps.
+//! @return False if there are no recent apps
+bool recents_layer_set_open(RecentsLayer *recents, bool open);
+
+//! Select an older (true) or newer card. The oldest is the last; newer than the first closes.
+void recents_layer_step(RecentsLayer *recents, bool older);
+
+//! Leave more room above the menu while its first row is selected
+void recents_layer_set_menu_at_top(RecentsLayer *recents, bool at_top);
+
+//! Launch the app of the selected card
+void recents_layer_launch_selected(RecentsLayer *recents);

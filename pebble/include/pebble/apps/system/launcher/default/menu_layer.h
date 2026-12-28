@@ -33,6 +33,11 @@ typedef struct LauncherMenuRows {
   void (*move_app)(uint16_t list_index, void *context);
   //! Long press Select on a folder row
   void (*folder_options)(uint16_t folder_index, void *context);
+  //! Up on the first row, or the list pulled down from there
+  //! @return False to leave the press to the list
+  bool (*up_at_top)(void *context);
+  //! Optional. Another row gets selected
+  void (*selection_changed)(uint16_t row, void *context);
   void *context;
 } LauncherMenuRows;
 
@@ -50,6 +55,10 @@ typedef struct LauncherMenuLayer {
   AppInstallId app_to_launch_after_next_render;
   //! Optional folder rows; when NULL the list is the data source's apps
   const LauncherMenuRows *rows;
+  //! Draw the selected row like the others, as something else has the focus
+  bool selection_hidden;
+  //! How far down the list rests, as opposed to being moved away
+  int16_t resting_offset;
 } LauncherMenuLayer;
 
 typedef struct LauncherMenuLayerSelectionState {

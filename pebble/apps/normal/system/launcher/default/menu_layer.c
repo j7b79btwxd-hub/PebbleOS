@@ -11,6 +11,7 @@
 #include <pebble/apps/system/launcher/default/app_glance_service.h>
 #include <pebble/apps/system/launcher/default/menu_layer.h>
 #include <pebble/graphics/ui/content_indicator.h>
+#include <pebble/graphics/ui/menu_layer_private.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/process_manager.h>
 #include <pebble/shell/prefs.h>
@@ -171,7 +172,8 @@ static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, Menu
   }
 
   const GRect *cell_layer_bounds = &cell_layer->bounds;
-  const bool is_highlighted = menu_cell_layer_is_highlighted(cell_layer);
+  const bool is_highlighted =
+      menu_cell_layer_is_highlighted(cell_layer) && !launcher_menu_layer->selection_hidden;
 
   // Get global frame for continuous arc effect during scroll animations
   // Include the animation offset for smooth animation during center-focused scroll
@@ -179,8 +181,11 @@ static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, Menu
   layer_get_global_frame((Layer *)cell_layer, &global_frame);
   const int16_t animation_offset =
       launcher_menu_layer->menu_layer.animation.cell_content_origin_offset_y;
+  // The whole list moves down for the recent apps: its rows keep the layout they have in place
+  const int16_t list_offset =
+      launcher_menu_layer->container_layer.frame.origin.y - launcher_menu_layer->resting_offset;
   const int16_t screen_center_y =
-      global_frame.origin.y + animation_offset + (global_frame.size.h / 2);
+      global_frame.origin.y - list_offset + animation_offset + (global_frame.size.h / 2);
 
   if (prv_row_is_folder(launcher_menu_layer, cell_index->row)) {
     const LauncherMenuRows *rows = launcher_menu_layer->rows;
@@ -248,6 +253,10 @@ static void prv_menu_layer_selection_will_change([[maybe_unused]] MenuLayer *men
                                                  void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
   prv_play_glance_for_row(launcher_menu_layer, new_index->row);
+  const LauncherMenuRows *rows = launcher_menu_layer->rows;
+  if (rows && rows->selection_changed) {
+    rows->selection_changed(new_index->row, rows->context);
+  }
 }
 
 PBL_T_STATIC void prv_launcher_menu_layer_set_selection_index(
@@ -264,6 +273,10 @@ PBL_T_STATIC void prv_launcher_menu_layer_set_selection_index(
 
 ////////////////////////
 // Public API
+
+#ifdef CONFIG_TOUCH
+static void prv_touch_register(MenuLayer *menu_layer);
+#endif
 
 void launcher_menu_layer_init(LauncherMenuLayer *launcher_menu_layer,
                               AppMenuDataSource *data_source) {
@@ -311,6 +324,10 @@ void launcher_menu_layer_init(LauncherMenuLayer *launcher_menu_layer,
       menu_layer, shell_prefs_get_menu_scroll_vibe_behavior() == MenuScrollVibeOnWrapAround);
   menu_layer_set_scroll_vibe_on_blocked(
       menu_layer, shell_prefs_get_menu_scroll_vibe_behavior() == MenuScrollVibeOnLocked);
+
+#ifdef CONFIG_TOUCH
+  prv_touch_register(menu_layer);
+#endif
 
   // Only setup the content indicator on round
 #if PBL_ROUND
@@ -378,12 +395,71 @@ Layer *launcher_menu_layer_get_layer(LauncherMenuLayer *launcher_menu_layer) {
   return &launcher_menu_layer->container_layer;
 }
 
+static bool prv_up_at_top(LauncherMenuLayer *launcher_menu_layer) {
+  const LauncherMenuRows *rows = launcher_menu_layer->rows;
+  return rows && rows->up_at_top && rows->up_at_top(rows->context);
+}
+
+static void prv_up_click_handler(ClickRecognizerRef recognizer, void *context) {
+  LauncherMenuLayer *launcher_menu_layer = context;
+  MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
+  // Holding Up stops at the first row
+  if (menu_layer_get_selected_index(menu_layer).row == 0 &&
+      !click_recognizer_is_repeating(recognizer) && prv_up_at_top(launcher_menu_layer)) {
+    return;
+  }
+  menu_up_click_handler(recognizer, menu_layer);
+}
+
+//! The list's own buttons, except for Up
+static void prv_click_config_provider(void *context) {
+  LauncherMenuLayer *launcher_menu_layer = context;
+  ScrollLayer *scroll_layer = &launcher_menu_layer->menu_layer.scroll_layer;
+  window_set_click_context(BUTTON_ID_DOWN, scroll_layer);
+  scroll_layer_click_config_provider(scroll_layer);
+  window_set_click_context(BUTTON_ID_UP, launcher_menu_layer);
+  window_single_repeating_click_subscribe(BUTTON_ID_UP, 100 /* ms */, prv_up_click_handler);
+}
+
+#ifdef CONFIG_TOUCH
+//! Finger travel that pulls down what is above the first row
+#define PULL_MIN_PX 40
+
+static void prv_touch_pan_snap(void *widget, GPoint base, GPoint delta, GPoint velocity) {
+  MenuLayer *menu_layer = widget;
+  LauncherMenuLayer *launcher_menu_layer = menu_layer->callback_context;
+  menu_layer_touch_get_default_ops()->pan_snap(widget, base, delta, velocity);
+#if PBL_ROUND
+  // The offset with the first row at the center of the list
+  const int16_t frame_h = menu_layer->scroll_layer.layer.frame.size.h;
+  const int16_t top_y = (frame_h - launcher_menu_layer_get_style()->focused_cell_height) / 2;
+#else
+  const int16_t top_y = 0;
+#endif
+  if (base.y >= top_y && delta.y >= PULL_MIN_PX) {
+    prv_up_at_top(launcher_menu_layer);
+  }
+}
+
+static void prv_touch_register(MenuLayer *menu_layer) {
+  static TouchNavWidgetOps s_ops;
+  s_ops = *menu_layer_touch_get_default_ops();
+  s_ops.pan_snap = prv_touch_pan_snap;
+  menu_layer->touch_nav_node.ops = &s_ops;
+}
+#endif
+
 void launcher_menu_layer_set_click_config_onto_window(LauncherMenuLayer *launcher_menu_layer,
                                                       Window *window) {
   if (!launcher_menu_layer || !window) {
     return;
   }
 
+  if (launcher_menu_layer->rows && launcher_menu_layer->rows->up_at_top) {
+    window_set_click_config_provider_with_context(window, prv_click_config_provider,
+                                                  launcher_menu_layer);
+    return;
+  }
   menu_layer_set_click_config_onto_window(&launcher_menu_layer->menu_layer, window);
 }
 

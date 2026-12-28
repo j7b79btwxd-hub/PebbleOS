@@ -5,20 +5,22 @@
 #include "folder_icon.h"
 #include "folder_store_service.h"
 #include "menu_model.h"
+#include "recents_layer.h"
 
 #include <stdio.h>
 #include <string.h>
 
 #include <pbl/kernel/compiler.h>
-#include <pbl/kernel/time.h>
 
 #include <pebble/applib/app.h>
 #include <pebble/applib/app_focus_service.h>
 #include <pebble/applib/app_malloc.h>
+#include <pebble/applib/tick_timer_service.h>
 #include <pebble/apps/system/control_center.h>
 #include <pebble/apps/system/launcher/default/app_glance.h>
 #include <pebble/apps/system/launcher/default/launcher.h>
 #include <pebble/apps/system/launcher/default/menu_layer.h>
+#include <pebble/graphics/ui/window_private.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/shell/normal/app_idle_timeout.h>
@@ -43,14 +45,12 @@ typedef struct LauncherAppWindowData {
   LauncherRowsContext rows_context;
   LauncherRow rows[MENU_MAX_ROWS];
   LauncherMenuRows menu_rows;
+  RecentsLayer recents;
   struct LauncherFolderWindowData *folder_window; //!< the open folder, or NULL
   ClickConfigProvider list_click_config;          //!< the buttons of the list
 } LauncherAppWindowData;
 
 typedef struct LauncherAppPersistedData {
-  bool valid;
-  uint64_t leave_time;
-  LauncherMenuLayerSelectionState selection_state;
   LauncherDrawState draw_state;
 } LauncherAppPersistedData;
 
@@ -513,6 +513,52 @@ static void prv_set_click_config(LauncherAppWindowData *data) {
 /////////////////////
 // Window callbacks
 
+/////////////////////
+// Recent apps
+
+static void prv_recents_up([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  recents_layer_step(context, true /* older */);
+}
+
+static void prv_recents_down([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  recents_layer_step(context, false /* older */);
+}
+
+static void prv_recents_select([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  recents_layer_launch_selected(context);
+}
+
+static void prv_recents_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  recents_layer_set_open(context, false);
+}
+
+static void prv_recents_click_config([[maybe_unused]] void *context) {
+  window_single_click_subscribe(BUTTON_ID_UP, prv_recents_up);
+  window_single_click_subscribe(BUTTON_ID_DOWN, prv_recents_down);
+  window_single_click_subscribe(BUTTON_ID_SELECT, prv_recents_select);
+  window_single_click_subscribe(BUTTON_ID_BACK, prv_recents_back);
+}
+
+static void prv_recents_open_changed(bool open, void *context) {
+  LauncherAppWindowData *data = context;
+  if (open) {
+    window_set_click_config_provider_with_context(&data->window, prv_recents_click_config,
+                                                  &data->recents);
+  } else {
+    prv_set_click_config(data);
+  }
+}
+
+static void prv_selection_changed(uint16_t row, [[maybe_unused]] void *context) {
+  LauncherAppWindowData *data = app_state_get_user_data();
+  recents_layer_set_menu_at_top(&data->recents, row == 0);
+}
+
+static bool prv_open_recents([[maybe_unused]] void *context) {
+  LauncherAppWindowData *data = app_state_get_user_data();
+  return recents_layer_set_open(&data->recents, true);
+}
+
 //! The Watchfaces row goes to the watchface. Its long press menu has the list to change it.
 static AppInstallId prv_get_launch_id(const AppMenuNode *node, [[maybe_unused]] void *context) {
   if (uuid_equal(&node->uuid, &s_watchfaces_app_uuid)) {
@@ -534,8 +580,17 @@ static void prv_init_menu_rows(LauncherAppWindowData *data) {
     .move_app = prv_open_picker,
     .folder_options = prv_open_folder_options,
     .get_launch_id = prv_get_launch_id,
+    .up_at_top = prv_open_recents,
+    .selection_changed = prv_selection_changed,
     .context = &data->rows_context,
   };
+}
+
+//! The time is at the top of the launcher
+static void prv_minute_tick([[maybe_unused]] struct pbl_tm *tick_time,
+                            [[maybe_unused]] TimeUnits units_changed) {
+  LauncherAppWindowData *data = app_state_get_user_data();
+  layer_mark_dirty(&data->recents.layer);
 }
 
 static void prv_window_load(Window *window) {
@@ -562,11 +617,14 @@ static void prv_window_load(Window *window) {
   prv_set_click_config(data);
   layer_add_child(window_root_layer, launcher_menu_layer_get_layer(launcher_menu_layer));
 
-  // If we have a saved launcher selection state, restore it
-  if (s_launcher_app_persisted_data.valid) {
-    launcher_menu_layer_set_selection_state(launcher_menu_layer,
-                                            &s_launcher_app_persisted_data.selection_state);
-  }
+  // The launcher always opens on its first row, with the recent apps above it
+  RecentsLayer *recents = &data->recents;
+  recents_layer_init(recents, launcher_menu_layer, data_source);
+  recents->open_changed = prv_recents_open_changed;
+  recents->back = prv_open_control_center;
+  recents->context = data;
+  layer_add_child(window_root_layer, &recents->layer);
+  tick_timer_service_subscribe(MINUTE_UNIT, prv_minute_tick);
 
   app_focus_service_subscribe_handlers((AppFocusHandlers){
     .did_focus = prv_did_focus,
@@ -589,18 +647,16 @@ static void prv_window_unload(Window *window) {
   launcher_menu_layer_get_selection_vertical_range(&data->launcher_menu_layer,
                                                    &launcher_selection_vertical_range);
 
-  // Save the current state of the launcher so we can know its draw state and restore it later
+  // Save the draw state for the transition to the next app
   s_launcher_app_persisted_data = (LauncherAppPersistedData){
-    .valid = true,
-    .leave_time = pbl_uptime_ticks(),
     .draw_state.selection_vertical_range = launcher_selection_vertical_range,
     .draw_state.selection_background_color = shell_prefs_get_theme_highlight_color(),
   };
-  launcher_menu_layer_get_selection_state(&data->launcher_menu_layer,
-                                          &s_launcher_app_persisted_data.selection_state);
 
   pbl_wire_unsubscribe(&data->pref_change_subscriber);
   app_focus_service_unsubscribe();
+  tick_timer_service_unsubscribe();
+  recents_layer_deinit(&data->recents);
   launcher_menu_layer_deinit(&data->launcher_menu_layer);
   app_menu_data_source_deinit(&data->app_menu_data_source);
 }
@@ -625,15 +681,6 @@ static void prv_launcher_menu_window_push(void) {
 }
 
 static void prv_main(void) {
-  const LauncherMenuArgs *args = (const LauncherMenuArgs *)app_manager_get_task_context()->args;
-  // Reset the selection state of the launcher if we're visiting it for the first time or if
-  // it has been more than RETURN_TIMEOUT_TICKS since we were last in the launcher
-  if (args && args->reset_scroll) {
-    if ((s_launcher_app_persisted_data.leave_time + RETURN_TIMEOUT_TICKS) <= pbl_uptime_ticks()) {
-      s_launcher_app_persisted_data.valid = false;
-    }
-  }
-
   prv_launcher_menu_window_push();
 
   app_idle_timeout_start(APP_IDLE_TIMEOUT_LAUNCHER_MS);
