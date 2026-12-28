@@ -381,7 +381,7 @@ static uint8_t s_dark_mode = DarkModeOff;
 #define PREF_KEY_KEYBOARD_LAYOUT "keyboardLayout"
 static uint8_t s_keyboard_layout = KeyboardLayoutAlphabetical;
 #define PREF_KEY_ROUNDED_SEPARATOR "roundedSeparator"
-static bool s_rounded_separator = PBL_IF_ROUND_ELSE(true, false);
+static bool s_rounded_separator = false;
 #define DEFAULT_DARK_MODE_SCHEDULE {.from_hour = 19, .from_minute = 0, .to_hour = 7, .to_minute = 0}
 static DarkModeSchedule s_dark_mode_schedule = DEFAULT_DARK_MODE_SCHEDULE;
 
