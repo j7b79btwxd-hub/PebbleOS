@@ -13,6 +13,7 @@
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/process_manager.h>
 #include <pebble/process_management/worker_manager.h>
+#include <pebble/services/lock.h>
 #include <pebble/services/plugin_service.h>
 #include <pebble/syscalls.h>
 
@@ -61,6 +62,11 @@ static const Uuid *prv_own_uuid(void) {
 }
 
 int16_t plugin_service_get_index(const Uuid *uuid, PebbleTask task) {
+  // Locked: no plugin provides data (complications stay empty).
+  if (task == PebbleTask_App && lock_service_is_locked()) {
+    return -1;
+  }
+
   if (uuid == nullptr) {
     uuid = prv_own_uuid();
   }
