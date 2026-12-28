@@ -6,9 +6,7 @@
 #include <stdlib.h>
 
 // The viewing pose. Flat on a table is Y = 0, an arm hanging down is mostly X.
-#define POSE_X_MAX 500
 #define POSE_Y_MIN (-1100)
-#define POSE_Y_MAX (-200)
 #define POSE_Z_MAX 100
 //! How far out of the pose the watch has to go before it can be raised again
 #define AWAY_SLACK 100
@@ -17,13 +15,13 @@
 //! Change between readings, over all axes, below which the watch is still
 #define STILL_DELTA 100
 
-static bool prv_in_pose(int16_t x, int16_t y, int16_t z, int16_t slack) {
-  return x >= -POSE_X_MAX - slack && x <= POSE_X_MAX + slack && y >= POSE_Y_MIN - slack &&
-         y <= POSE_Y_MAX + slack && z <= POSE_Z_MAX + slack;
+static bool prv_in_pose(const RaiseLimits *limits, int16_t x, int16_t y, int16_t z, int16_t slack) {
+  return abs(x) <= limits->side_max + slack && y >= POSE_Y_MIN - slack &&
+         y <= -limits->tilt_min + slack && z <= POSE_Z_MAX + slack;
 }
 
-bool raise_is_viewing_pose(int16_t x, int16_t y, int16_t z) {
-  return prv_in_pose(x, y, z, 0);
+bool raise_is_viewing_pose(const RaiseLimits *limits, int16_t x, int16_t y, int16_t z) {
+  return prv_in_pose(limits, x, y, z, 0);
 }
 
 void raise_start(RaiseState *state) {
@@ -46,13 +44,14 @@ static void prv_count_still(RaiseState *state, int16_t x, int16_t y, int16_t z) 
   state->z = z;
 }
 
-RaiseResult raise_add(RaiseState *state, int16_t x, int16_t y, int16_t z) {
+RaiseResult raise_add(RaiseState *state, const RaiseLimits *limits, int16_t x, int16_t y,
+                      int16_t z) {
   state->reads++;
   prv_count_still(state, x, y, z);
-  if (!prv_in_pose(x, y, z, AWAY_SLACK)) {
+  if (!prv_in_pose(limits, x, y, z, AWAY_SLACK)) {
     state->in_view = false;
   }
-  state->in_pose = raise_is_viewing_pose(x, y, z) ? state->in_pose + 1 : 0;
+  state->in_pose = raise_is_viewing_pose(limits, x, y, z) ? state->in_pose + 1 : 0;
   if (!state->in_view && state->in_pose >= RAISE_POSE_READS) {
     state->misses = 0;
     state->in_view = true;
@@ -68,9 +67,9 @@ RaiseResult raise_add(RaiseState *state, int16_t x, int16_t y, int16_t z) {
   return RaiseNone;
 }
 
-bool raise_hold(RaiseState *state, int16_t x, int16_t y, int16_t z) {
+bool raise_hold(RaiseState *state, const RaiseLimits *limits, int16_t x, int16_t y, int16_t z) {
   state->hold_reads++;
-  state->lowered = prv_in_pose(x, y, z, HOLD_SLACK) ? 0 : state->lowered + 1;
+  state->lowered = prv_in_pose(limits, x, y, z, HOLD_SLACK) ? 0 : state->lowered + 1;
   if (state->lowered >= RAISE_LOWERED_READS) {
     state->in_view = false;
     return false;

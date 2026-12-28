@@ -149,6 +149,19 @@ void light_handle_movement(void);
 //! The wake gesture, or whether it lights the screen, may have changed.
 void light_update_wake_gesture(void);
 
+//! What the raise detection did since boot, for the motion test
+typedef struct {
+  uint32_t movements; //!< gentle movements that started a check
+  uint32_t raises;
+  uint32_t shakes;
+  bool enabled;       //!< raising may light the display
+  bool holding;       //!< the light is on for a raise
+  bool in_view;       //!< raised already: it has to be lowered first
+  bool light_blocked; //!< the last raise did not light the display, e.g. in a bright room
+} RaiseInfo;
+
+RaiseInfo light_get_raise_info(void);
+
 //! Light the display because the watch moved. The caller checks that the mode allows it.
 void light_motion_wake(void);
 

@@ -6,13 +6,14 @@
 #include <pbl_test.h>
 
 static RaiseState s_state;
+static const RaiseLimits s_limits = {.tilt_min = 208, .side_max = 500};
 
 static RaiseResult prv_read_all(int16_t x, int16_t y, int16_t z, int *reads) {
   RaiseResult result = RaiseWaiting;
   *reads = 0;
   raise_start(&s_state);
   while (result == RaiseWaiting) {
-    result = raise_add(&s_state, x, y, z);
+    result = raise_add(&s_state, &s_limits, x, y, z);
     (*reads)++;
   }
   return result;
@@ -40,7 +41,7 @@ PBL_TEST(raise, fewer_readings_after_misses) {
     raise_start(&s_state);
     for (int read = 1; read <= max; read++) {
       // An arm that swings
-      const RaiseResult result = raise_add(&s_state, -900, (read % 2) ? 400 : 0, 0);
+      const RaiseResult result = raise_add(&s_state, &s_limits, -900, (read % 2) ? 400 : 0, 0);
       pbl_test_assert_eq(result, (read < max) ? RaiseWaiting : RaiseNone);
     }
   }
@@ -77,9 +78,17 @@ PBL_TEST(raise, hold_ends_when_lowered) {
   int reads;
   s_state = (RaiseState){0};
   pbl_test_assert_eq(prv_read_all(0, -500, -860, &reads), RaiseSeen);
-  pbl_test_assert(raise_hold(&s_state, 0, -500, -860));
-  pbl_test_assert(raise_hold(&s_state, -1000, 0, 0));
-  pbl_test_assert(!raise_hold(&s_state, -1000, 0, 0));
+  pbl_test_assert(raise_hold(&s_state, &s_limits, 0, -500, -860));
+  pbl_test_assert(raise_hold(&s_state, &s_limits, -1000, 0, 0));
+  pbl_test_assert(!raise_hold(&s_state, &s_limits, -1000, 0, 0));
   // It can be raised again
   pbl_test_assert_eq(prv_read_all(0, -500, -860, &reads), RaiseSeen);
+}
+
+PBL_TEST(raise, limits_can_be_changed) {
+  const RaiseLimits strict = {.tilt_min = 600, .side_max = 300};
+  pbl_test_assert(raise_is_viewing_pose(&s_limits, 0, -500, -860));
+  pbl_test_assert(!raise_is_viewing_pose(&strict, 0, -500, -860));
+  pbl_test_assert(raise_is_viewing_pose(&s_limits, -400, -650, -650));
+  pbl_test_assert(!raise_is_viewing_pose(&strict, -400, -650, -650));
 }

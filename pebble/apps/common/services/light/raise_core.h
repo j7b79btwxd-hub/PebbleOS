@@ -22,6 +22,12 @@
 //! The longest hold, two minutes, as a watch may also rest in the viewing pose, e.g. on a stand
 #define RAISE_MAX_HOLD_READS 240
 
+//! The viewing pose, in mg
+typedef struct {
+  int16_t tilt_min; //!< towards the face
+  int16_t side_max; //!< to the left or right
+} RaiseLimits;
+
 typedef enum {
   RaiseWaiting, //!< take another reading
   RaiseSeen,    //!< the watch is held up to be read
@@ -43,7 +49,7 @@ typedef struct {
 
 //! @return True if the watch is held as when reading it: display tilted towards the face, not
 //!         sideways. In mg, with X to the right, Y to 12 o'clock and Z out of the display.
-bool raise_is_viewing_pose(int16_t x, int16_t y, int16_t z);
+bool raise_is_viewing_pose(const RaiseLimits *limits, int16_t x, int16_t y, int16_t z);
 
 //! Start over for a new movement
 void raise_start(RaiseState *state);
@@ -52,8 +58,9 @@ void raise_start(RaiseState *state);
 uint32_t raise_get_interval_ms(const RaiseState *state);
 
 //! Add a reading
-RaiseResult raise_add(RaiseState *state, int16_t x, int16_t y, int16_t z);
+RaiseResult raise_add(RaiseState *state, const RaiseLimits *limits, int16_t x, int16_t y,
+                      int16_t z);
 
 //! Add a reading after \ref RaiseSeen, while the light is kept on
 //! @return False once the watch is lowered, or was held for too long
-bool raise_hold(RaiseState *state, int16_t x, int16_t y, int16_t z);
+bool raise_hold(RaiseState *state, const RaiseLimits *limits, int16_t x, int16_t y, int16_t z);

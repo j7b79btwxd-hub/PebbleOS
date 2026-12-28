@@ -5,6 +5,7 @@
 
 #include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
+#include <pbl/util/trig.h>
 
 #include <pebble/services/accel_manager.h>
 #include <pebble/services/device_mode.h>
@@ -27,9 +28,16 @@ static PBL_DELAYED_WORK_DEFINE(s_watch_work, prv_watch);
 static RaiseState s_state;
 //! The light is on for a raise, until the watch is lowered
 static bool s_holding;
+static RaiseLimits s_limits;
+//! For the motion test
+static RaiseInfo s_info;
 
 static bool prv_is_enabled(void) {
   return backlight_get_wake_gesture() == BacklightWakeGestureRaise && device_mode_wakes_on_motion();
+}
+
+static int16_t prv_sin_mg(uint8_t degrees) {
+  return (int16_t)(sin_lookup(PBL_DEG_TO_TRIGANGLE(degrees)) * 1000 / TRIG_MAX_RATIO);
 }
 
 static void prv_read_in(uint32_t delay_ms) {
@@ -42,6 +50,12 @@ static void prv_watch_soon(void) {
 
 static void prv_watch(struct pbl_work *work) {
   // Readings under way call this again once they are done
+  const RaiseTuning tuning = backlight_get_raise_tuning();
+  s_limits = (RaiseLimits){
+    .tilt_min = prv_sin_mg(tuning.tilt_min),
+    .side_max = prv_sin_mg(tuning.side_max),
+  };
+  accel_manager_set_movement_threshold(tuning.trigger * RAISE_TRIGGER_STEP_MM_S2);
   if (!s_holding && !pbl_delayed_work_is_pending(&s_read_work)) {
     accel_manager_watch_movement(prv_is_enabled());
   }
@@ -59,7 +73,7 @@ static void prv_read(struct pbl_work *work) {
 
   if (s_holding) {
     // The light may also have been turned off, e.g. in the settings
-    if (valid && light_is_on() && raise_hold(&s_state, data.x, data.y, data.z)) {
+    if (valid && light_is_on() && raise_hold(&s_state, &s_limits, data.x, data.y, data.z)) {
       prv_read_in(RAISE_HOLD_INTERVAL_MS);
     } else {
       prv_release();
@@ -67,14 +81,16 @@ static void prv_read(struct pbl_work *work) {
     return;
   }
 
-  switch (valid ? raise_add(&s_state, data.x, data.y, data.z) : RaiseNone) {
+  switch (valid ? raise_add(&s_state, &s_limits, data.x, data.y, data.z) : RaiseNone) {
     case RaiseWaiting:
       prv_read_in(raise_get_interval_ms(&s_state));
       break;
     case RaiseSeen:
       PBL_LOG_DBG("Raised after %d readings", s_state.reads);
+      s_info.raises++;
       // The settings may have changed during the readings
-      if (prv_is_enabled() && light_set_raised(true)) {
+      s_info.light_blocked = !(prv_is_enabled() && light_set_raised(true));
+      if (!s_info.light_blocked) {
         s_holding = true;
         prv_read_in(RAISE_HOLD_INTERVAL_MS);
       } else {
@@ -99,16 +115,26 @@ static void prv_start(struct pbl_work *work) {
 static PBL_WORK_DEFINE(s_start_work, prv_start);
 
 void light_handle_movement(void) {
+  s_info.movements++;
   pbl_work_submit(&pbl_sys_workq, &s_start_work);
 }
 
 void light_handle_motion(void) {
+  s_info.shakes++;
   light_motion_wake();
   if (backlight_get_wake_gesture() == BacklightWakeGestureRaise) {
-    light_handle_movement();
+    pbl_work_submit(&pbl_sys_workq, &s_start_work);
   }
 }
 
 void light_update_wake_gesture(void) {
   prv_watch_soon();
+}
+
+RaiseInfo light_get_raise_info(void) {
+  RaiseInfo info = s_info;
+  info.enabled = prv_is_enabled();
+  info.holding = s_holding;
+  info.in_view = s_state.in_view;
+  return info;
 }

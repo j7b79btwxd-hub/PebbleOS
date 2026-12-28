@@ -131,6 +131,12 @@ void accel_manager_set_motion_backlight_enabled(bool enabled);
  */
 void accel_manager_watch_movement(bool on);
 
+/** @brief Set the change between samples that counts as a movement, in mm/s2. */
+void accel_manager_set_movement_threshold(int32_t mm_s2);
+
+/** @brief Get the shake threshold at the sensitivity in use, in mm/s2. */
+int32_t accel_manager_get_shake_threshold(void);
+
 /**
  * @brief Set whether the device is worn the other way up, inverting X and Y.
  *

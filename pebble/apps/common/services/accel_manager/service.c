@@ -111,6 +111,8 @@ static int32_t s_shake_threshold_default;
 
 //! The next movement is wanted
 static bool s_movement_wanted;
+//! In mm/s2
+static int32_t s_movement_threshold = CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD;
 //! The threshold is lowered for it
 static bool s_movement_armed;
 //! Shakes from before this time were detected at the lowered threshold
@@ -136,23 +138,25 @@ static void prv_save_default_threshold(void) {
 }
 
 //! The shake threshold, in mm/s2, from the board's range at the sensitivity in use
-static void prv_apply_shake_sensitivity(void) {
-  int32_t percent = s_shake_sensitivity_high ? 100 : s_shake_sensitivity_percent;
-  int32_t val = CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MAX -
-                percent *
-                    (CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MAX -
-                     CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MIN) /
-                    100;
-
+static int32_t prv_get_shake_threshold(void) {
   if (!s_shake_sensitivity_high && !s_shake_sensitivity_set) {
-    val = s_shake_threshold_default;
+    return s_shake_threshold_default;
   }
+  const int32_t percent = s_shake_sensitivity_high ? 100 : s_shake_sensitivity_percent;
+  return CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MAX -
+         percent *
+             (CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MAX -
+              CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MIN) /
+             100;
+}
+
+static void prv_apply_shake_sensitivity(void) {
+  int32_t val = prv_get_shake_threshold();
 
   s_movement_armed = s_movement_wanted && s_motion_backlight_subscribed &&
-                     !s_shake_sensitivity_high &&
-                     val > CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD;
+                     !s_shake_sensitivity_high && val > s_movement_threshold;
   if (s_movement_armed) {
-    val = CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD;
+    val = s_movement_threshold;
   }
 
   (void)pbl_sensor_event_attr_set(ACCEL, PBL_SENSOR_EVENT_SHAKE, PBL_SENSOR_EVENT_ATTR_THRESHOLD,
@@ -322,6 +326,22 @@ void accel_manager_set_motion_backlight_enabled(bool enabled) {
     prv_apply_shake_sensitivity();
   }
   pbl_sensing_unlock(ACCEL);
+}
+
+void accel_manager_set_movement_threshold(int32_t mm_s2) {
+  pbl_sensing_lock(ACCEL);
+  s_movement_threshold = mm_s2;
+  if (s_movement_wanted) {
+    prv_apply_shake_sensitivity();
+  }
+  pbl_sensing_unlock(ACCEL);
+}
+
+int32_t accel_manager_get_shake_threshold(void) {
+  pbl_sensing_lock(ACCEL);
+  const int32_t val = prv_get_shake_threshold();
+  pbl_sensing_unlock(ACCEL);
+  return val;
 }
 
 void accel_manager_watch_movement(bool on) {
@@ -857,6 +877,7 @@ void test_accel_manager_reset(void) {
   s_shake_sensitivity_high = false;
   s_movement_wanted = false;
   s_movement_armed = false;
+  s_movement_threshold = CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD;
   s_shakes_since_us = 0U;
   s_rotated = false;
   s_events_first = 0U;
@@ -877,6 +898,13 @@ void accel_manager_set_motion_backlight_enabled(bool enabled) {
 }
 
 void accel_manager_watch_movement(bool on) {
+}
+
+void accel_manager_set_movement_threshold(int32_t mm_s2) {
+}
+
+int32_t accel_manager_get_shake_threshold(void) {
+  return 0;
 }
 
 void accel_manager_update_sensitivity(uint8_t sensitivity_percent) {
