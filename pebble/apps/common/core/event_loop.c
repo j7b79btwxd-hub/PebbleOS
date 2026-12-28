@@ -181,6 +181,15 @@ static struct pbl_wire_subscriber s_motion_backlight_subscriber = {
   .fn = prv_motion_backlight_shake,
 };
 
+static void prv_movement(void *data, void *context) {
+  light_handle_movement();
+}
+
+static struct pbl_wire_subscriber s_movement_subscriber = {
+  .chan = &accel_movement_chan,
+  .fn = prv_movement,
+};
+
 #ifdef CONFIG_TOUCH
 static void prv_touch_raw(void *data, void *context) {
   TouchEvent touch = touch_event_unpack(data);
@@ -462,6 +471,7 @@ static PBL_NOINLINE void prv_launcher_main_loop_init(void) {
   debounced_connection_service_init();
   pbl_wire_subscribe(&s_comm_session_subscriber);
   pbl_wire_subscribe(&s_motion_backlight_subscriber);
+  pbl_wire_subscribe(&s_movement_subscriber);
 #ifdef CONFIG_TOUCH
   pbl_wire_subscribe(&s_touch_raw_subscriber);
   pbl_wire_subscribe(&s_touch_gesture_subscriber);

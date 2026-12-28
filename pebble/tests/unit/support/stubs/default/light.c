@@ -19,3 +19,9 @@ void PBL_WEAK light_set_dark_threshold(uint32_t threshold) {
 
 void PBL_WEAK light_handle_motion(void) {
 }
+
+void PBL_WEAK light_handle_movement(void) {
+}
+
+void PBL_WEAK light_update_wake_gesture(void) {
+}

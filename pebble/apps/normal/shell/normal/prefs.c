@@ -552,6 +552,7 @@ static bool prv_set_s_backlight_color_sunset_minute(uint16_t *minute) {
 static bool prv_set_s_backlight_wake_gesture(uint8_t *gesture) {
   const bool valid = (*gesture < BacklightWakeGestureCount);
   s_backlight_wake_gesture = valid ? *gesture : BacklightWakeGestureRaise;
+  light_update_wake_gesture();
   return valid;
 }
 

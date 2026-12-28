@@ -34,25 +34,52 @@ PBL_TEST(raise, not_flat_or_hanging) {
 
 // Walking takes fewer readings over the same time, until the next raise.
 PBL_TEST(raise, fewer_readings_after_misses) {
-  int reads;
   s_state = (RaiseState){0};
-  for (int i = 0; i < RAISE_BUSY_AFTER; i++) {
-    pbl_test_assert_eq(prv_read_all(-1000, 0, 0, &reads), RaiseNone);
-    pbl_test_assert_eq(reads, RAISE_MAX_READS);
+  for (int i = 0; i <= RAISE_BUSY_AFTER; i++) {
+    const int max = (i < RAISE_BUSY_AFTER) ? RAISE_MAX_READS : RAISE_MAX_READS / 2;
+    raise_start(&s_state);
+    for (int read = 1; read <= max; read++) {
+      // An arm that swings
+      const RaiseResult result = raise_add(&s_state, -900, (read % 2) ? 400 : 0, 0);
+      pbl_test_assert_eq(result, (read < max) ? RaiseWaiting : RaiseNone);
+    }
   }
-  pbl_test_assert_eq(prv_read_all(-1000, 0, 0, &reads), RaiseNone);
-  pbl_test_assert_eq(reads, RAISE_MAX_READS / 2);
   pbl_test_assert_eq(raise_get_interval_ms(&s_state), 2 * RAISE_READ_INTERVAL_MS);
-  pbl_test_assert(!raise_moved_again(&s_state));
 
+  int reads;
   pbl_test_assert_eq(prv_read_all(0, -500, -860, &reads), RaiseSeen);
   pbl_test_assert_eq(raise_get_interval_ms(&s_state), RAISE_READ_INTERVAL_MS);
-  pbl_test_assert(raise_moved_again(&s_state));
+}
+
+// Readings end early once the watch is still
+PBL_TEST(raise, stops_when_still) {
+  int reads;
+  s_state = (RaiseState){0};
+  pbl_test_assert_eq(prv_read_all(-1000, 0, 0, &reads), RaiseNone);
+  pbl_test_assert_eq(reads, 1 + RAISE_STILL_READS);
+}
+
+// Small movements of a watch that rests in the pose, e.g. while typing, are no raise
+PBL_TEST(raise, has_to_leave_the_pose_first) {
+  int reads;
+  s_state = (RaiseState){0};
+  pbl_test_assert_eq(prv_read_all(0, -500, -860, &reads), RaiseSeen);
+  pbl_test_assert_eq(prv_read_all(0, -450, -890, &reads), RaiseNone);
+  // Just out of the pose
+  pbl_test_assert_eq(prv_read_all(0, -150, -980, &reads), RaiseNone);
+  pbl_test_assert_eq(prv_read_all(0, -500, -860, &reads), RaiseNone);
+
+  pbl_test_assert_eq(prv_read_all(0, 0, -1000, &reads), RaiseNone);
+  pbl_test_assert_eq(prv_read_all(0, -500, -860, &reads), RaiseSeen);
 }
 
 PBL_TEST(raise, hold_ends_when_lowered) {
+  int reads;
   s_state = (RaiseState){0};
+  pbl_test_assert_eq(prv_read_all(0, -500, -860, &reads), RaiseSeen);
   pbl_test_assert(raise_hold(&s_state, 0, -500, -860));
   pbl_test_assert(raise_hold(&s_state, -1000, 0, 0));
   pbl_test_assert(!raise_hold(&s_state, -1000, 0, 0));
+  // It can be raised again
+  pbl_test_assert_eq(prv_read_all(0, -500, -860, &reads), RaiseSeen);
 }

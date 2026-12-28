@@ -7,6 +7,7 @@
 #include <pbl/logging/logging.h>
 
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/shell/prefs.h>
 
@@ -14,21 +15,42 @@ PBL_LOG_MODULE_DECLARE(service_light, CONFIG_SERVICE_LIGHT_LOG_LEVEL);
 
 // The accelerometer wakes us on a movement by itself, so nothing runs while the watch is still.
 // Then the position is read a few times, to tell a raise from any other movement, and from there
-// on slowly for as long as the watch is held up.
+// on slowly for as long as the watch is held up. All of it runs on the system work queue.
+
+//! Lets the accelerometer settle after a reading, which could look like a movement
+#define WATCH_DELAY_MS 200
 
 static void prv_read(struct pbl_work *work);
+static void prv_watch(struct pbl_work *work);
 static PBL_DELAYED_WORK_DEFINE(s_read_work, prv_read);
+static PBL_DELAYED_WORK_DEFINE(s_watch_work, prv_watch);
 static RaiseState s_state;
 //! The light is on for a raise, until the watch is lowered
 static bool s_holding;
+
+static bool prv_is_enabled(void) {
+  return backlight_get_wake_gesture() == BacklightWakeGestureRaise && device_mode_wakes_on_motion();
+}
 
 static void prv_read_in(uint32_t delay_ms) {
   pbl_delayed_work_reschedule(&pbl_sys_workq, &s_read_work, PBL_MSEC(delay_ms));
 }
 
+static void prv_watch_soon(void) {
+  pbl_delayed_work_reschedule(&pbl_sys_workq, &s_watch_work, PBL_MSEC(WATCH_DELAY_MS));
+}
+
+static void prv_watch(struct pbl_work *work) {
+  // Readings under way call this again once they are done
+  if (!s_holding && !pbl_delayed_work_is_pending(&s_read_work)) {
+    accel_manager_watch_movement(prv_is_enabled());
+  }
+}
+
 static void prv_release(void) {
   s_holding = false;
   light_set_raised(false);
+  prv_watch_soon();
 }
 
 static void prv_read(struct pbl_work *work) {
@@ -45,31 +67,29 @@ static void prv_read(struct pbl_work *work) {
     return;
   }
 
-  if (!valid) {
-    return;
-  }
-  switch (raise_add(&s_state, data.x, data.y, data.z)) {
+  switch (valid ? raise_add(&s_state, data.x, data.y, data.z) : RaiseNone) {
     case RaiseWaiting:
       prv_read_in(raise_get_interval_ms(&s_state));
       break;
     case RaiseSeen:
       PBL_LOG_DBG("Raised after %d readings", s_state.reads);
-      if (light_set_raised(true)) {
+      // The settings may have changed during the readings
+      if (prv_is_enabled() && light_set_raised(true)) {
         s_holding = true;
         prv_read_in(RAISE_HOLD_INTERVAL_MS);
+      } else {
+        prv_watch_soon();
       }
       break;
     case RaiseNone:
+      prv_watch_soon();
       break;
   }
 }
 
 static void prv_start(struct pbl_work *work) {
-  if (s_holding) {
-    // Its readings go on, and see if this movement lowers the watch
-    return;
-  }
-  if (pbl_delayed_work_is_pending(&s_read_work) && !raise_moved_again(&s_state)) {
+  // Readings under way see where this movement ends
+  if (s_holding || pbl_delayed_work_is_pending(&s_read_work)) {
     return;
   }
   raise_start(&s_state);
@@ -78,12 +98,17 @@ static void prv_start(struct pbl_work *work) {
 
 static PBL_WORK_DEFINE(s_start_work, prv_start);
 
-void light_handle_motion(void) {
-  if (backlight_get_wake_gesture() == BacklightWakeGestureShake) {
-    // Any movement strong enough to get here
-    light_motion_wake();
-    return;
-  }
-  // On the queue of the readings, so they need no lock
+void light_handle_movement(void) {
   pbl_work_submit(&pbl_sys_workq, &s_start_work);
+}
+
+void light_handle_motion(void) {
+  light_motion_wake();
+  if (backlight_get_wake_gesture() == BacklightWakeGestureRaise) {
+    light_handle_movement();
+  }
+}
+
+void light_update_wake_gesture(void) {
+  prv_watch_soon();
 }

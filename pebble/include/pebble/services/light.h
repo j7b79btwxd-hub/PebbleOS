@@ -140,8 +140,14 @@ void light_enable_respect_settings(bool enable);
 //!        theater mode, only user-initiated lighting is allowed.
 void light_enable_interaction(bool user_initiated);
 
-//! The accelerometer detected a movement. Lights the screen if the watch ends up held to be read.
+//! The watch was shaken. Lights the screen, for as long as the watch is held to be read.
 void light_handle_motion(void);
+
+//! The watch moved, more gently. Lights the screen if the watch ends up held to be read.
+void light_handle_movement(void);
+
+//! The wake gesture, or whether it lights the screen, may have changed.
+void light_update_wake_gesture(void);
 
 //! Light the display because the watch moved. The caller checks that the mode allows it.
 void light_motion_wake(void);

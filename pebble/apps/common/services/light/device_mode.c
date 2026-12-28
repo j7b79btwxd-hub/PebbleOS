@@ -5,6 +5,7 @@
 
 #include <pebble/services/accel_manager.h>
 #include <pebble/services/device_mode.h>
+#include <pebble/services/light.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
 #include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/services/persist.h>
@@ -172,5 +173,6 @@ void device_mode_changed(void) {
   }
   // The accelerometer only looks for movements when they light the display
   accel_manager_set_motion_backlight_enabled(device_mode_wakes_on_motion());
+  light_update_wake_gesture();
   vibe_pattern_set_level(device_mode_get_setting(device_mode_get(), ModeSettingVibration));
 }
