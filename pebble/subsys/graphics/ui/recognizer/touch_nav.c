@@ -461,6 +461,40 @@ static void prv_recognizer_event(const Recognizer *recognizer, RecognizerEvent e
 }
 
 // ---------------------------------------------------------------------------------------------
+// Long press
+
+// Movement that ends a press. Less than what starts a pan, so a press never fires during one.
+#define TOUCH_NAV_HOLD_MOVEMENT_PX (7)
+
+static void prv_hold_cancel(TouchNavState *state) {
+  if (state->hold_timer) {
+    graphics_timer_cancel(state->hold_timer);
+    state->hold_timer = nullptr;
+  }
+}
+
+static void prv_hold_timer_cb(void *data) {
+  TouchNavState *state = data;
+  state->hold_timer = nullptr;
+  TouchNavWidgetNode *node = state->latched_target;
+  // Same weak-ref check as the recognizer events: the widget may be gone.
+  if (!node || !prv_registry_contains_node(state, node) || !node->ops->long_press) {
+    return;
+  }
+  // The press ends the gesture. Drop the latch first, so the unwinding reaches no widget.
+  state->latched_target = nullptr;
+  recognizer_manager_cancel_and_reset(state->manager);
+  node->ops->long_press(node->widget, state->hold_point);
+}
+
+static void prv_hold_start(TouchNavState *state, const TouchEvent *touchdown) {
+  if (state->latched_target && state->latched_target->ops->long_press) {
+    state->hold_point = GPoint(touchdown->x, touchdown->y);
+    state->hold_timer = graphics_timer_register(TOUCH_NAV_LONG_PRESS_MS, prv_hold_timer_cb, state);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Dispatcher
 
 void touch_nav_dispatch(const TouchEvent *touch_event, void *context) {
@@ -476,6 +510,12 @@ void touch_nav_dispatch(const TouchEvent *touch_event, void *context) {
   }
 
   RecognizerManager *manager = state->manager;
+
+  if (touch_event->type != TouchEvent_PositionUpdate ||
+      PBL_ABS(touch_event->x - state->hold_point.x) > TOUCH_NAV_HOLD_MOVEMENT_PX ||
+      PBL_ABS(touch_event->y - state->hold_point.y) > TOUCH_NAV_HOLD_MOVEMENT_PX) {
+    prv_hold_cancel(state);
+  }
 
   if (touch_event->type == TouchEvent_Touchdown) {
     // Live gate re-check: the navigational/gated decision is read from the touch EVENT itself
@@ -534,6 +574,7 @@ void touch_nav_dispatch(const TouchEvent *touch_event, void *context) {
       if (state->latched_target->ops->touchdown) {
         state->latched_target->ops->touchdown(state->latched_target->widget);
       }
+      prv_hold_start(state, touch_event);
     } else {
       // The gesture belongs to the bridge or an un-migrated widget's own set, not the unified set:
       // fail the unified tap/pan/swipe now, symmetrically to the bridge exclusion. On a fresh
@@ -687,6 +728,7 @@ void touch_nav_state_deinit(TouchNavState *state) {
   }
   // Cancel any in-flight gesture WITHOUT invoking client callbacks: this may run during an in-place
   // widget rebuild while the window is still alive, so a callback into freed client state is a UAF.
+  prv_hold_cancel(state);
   recognizer_manager_cancel_and_reset(state->manager);
 
   RecognizerList *global_list = state->manager->global_list;

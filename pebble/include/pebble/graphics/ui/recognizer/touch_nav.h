@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include <pebble/graphics/draw/gtypes.h>
+#include <pebble/graphics/timer.h>
 #include <pebble/graphics/ui/click.h>
 #include <pebble/graphics/ui/layer.h>
 #include <pebble/graphics/ui/recognizer/manager.h>
@@ -27,6 +28,9 @@
 //! Height, in pixels, of the top status-bar dead zone. A Touchdown here does not drive the bridge;
 //! it is routed to the window's sole Tier-1 widget, or dropped.
 #define TOUCH_NAV_STATUS_BAR_DEAD_ZONE_PX (16)
+
+//! How long a finger has to be held still for a long press, same as a long click of a button.
+#define TOUCH_NAV_LONG_PRESS_MS (500)
 
 //! Number of entries in the per-task observability ring buffer.
 #define TOUCH_NAV_LOG_ENTRIES (16)
@@ -78,6 +82,9 @@ typedef struct TouchNavWidgetOps {
   void (*pan_cancel)(void *w);
   //! A tap completed on the widget. NULL means the widget has no tap action and the tap is dropped.
   void (*tap)(void *w, GPoint point_on_screen);
+  //! Optional. The finger was held still on the widget for \ref TOUCH_NAV_LONG_PRESS_MS. The
+  //! gesture ends there: no tap follows the liftoff.
+  void (*long_press)(void *w, GPoint point_on_screen);
   //! A horizontal swipe completed. Called only for SwipeDirection_Left / SwipeDirection_Right.
   void (*swipe)(void *w, SwipeDirection dir);
 } TouchNavWidgetOps;
@@ -178,6 +185,10 @@ typedef struct TouchNavState {
   GPoint gesture_base;
   uint64_t last_update_ticks;
   bool declined;
+
+  //! Long press of the latched target: runs while the finger is held still since the Touchdown.
+  GraphicsTimer *hold_timer;
+  GPoint hold_point;
 
   //! Route latched on the most recent Touchdown.
   TouchNavRoute route;
