@@ -17,6 +17,9 @@
 //! @param uuid The app's UUID
 void recent_apps_record_launch(const Uuid *uuid);
 
+//! Forget an app and its screenshot
+void recent_apps_remove(const Uuid *uuid);
+
 //! @param index 0 is the most recent app
 //! @return The app at index, or false if there is no entry at that index
 bool recent_apps_get(size_t index, Uuid *uuid_out);

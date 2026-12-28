@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include <pbl/kernel/malloc.h>
+#include <pbl/kernel/mutex.h>
 #include <pbl/util/math.h>
 
 #include <pebble/graphics/draw/gcolor_definitions.h>
@@ -17,8 +18,11 @@ static Uuid s_recent[RECENT_APPS_MAX];
 //! Run-length encoded screenshot: a scale byte, then (run, color) pairs
 static uint8_t *s_thumbs[RECENT_APPS_MAX];
 static size_t s_count;
+//! The launcher removes entries while the kernel can add some
+static PBL_MUTEX_DEFINE(s_mutex);
 
 void recent_apps_record_launch(const Uuid *uuid) {
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
   // Slot that gets overwritten: the app's old entry, the oldest entry, or a new slot
   size_t slot = s_count;
   for (size_t i = 0; i < s_count; i++) {
@@ -46,6 +50,25 @@ void recent_apps_record_launch(const Uuid *uuid) {
   }
   s_recent[0] = *uuid;
   s_thumbs[0] = nullptr;
+  pbl_mutex_unlock(&s_mutex);
+}
+
+void recent_apps_remove(const Uuid *uuid) {
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  for (size_t i = 0; i < s_count; i++) {
+    if (!uuid_equal(&s_recent[i], uuid)) {
+      continue;
+    }
+    pbl_free(s_thumbs[i]);
+    s_count--;
+    for (; i < s_count; i++) {
+      s_recent[i] = s_recent[i + 1];
+      s_thumbs[i] = s_thumbs[i + 1];
+    }
+    s_thumbs[s_count] = nullptr;
+    break;
+  }
+  pbl_mutex_unlock(&s_mutex);
 }
 
 int16_t recent_apps_circle_half_width(int16_t d, int16_t y) {
@@ -106,7 +129,7 @@ static size_t prv_encode(const GBitmap *src, int16_t scale, uint8_t *out) {
   return len + 2;
 }
 
-void recent_apps_capture_thumbnail(const Uuid *uuid, const GBitmap *framebuffer) {
+static void prv_capture(const Uuid *uuid, const GBitmap *framebuffer) {
   const GBitmapFormat format = gbitmap_get_format_raw(framebuffer);
   if ((format != GBitmapFormat8Bit && format != GBitmapFormat8BitCircular) || !framebuffer->addr ||
       grect_is_empty(&framebuffer->bounds)) {
@@ -139,6 +162,12 @@ void recent_apps_capture_thumbnail(const Uuid *uuid, const GBitmap *framebuffer)
   thumb[0] = scale;
   prv_encode(framebuffer, scale, &thumb[1]);
   s_thumbs[index] = thumb;
+}
+
+void recent_apps_capture_thumbnail(const Uuid *uuid, const GBitmap *framebuffer) {
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  prv_capture(uuid, framebuffer);
+  pbl_mutex_unlock(&s_mutex);
 }
 
 bool recent_apps_thumb_open(size_t index, RecentAppsThumbReader *reader) {
