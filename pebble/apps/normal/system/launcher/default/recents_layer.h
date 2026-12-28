@@ -5,14 +5,15 @@
 #include <pebble/apps/system/launcher/default/menu_layer.h>
 #include <pebble/graphics/animation/animation.h>
 #include <pebble/graphics/ui/layer.h>
+#include <pebble/graphics/ui/recognizer/touch_nav.h>
 #include <pebble/process_management/app_install_types.h>
 #include <pebble/process_management/app_menu_data_source.h>
 #include <pebble/process_management/recent_apps.h>
 #include <pebble/ui/kino/reel.h>
-#include <pebble/ui/tap_area.h>
 
 typedef struct RecentCard {
   AppInstallId id;
+  Uuid uuid;
   uint8_t recent_index; //!< index in the recent apps list
   KinoReel *icon;       //!< may be NULL
   char name[24];
@@ -35,20 +36,34 @@ typedef struct RecentsLayer {
   int16_t open_amount;
   int16_t preview_amount; //!< 100 while the first row is selected, for a taller preview
   int16_t position;
+  int16_t pull; //!< pixels that the cards are pulled past the last one
   int16_t open_from;
   int16_t preview_from;
   int16_t position_from;
+  int16_t pull_from;
   Animation *animation;
-  TapArea tap_area;
+  //! A finger moves the menu and the cards: how far they were, and the menu's part of the way
+  bool dragging;
+  int16_t drag_from;
+  int16_t menu_room;
+  TouchNavWidgetNode touch_node;
   //! The stack opened or closed, so the window has to change its click configuration
   void (*open_changed)(bool open, void *context);
   //! Back, from a swipe over the closed recent apps
   void (*back)(void *context);
+  //! A card was held
+  void (*card_options)(uint8_t card, void *context);
   void *context;
 } RecentsLayer;
 
 void recents_layer_init(RecentsLayer *recents, LauncherMenuLayer *menu,
                         AppMenuDataSource *data_source);
+
+//! Set up the menu to work with the stack, once it was initialized again
+void recents_layer_attach_menu(RecentsLayer *recents);
+
+//! Forget an app of the stack
+void recents_layer_remove(RecentsLayer *recents, AppInstallId id);
 
 void recents_layer_deinit(RecentsLayer *recents);
 

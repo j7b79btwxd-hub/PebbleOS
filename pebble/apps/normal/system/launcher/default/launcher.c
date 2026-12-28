@@ -76,9 +76,18 @@ static void prv_will_focus(bool in_focus) {
   }
 }
 
+static void prv_set_click_config(LauncherAppWindowData *data);
+
 static void prv_pref_change_handler([[maybe_unused]] void *key, void *context) {
   LauncherAppWindowData *data = context;
+  const PreferredContentSize size = data->launcher_menu_layer.content_size;
   launcher_menu_layer_update_content_size(&data->launcher_menu_layer);
+  if (data->launcher_menu_layer.content_size != size) {
+    recents_layer_attach_menu(&data->recents);
+    if (!data->recents.open) {
+      prv_set_click_config(data);
+    }
+  }
 }
 
 ////////////////////////////////
@@ -656,10 +665,16 @@ static void prv_recents_back([[maybe_unused]] ClickRecognizerRef recognizer, voi
   recents_layer_set_open(context, false);
 }
 
+static void prv_recents_long_select([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  const RecentsLayer *recents = context;
+  recents->card_options(recents->selected, recents->context);
+}
+
 static void prv_recents_click_config([[maybe_unused]] void *context) {
   window_single_click_subscribe(BUTTON_ID_UP, prv_recents_up);
   window_single_click_subscribe(BUTTON_ID_DOWN, prv_recents_down);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_recents_select);
+  window_long_click_subscribe(BUTTON_ID_SELECT, 0, prv_recents_long_select, nullptr);
   window_single_click_subscribe(BUTTON_ID_BACK, prv_recents_back);
 }
 
@@ -671,6 +686,36 @@ static void prv_recents_open_changed(bool open, void *context) {
   } else {
     prv_set_click_config(data);
   }
+}
+
+static const char *prv_card_options_label([[maybe_unused]] uint16_t index,
+                                          [[maybe_unused]] void *context) {
+  return "Remove from recent apps";
+}
+
+static bool prv_card_options_select([[maybe_unused]] uint16_t index, void *context) {
+  LauncherAppWindowData *data = app_state_get_user_data();
+  recents_layer_remove(&data->recents, (AppInstallId)(intptr_t)context);
+  return true;
+}
+
+static void prv_open_card_options(uint8_t card_index, void *context) {
+  static const PopupMenuConfig s_config = {
+    .get_label = prv_card_options_label,
+    .select = prv_card_options_select,
+  };
+  LauncherAppWindowData *data = context;
+  const RecentCard *card = &data->recents.cards[card_index];
+  KinoReel *icon = nullptr;
+  for (ListNode *node = (ListNode *)data->app_menu_data_source.list; node;
+       node = list_get_next(node)) {
+    const AppMenuNode *app = (const AppMenuNode *)node;
+    if (app->install_id == card->id) {
+      icon = prv_create_app_icon(app);
+      break;
+    }
+  }
+  popup_menu_push(card->name, icon, 1, &s_config, (void *)(intptr_t)card->id);
 }
 
 static void prv_selection_changed(uint16_t row, [[maybe_unused]] void *context) {
@@ -747,6 +792,7 @@ static void prv_window_load(Window *window) {
   recents_layer_init(recents, launcher_menu_layer, data_source);
   recents->open_changed = prv_recents_open_changed;
   recents->back = prv_open_control_center;
+  recents->card_options = prv_open_card_options;
   recents->context = data;
   layer_add_child(window_root_layer, &recents->layer);
   tick_timer_service_subscribe(MINUTE_UNIT, prv_minute_tick);

@@ -12,6 +12,9 @@
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/graphics/animation/gdraw_command_transforms.h>
 #include <pebble/graphics/draw/gcontext.h>
+#include <pebble/graphics/ui/input.h>
+#include <pebble/graphics/ui/menu_layer_private.h>
+#include <pebble/graphics/ui/window_manager.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/services/clock.h>
@@ -85,6 +88,16 @@
 #define HUNDRED      100
 #define ANIMATION_MS 180
 
+//! Position of the finger's movement, in hundredths: closed, then 0 for the first card
+#define TRAVEL_CLOSED (-HUNDRED)
+//! Time that a card goes on at the speed of the finger that let go
+#define FLING_MS 120
+//! Speed that goes at least to the next stop
+#define FLICK_MIN_PX_S 250
+//! Past the last card the movement is this many times smaller, up to a limit
+#define PULL_DAMPING 3
+#define PULL_MAX     24
+
 //! Screen y of the top of the first row, where the menu starts hiding the cards
 static int16_t prv_menu_layer_top(const LauncherMenuLayer *menu) {
   const ScrollLayer *scroll = &menu->menu_layer.scroll_layer;
@@ -154,7 +167,7 @@ static int16_t prv_card_top(const RecentsLayer *recents, int index) {
   const int32_t to_top = prv_card_top_selected(recents, index, to);
   const int32_t open = from_top + (to_top - from_top) * (recents->position % HUNDRED) / HUNDRED;
   const int32_t closed = prv_card_top_closed(recents, index);
-  return (int16_t)(closed + (open - closed) * recents->open_amount / HUNDRED);
+  return (int16_t)(closed + (open - closed) * recents->open_amount / HUNDRED + recents->pull);
 }
 
 #if PBL_ROUND
@@ -473,12 +486,16 @@ static void prv_place_menu(RecentsLayer *recents) {
 static void prv_animation_update(Animation *animation, const AnimationProgress progress) {
   RecentsLayer *recents = animation_get_context(animation);
   const int32_t amount = (int32_t)progress * HUNDRED / ANIMATION_NORMALIZED_MAX;
-  const int32_t open_to = recents->open ? HUNDRED : 0;
-  const int32_t position_to = recents->selected * HUNDRED;
-  recents->open_amount =
-      (int16_t)(recents->open_from + (open_to - recents->open_from) * amount / HUNDRED);
-  recents->position =
-      (int16_t)(recents->position_from + (position_to - recents->position_from) * amount / HUNDRED);
+  if (!recents->dragging) {
+    // Otherwise the finger has them
+    const int32_t open_to = recents->open ? HUNDRED : 0;
+    const int32_t position_to = recents->selected * HUNDRED;
+    recents->open_amount =
+        (int16_t)(recents->open_from + (open_to - recents->open_from) * amount / HUNDRED);
+    recents->position = (int16_t)(recents->position_from +
+                                  (position_to - recents->position_from) * amount / HUNDRED);
+    recents->pull = (int16_t)(recents->pull_from - recents->pull_from * amount / HUNDRED);
+  }
 
   const int32_t preview_to = prv_wants_preview(recents) ? HUNDRED : 0;
   recents->preview_amount =
@@ -502,6 +519,7 @@ static void prv_animate(RecentsLayer *recents) {
   recents->open_from = recents->open_amount;
   recents->position_from = recents->position;
   recents->preview_from = recents->preview_amount;
+  recents->pull_from = recents->pull;
   Animation *animation = animation_create();
   recents->animation = animation;
   animation_set_implementation(animation, &s_impl);
@@ -527,16 +545,23 @@ static void prv_hide_menu_highlight(RecentsLayer *recents, bool hide) {
   recents->menu->selection_hidden = hide;
 }
 
+//! Give the selection to the cards or back to the menu, without moving anything
+static void prv_change_open(RecentsLayer *recents, bool open) {
+  if (recents->open != open) {
+    recents->open = open;
+    prv_hide_menu_highlight(recents, open);
+    recents->selected = 0;
+    recents->open_changed(open, recents->context);
+  }
+}
+
 bool recents_layer_set_open(RecentsLayer *recents, bool open) {
   if (recents->count == 0) {
     return false;
   }
   if (recents->open != open) {
-    recents->open = open;
-    prv_hide_menu_highlight(recents, open);
-    recents->selected = 0;
+    prv_change_open(recents, open);
     prv_animate(recents);
-    recents->open_changed(open, recents->context);
   }
   return true;
 }
@@ -585,6 +610,11 @@ static bool prv_contains_point(const Layer *layer, const GPoint *point) {
   return recents->open || point->y < prv_menu_top(recents);
 }
 
+static bool prv_contains_no_point([[maybe_unused]] const Layer *layer,
+                                  [[maybe_unused]] const GPoint *point) {
+  return false;
+}
+
 //! The touch search stops at the menu if it takes a point, so it has to leave the cards' ones
 static bool prv_menu_contains_point(const Layer *layer, const GPoint *point) {
   static_assert(offsetof(LauncherMenuLayer, container_layer) == 0, "layer is the menu");
@@ -592,11 +622,10 @@ static bool prv_menu_contains_point(const Layer *layer, const GPoint *point) {
   return !menu->selection_hidden && point->y >= prv_menu_layer_top(menu);
 }
 
-static void prv_tap(GPoint point, void *context) {
-  RecentsLayer *recents = context;
+//! @return The card at a point of the screen, or -1
+static int prv_find_card(const RecentsLayer *recents, GPoint point) {
   if (point.y >= prv_menu_top(recents)) {
-    recents_layer_set_open(recents, false);
-    return;
+    return -1;
   }
   // Newer cards are on top, so they are hit first
   for (int i = 0; i < recents->count; i++) {
@@ -608,30 +637,243 @@ static void prv_tap(GPoint point, void *context) {
     const bool hit = PBL_ABS(dx) <= CARD_W / 2 && PBL_ABS(dy) <= CARD_H / 2;
 #endif
     if (hit) {
-      prv_launch(&recents->cards[i]);
-      return;
+      return i;
     }
+  }
+  return -1;
+}
+
+#ifdef CONFIG_TOUCH
+static void prv_tap(void *widget, GPoint point) {
+  RecentsLayer *recents = widget;
+  if (point.y >= prv_menu_top(recents)) {
+    recents_layer_set_open(recents, false);
+    return;
+  }
+  const int card = prv_find_card(recents, point);
+  if (card >= 0) {
+    prv_launch(&recents->cards[card]);
   }
 }
 
-static void prv_swipe(SwipeDirection direction, void *context) {
-  RecentsLayer *recents = context;
-  // As for a menu, the finger moves the content: down shows what is above, the older cards
+static void prv_long_press(void *widget, GPoint point) {
+  RecentsLayer *recents = widget;
+  const int card = prv_find_card(recents, point);
+  if (card >= 0) {
+    graphics_input_haptic(GraphicsHaptic_TouchTick);
+    recents->card_options((uint8_t)card, recents->context);
+  }
+}
+
+static void prv_swipe(void *widget, SwipeDirection direction) {
+  RecentsLayer *recents = widget;
+  if (direction != SwipeDirection_Right) {
+    return;
+  }
   if (recents->open) {
-    if (direction == SwipeDirection_Right) {
-      recents_layer_set_open(recents, false);
-    } else if (direction != SwipeDirection_Left) {
-      recents_layer_step(recents, direction == SwipeDirection_Down);
-    }
-  } else if (direction == SwipeDirection_Down) {
-    recents_layer_set_open(recents, true);
-  } else if (direction == SwipeDirection_Up) {
-    menu_layer_set_selected_next(&recents->menu->menu_layer, false /* up */, MenuRowAlignCenter,
-                                 true /* animated */);
-  } else if (direction == SwipeDirection_Right) {
+    recents_layer_set_open(recents, false);
+  } else {
     recents->back(recents->context);
   }
 }
+
+// One movement goes through the rows of the menu, then opens the stack, then goes from card to
+// card. It is measured in pixels from the closed stack: negative while the menu is scrolled.
+
+//! @return How far the finger moves from one stop to the next: what is under it moves as much
+static int32_t prv_step_px(const RecentsLayer *recents, int32_t from) {
+  if (from == TRAVEL_CLOSED) {
+    return MENU_SHIFT - recents->menu->resting_offset;
+  }
+  const int card = from / HUNDRED;
+  return NEWER_TOP - prv_card_top_selected(recents, card, card);
+}
+
+static int32_t prv_last_stop(const RecentsLayer *recents) {
+  return (recents->count - 1) * HUNDRED;
+}
+
+static int32_t prv_travel_to_px(const RecentsLayer *recents, int32_t travel) {
+  int32_t px = 0;
+  for (int32_t stop = TRAVEL_CLOSED; stop < travel; stop += HUNDRED) {
+    px += prv_step_px(recents, stop) * PBL_MIN(travel - stop, HUNDRED) / HUNDRED;
+  }
+  return px;
+}
+
+//! @param rest_out What is left past the last card
+static int32_t prv_px_to_travel(const RecentsLayer *recents, int32_t px, int32_t *rest_out) {
+  int32_t travel = TRAVEL_CLOSED;
+  px = PBL_MAX(px, 0);
+  while (travel < prv_last_stop(recents)) {
+    const int32_t step = prv_step_px(recents, travel);
+    if (px < step) {
+      *rest_out = 0;
+      return travel + px * HUNDRED / step;
+    }
+    px -= step;
+    travel += HUNDRED;
+  }
+  *rest_out = px;
+  return travel;
+}
+
+//! @return How far down the finger can pull the menu before its first row is in place
+static int32_t prv_menu_room(const RecentsLayer *recents) {
+#if PBL_ROUND
+  return prv_scrolled(recents);
+#else
+  // The selection follows the finger, and the list only scrolls when it has to
+  return recents->menu->menu_layer.selection.y;
+#endif
+}
+
+static void prv_pan_started(void *widget) {
+  RecentsLayer *recents = widget;
+  recents->dragging = true;
+  // Also where an animation was
+  const int32_t travel =
+      (recents->open_amount < HUNDRED) ? recents->open_amount - HUNDRED : recents->position;
+  recents->drag_from = (int16_t)prv_travel_to_px(recents, travel);
+  menu_layer_touch_get_default_ops()->pan_started(&recents->menu->menu_layer);
+  recents->menu_room = (int16_t)((travel > TRAVEL_CLOSED) ? 0 : prv_menu_room(recents));
+}
+
+static GPointReturn prv_pan_base(void *widget) {
+  const RecentsLayer *recents = widget;
+  return menu_layer_touch_get_default_ops()->get_base_offset(&recents->menu->menu_layer);
+}
+
+//! @return The movement of the menu, which stops at its first row
+static GPoint prv_menu_delta(const RecentsLayer *recents, GPoint delta) {
+  const int32_t moved = recents->drag_from + delta.y;
+  return GPoint(delta.x, (int16_t)PBL_MIN(moved, recents->menu_room));
+}
+
+//! @return What is left of the movement for the cards
+static int32_t prv_cards_px(const RecentsLayer *recents, GPoint delta) {
+  return recents->drag_from + delta.y - recents->menu_room;
+}
+
+static void prv_pan_update(void *widget, GPoint base, GPoint delta) {
+  RecentsLayer *recents = widget;
+  const TouchNavWidgetOps *menu_ops = menu_layer_touch_get_default_ops();
+  menu_ops->pan_update(&recents->menu->menu_layer, base, prv_menu_delta(recents, delta));
+
+  int32_t rest;
+  const int32_t travel = prv_px_to_travel(recents, prv_cards_px(recents, delta), &rest);
+  recents->open_amount = (int16_t)PBL_MIN(travel + HUNDRED, HUNDRED);
+  recents->position = (int16_t)PBL_MAX(travel, 0);
+  recents->pull = (int16_t)PBL_MIN(rest / PULL_DAMPING, PULL_MAX);
+
+  // The nearest stop is selected
+  const bool open = travel >= TRAVEL_CLOSED + HUNDRED / 2;
+  const uint8_t selected = (uint8_t)((recents->position + HUNDRED / 2) / HUNDRED);
+  if (open != recents->open || (open && selected != recents->selected)) {
+    prv_change_open(recents, open);
+    recents->selected = selected;
+    graphics_input_haptic(GraphicsHaptic_TouchTick);
+  }
+  prv_place_menu(recents);
+}
+
+//! Go on to the nearest stop, or for a quick movement at least to the next one
+static void prv_settle(RecentsLayer *recents, int32_t px, int32_t velocity) {
+  int32_t rest;
+  const int32_t from = prv_px_to_travel(recents, px, &rest);
+  int32_t to = prv_px_to_travel(recents, px + velocity * FLING_MS / 1000, &rest);
+  to = (to - TRAVEL_CLOSED + HUNDRED / 2) / HUNDRED * HUNDRED + TRAVEL_CLOSED;
+  if (velocity >= FLICK_MIN_PX_S && to <= from) {
+    to += HUNDRED;
+  } else if (velocity <= -FLICK_MIN_PX_S && to >= from) {
+    to -= HUNDRED;
+  }
+  to = PBL_CLAMP(to, TRAVEL_CLOSED, prv_last_stop(recents));
+  prv_change_open(recents, to > TRAVEL_CLOSED);
+  recents->selected = (uint8_t)(PBL_MAX(to, 0) / HUNDRED);
+  prv_animate(recents);
+}
+
+static void prv_pan_snap(void *widget, GPoint base, GPoint delta, GPoint velocity) {
+  RecentsLayer *recents = widget;
+  const int32_t px = prv_cards_px(recents, delta);
+  recents->dragging = false;
+  // The menu takes the speed only if it has the movement
+  menu_layer_touch_get_default_ops()->pan_snap(&recents->menu->menu_layer, base,
+                                               prv_menu_delta(recents, delta),
+                                               px > 0 ? GPointZero : velocity);
+  prv_settle(recents, px, px > 0 ? velocity.y : 0);
+}
+
+static void prv_pan_cancel(void *widget) {
+  RecentsLayer *recents = widget;
+  recents->dragging = false;
+  menu_layer_touch_get_default_ops()->pan_cancel(&recents->menu->menu_layer);
+  prv_animate(recents);
+}
+
+// What the menu does by itself
+
+static void prv_menu_touchdown(void *widget) {
+  menu_layer_touch_get_default_ops()->touchdown(&((RecentsLayer *)widget)->menu->menu_layer);
+}
+
+static void prv_menu_tap(void *widget, GPoint point) {
+  menu_layer_touch_get_default_ops()->tap(&((RecentsLayer *)widget)->menu->menu_layer, point);
+}
+
+static void prv_menu_long_press(void *widget, GPoint point) {
+  menu_layer_touch_get_default_ops()->long_press(&((RecentsLayer *)widget)->menu->menu_layer,
+                                                 point);
+}
+
+static void prv_menu_swipe(void *widget, SwipeDirection direction) {
+  menu_layer_touch_get_default_ops()->swipe(&((RecentsLayer *)widget)->menu->menu_layer, direction);
+}
+
+static const TouchNavWidgetOps s_card_ops = {
+  .touchdown = prv_menu_touchdown,
+  .pan_started = prv_pan_started,
+  .get_base_offset = prv_pan_base,
+  .pan_update = prv_pan_update,
+  .pan_snap = prv_pan_snap,
+  .pan_cancel = prv_pan_cancel,
+  .tap = prv_tap,
+  .long_press = prv_long_press,
+  .swipe = prv_swipe,
+};
+
+static const TouchNavWidgetOps s_menu_ops = {
+  .touchdown = prv_menu_touchdown,
+  .pan_started = prv_pan_started,
+  .get_base_offset = prv_pan_base,
+  .pan_update = prv_pan_update,
+  .pan_snap = prv_pan_snap,
+  .pan_cancel = prv_pan_cancel,
+  .tap = prv_menu_tap,
+  .long_press = prv_menu_long_press,
+  .swipe = prv_menu_swipe,
+};
+
+//! Take the touches on the cards and the menu, or give the menu its own back
+static void prv_set_touch(RecentsLayer *recents, bool enabled) {
+  TouchNavState *state = window_manager_get_touch_nav_state();
+  MenuLayer *menu_layer = &recents->menu->menu_layer;
+  touch_nav_registry_remove(state, TouchNavWidgetType_Scroll, &recents->touch_node);
+  if (enabled) {
+    touch_nav_registry_add(state, TouchNavWidgetType_Scroll, &recents->touch_node, &recents->layer,
+                           &s_card_ops, recents);
+    menu_layer->touch_nav_node.ops = (void *)&s_menu_ops;
+    menu_layer->touch_nav_node.widget = recents;
+  } else {
+    menu_layer->touch_nav_node.ops = (void *)menu_layer_touch_get_default_ops();
+    menu_layer->touch_nav_node.widget = menu_layer;
+  }
+}
+#else
+static void prv_set_touch([[maybe_unused]] RecentsLayer *recents, [[maybe_unused]] bool enabled) {
+}
+#endif
 
 /////////////////////
 // Setup
@@ -674,6 +916,7 @@ static void prv_load_cards(RecentsLayer *recents, AppMenuDataSource *data_source
       }
       RecentCard *card = &recents->cards[recents->count++];
       card->id = node->install_id;
+      card->uuid = uuid;
       card->recent_index = (uint8_t)i;
       strncpy(card->name, node->name, sizeof(card->name) - 1);
       if (node->icon_resource_id != 0) {
@@ -684,38 +927,76 @@ static void prv_load_cards(RecentsLayer *recents, AppMenuDataSource *data_source
   }
 }
 
-void recents_layer_init(RecentsLayer *recents, LauncherMenuLayer *menu,
-                        AppMenuDataSource *data_source) {
-  *recents = (RecentsLayer){
-    .menu = menu,
-    .tap_area = {.tap = prv_tap, .swipe = prv_swipe, .context = recents},
-  };
-  layer_init(&recents->layer, &menu->container_layer.frame);
-  layer_set_update_proc(&recents->layer, prv_update_proc);
-  prv_load_cards(recents, data_source);
-  recents->menu_at_top = true;
+void recents_layer_attach_menu(RecentsLayer *recents) {
+  LauncherMenuLayer *menu = recents->menu;
 #if !PBL_ROUND
   // The menu is below the time, so it has less room
   GRect menu_frame = menu->menu_layer.scroll_layer.layer.frame;
   menu_frame.size.h -= REST_MIN;
   scroll_layer_set_frame(&menu->menu_layer.scroll_layer, menu_frame);
 #endif
+  if (recents->count > 0) {
+    layer_set_contains_point_override(&menu->container_layer, prv_menu_contains_point);
+    prv_set_touch(recents, true);
+  }
+  if (recents->open) {
+    prv_hide_menu_highlight(recents, true);
+  }
+  prv_place_menu(recents);
+}
+
+void recents_layer_init(RecentsLayer *recents, LauncherMenuLayer *menu,
+                        AppMenuDataSource *data_source) {
+  *recents = (RecentsLayer){.menu = menu};
+  layer_init(&recents->layer, &menu->container_layer.frame);
+  layer_set_update_proc(&recents->layer, prv_update_proc);
+  prv_load_cards(recents, data_source);
+  recents->menu_at_top = true;
   if (prv_wants_preview(recents)) {
     recents->preview_amount = HUNDRED;
-    prv_place_menu(recents);
   }
   if (recents->count > 0) {
     layer_set_contains_point_override(&recents->layer, prv_contains_point);
-    layer_set_contains_point_override(&menu->container_layer, prv_menu_contains_point);
-    tap_area_init(&recents->tap_area, &recents->layer);
   }
+  recents_layer_attach_menu(recents);
+}
+
+void recents_layer_remove(RecentsLayer *recents, AppInstallId id) {
+  int index = 0;
+  while (index < recents->count && recents->cards[index].id != id) {
+    index++;
+  }
+  if (index == recents->count) {
+    return;
+  }
+  const uint8_t removed = recents->cards[index].recent_index;
+  recent_apps_remove(&recents->cards[index].uuid);
+  kino_reel_destroy(recents->cards[index].icon);
+  recents->count--;
+  for (int i = index; i < recents->count; i++) {
+    recents->cards[i] = recents->cards[i + 1];
+  }
+  for (int i = 0; i < recents->count; i++) {
+    if (recents->cards[i].recent_index > removed) {
+      recents->cards[i].recent_index--;
+    }
+  }
+  recents->selected = PBL_MIN(recents->selected, PBL_MAX(recents->count, 1) - 1);
+  recents->position = PBL_MIN(recents->position, recents->selected * HUNDRED);
+  if (recents->count == 0) {
+    prv_change_open(recents, false);
+    prv_set_touch(recents, false);
+    layer_set_contains_point_override(&recents->menu->container_layer, nullptr);
+    layer_set_contains_point_override(&recents->layer, prv_contains_no_point);
+  }
+  prv_animate(recents);
 }
 
 void recents_layer_deinit(RecentsLayer *recents) {
   if (recents->animation) {
     animation_unschedule(recents->animation);
   }
-  tap_area_deinit(&recents->tap_area);
+  prv_set_touch(recents, false);
   for (size_t i = 0; i < recents->count; i++) {
     kino_reel_destroy(recents->cards[i].icon);
   }

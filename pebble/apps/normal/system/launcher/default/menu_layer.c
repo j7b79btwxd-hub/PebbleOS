@@ -292,10 +292,6 @@ PBL_T_STATIC void prv_launcher_menu_layer_set_selection_index(
 ////////////////////////
 // Public API
 
-#ifdef CONFIG_TOUCH
-static void prv_touch_register(MenuLayer *menu_layer);
-#endif
-
 #if PBL_ROUND
 //! A blank section after the rows of a popup, so the last one clears the round edge
 #define POPUP_END_H 28
@@ -375,10 +371,6 @@ static void prv_init(LauncherMenuLayer *launcher_menu_layer, AppMenuDataSource *
       menu_layer, shell_prefs_get_menu_scroll_vibe_behavior() == MenuScrollVibeOnWrapAround);
   menu_layer_set_scroll_vibe_on_blocked(
       menu_layer, shell_prefs_get_menu_scroll_vibe_behavior() == MenuScrollVibeOnLocked);
-
-#ifdef CONFIG_TOUCH
-  prv_touch_register(menu_layer);
-#endif
 
   // Only setup the content indicator on round
 #if PBL_ROUND
@@ -488,34 +480,6 @@ static void prv_click_config_provider(void *context) {
   window_set_click_context(BUTTON_ID_UP, launcher_menu_layer);
   window_single_repeating_click_subscribe(BUTTON_ID_UP, 100 /* ms */, prv_up_click_handler);
 }
-
-#ifdef CONFIG_TOUCH
-//! Finger travel that pulls down what is above the first row
-#define PULL_MIN_PX 40
-
-static void prv_touch_pan_snap(void *widget, GPoint base, GPoint delta, GPoint velocity) {
-  MenuLayer *menu_layer = widget;
-  LauncherMenuLayer *launcher_menu_layer = menu_layer->callback_context;
-  menu_layer_touch_get_default_ops()->pan_snap(widget, base, delta, velocity);
-#if PBL_ROUND
-  // The offset with the first row at the center of the list
-  const int16_t frame_h = menu_layer->scroll_layer.layer.frame.size.h;
-  const int16_t top_y = (frame_h - launcher_menu_layer_get_style()->focused_cell_height) / 2;
-#else
-  const int16_t top_y = 0;
-#endif
-  if (base.y >= top_y && delta.y >= PULL_MIN_PX) {
-    prv_up_at_top(launcher_menu_layer);
-  }
-}
-
-static void prv_touch_register(MenuLayer *menu_layer) {
-  static TouchNavWidgetOps s_ops;
-  s_ops = *menu_layer_touch_get_default_ops();
-  s_ops.pan_snap = prv_touch_pan_snap;
-  menu_layer->touch_nav_node.ops = &s_ops;
-}
-#endif
 
 void launcher_menu_layer_set_click_config_onto_window(LauncherMenuLayer *launcher_menu_layer,
                                                       Window *window) {
