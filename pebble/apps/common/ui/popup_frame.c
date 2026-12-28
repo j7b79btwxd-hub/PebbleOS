@@ -219,27 +219,35 @@ static void prv_draw_back(Layer *layer, GContext *ctx) {
 //! Middle of the Back button: half of the way down on Round 2, near the top on Time 2
 #define BACK_BUTTON_Y PBL_IF_ROUND_ELSE(130, 40)
 
-//! In the margin, next to the Back button
+#define BACK_CIRCLE_X PBL_IF_ROUND_ELSE(8, 5)
+#define BACK_CIRCLE_R 17
+
+//! In a black circle next to the Back button, cut by the edge of the display
 static void prv_draw_back_action(const PopupFrame *frame, GContext *ctx) {
-  int16_t x = PBL_IF_ROUND_ELSE(8, 5);
+  int16_t x = BACK_CIRCLE_X;
   int16_t y = BACK_BUTTON_Y;
+  int16_t glyph_x = x + 3;
 #ifdef CONFIG_ORIENTATION_MANAGER
   const GRect *bounds = &frame->front.bounds;
   if (display_orientation_is_left()) {
     // The display is upside down, so the button is on the other side
     x = bounds->size.w - 1 - x;
     y = bounds->size.h - 1 - y;
+    glyph_x = x - 3;
   }
 #endif
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_circle(ctx, GPoint(x, y), BACK_CIRCLE_R);
+  x = glyph_x;
   graphics_context_set_stroke_color(ctx, GColorWhite);
   graphics_context_set_stroke_width(ctx, 2);
   if (frame->back_action == PopupBackDelete) {
-    graphics_draw_line(ctx, GPoint(x - 4, y), GPoint(x + 4, y));
-    graphics_draw_line(ctx, GPoint(x - 4, y), GPoint(x - 1, y - 3));
-    graphics_draw_line(ctx, GPoint(x - 4, y), GPoint(x - 1, y + 3));
+    graphics_draw_line(ctx, GPoint(x - 6, y), GPoint(x + 6, y));
+    graphics_draw_line(ctx, GPoint(x - 6, y), GPoint(x - 1, y - 5));
+    graphics_draw_line(ctx, GPoint(x - 6, y), GPoint(x - 1, y + 5));
   } else {
-    graphics_draw_line(ctx, GPoint(x - 3, y - 3), GPoint(x + 3, y + 3));
-    graphics_draw_line(ctx, GPoint(x - 3, y + 3), GPoint(x + 3, y - 3));
+    graphics_draw_line(ctx, GPoint(x - 5, y - 5), GPoint(x + 5, y + 5));
+    graphics_draw_line(ctx, GPoint(x - 5, y + 5), GPoint(x + 5, y - 5));
   }
 }
 
