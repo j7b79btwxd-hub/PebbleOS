@@ -24,6 +24,9 @@ typedef enum {
   SettingsMenuItemHealth,
   SettingsMenuItemThemes,
   SettingsMenuItemActivity,
+#ifdef CONFIG_SERVICE_LOCK
+  SettingsMenuItemPasscode,
+#endif
   SettingsMenuItemSystem,
   SettingsMenuItem_Count,
   SettingsMenuItem_Invalid

@@ -791,6 +791,17 @@ void app_manager_put_launch_app_event(const AppLaunchEventConfig *config) {
 }
 
 // ---------------------------------------------------------------------------------------------
+static void prv_launch_system_app_cb(void *data) {
+  app_manager_launch_new_app(&(AppLaunchConfig){
+    .md = data,
+    .common.reason = APP_LAUNCH_SYSTEM,
+  });
+}
+
+void app_manager_put_launch_system_app(const PebbleProcessMd *md) {
+  main_work_call(prv_launch_system_app_cb, (void *)md);
+}
+
 bool app_manager_launch_new_app(const AppLaunchConfig *config) {
   // Note that config has a dynamically allocated member that needs to be free'd with
   // app_install_release_md if we don't actually proceed with launching the app.
