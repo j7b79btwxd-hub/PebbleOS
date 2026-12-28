@@ -52,6 +52,7 @@ FAKE_VOID_FUNC(watchface_handle_button, ButtonId, bool);
 FAKE_VALUE_FUNC(bool, battery_is_usb_connected);
 FAKE_VOID_FUNC(battery_state_handle_connection_event, bool);
 FAKE_VOID_FUNC(light_enable_interaction, bool);
+FAKE_VOID_FUNC(light_handle_motion);
 FAKE_VOID_FUNC(stationary_handle_battery_connection_change_event);
 FAKE_VALUE_FUNC(bool, backlight_is_motion_enabled);
 FAKE_VALUE_FUNC(bool, do_not_disturb_is_active);
@@ -129,6 +130,7 @@ FAKE_VOID_FUNC(modal_manager_event_loop_upkeep);
   FAKE(battery_is_usb_connected)                          \
   FAKE(battery_state_handle_connection_event)             \
   FAKE(light_enable_interaction)                          \
+  FAKE(light_handle_motion)                               \
   FAKE(stationary_handle_battery_connection_change_event) \
   FAKE(backlight_is_motion_enabled)                       \
   FAKE(do_not_disturb_is_active)                          \
@@ -629,19 +631,19 @@ PBL_TEST(event_loop, popups_blocked) {
 PBL_TEST(event_loop, shake_backlight) {
   prv_run_calls(nullptr, 0);
   prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 0);
+  pbl_test_assert_eq(light_handle_motion_fake.call_count, 0);
 
   backlight_is_motion_enabled_fake.return_val = true;
   prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+  pbl_test_assert_eq(light_handle_motion_fake.call_count, 1);
 
   // Do not disturb suppresses it unless allowed.
   do_not_disturb_is_active_fake.return_val = true;
   prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+  pbl_test_assert_eq(light_handle_motion_fake.call_count, 1);
   alerts_preferences_dnd_get_motion_backlight_fake.return_val = true;
   prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 2);
+  pbl_test_assert_eq(light_handle_motion_fake.call_count, 2);
 }
 
 PBL_TEST(event_loop, gesture_wake) {

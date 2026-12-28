@@ -82,6 +82,8 @@ static int s_num_buttons_down;
 static bool s_user_controlled_state;
 // True when the last light-up came from a button or touch (manual timeout)
 static bool s_user_lit;
+// The watch is held up to be read, which keeps the light on
+static bool s_raised;
 static PebbleTask s_user_controlled_task;
 
 //! True while a touch is holding the backlight on. Lets app teardown release a
@@ -326,7 +328,13 @@ static bool prv_als_is_light(void) {
 
 static void light_timer_callback(struct pbl_work *work) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
-  prv_change_state(LIGHT_STATE_ON_FADING);
+  if (s_raised && s_light_state == LIGHT_STATE_ON_TIMED) {
+    // Still held up: from here on it is the raise that keeps the light on
+    s_user_lit = false;
+    prv_change_state(LIGHT_STATE_ON_TIMED);
+  } else {
+    prv_change_state(LIGHT_STATE_ON_FADING);
+  }
   pbl_mutex_unlock(&s_mutex);
 }
 
@@ -752,7 +760,7 @@ void light_touch_up(void) {
   light_button_released();
 }
 
-void light_enable_interaction(bool user_initiated) {
+static void prv_light_up(bool user_initiated) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
 
   // Automatic light never cuts short the time that a button or touch gives
@@ -778,6 +786,28 @@ void light_enable_interaction(bool user_initiated) {
   }
 
   pbl_mutex_unlock(&s_mutex);
+}
+
+void light_enable_interaction(bool user_initiated) {
+  prv_light_up(user_initiated);
+}
+
+void light_motion_wake(void) {
+  prv_light_up(false /* user_initiated */);
+}
+
+bool light_set_raised(bool raised) {
+  if (raised) {
+    prv_light_up(false /* user_initiated */);
+  }
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  const bool lit = (s_light_state != LIGHT_STATE_OFF);
+  s_raised = raised && lit;
+  if (!raised && !s_user_lit && s_light_state == LIGHT_STATE_ON_TIMED) {
+    prv_change_state(LIGHT_STATE_ON_FADING);
+  }
+  pbl_mutex_unlock(&s_mutex);
+  return lit;
 }
 
 void light_enable(bool enable) {

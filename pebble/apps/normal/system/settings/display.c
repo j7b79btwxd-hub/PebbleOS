@@ -169,6 +169,46 @@ static void prv_intensity_menu_push(SettingsBacklightData *data) {
                             PBL_ARRAY_SIZE(s_intensity_labels), true /* icons_enabled */,
                             s_intensity_labels, data);
 }
+
+#ifdef CONFIG_SENSOR_ACCEL
+// The movement that wakes the backlight
+enum {
+  WakeRaise,
+  WakeShake,
+  WakeOff
+};
+static const char *s_wake_labels[] = {
+  pbl_i18n_noop("Raise"), pbl_i18n_noop("Shake"), pbl_i18n_noop("Off")
+};
+
+static int prv_wake_get_selection_index(void) {
+  if (!backlight_is_motion_enabled()) {
+    return WakeOff;
+  }
+  return (backlight_get_wake_gesture() == BacklightWakeGestureRaise) ? WakeRaise : WakeShake;
+}
+
+static void prv_wake_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  if (selection != WakeOff) {
+    backlight_set_wake_gesture((selection == WakeRaise) ? BacklightWakeGestureRaise
+                                                        : BacklightWakeGestureShake);
+  }
+  backlight_set_motion_enabled(selection != WakeOff);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_wake_menu_push(SettingsDisplayData *data) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_wake_menu_select,
+  };
+  const char *title =
+      PBL_IF_RECT_ELSE(pbl_i18n_noop("WAKE GESTURE"), pbl_i18n_noop("Wake Gesture"));
+  settings_option_menu_push(title, OptionMenuContentType_SingleLine, prv_wake_get_selection_index(),
+                            &callbacks, PBL_ARRAY_SIZE(s_wake_labels), true /* icons_enabled */,
+                            s_wake_labels, data);
+}
+#endif
+
 #endif // CONFIG_BACKLIGHT
 
 #ifdef CONFIG_ORIENTATION_MANAGER
@@ -399,9 +439,6 @@ enum SettingsBacklightItem {
   SettingsBacklightDynamicIntensity,
 #endif
   SettingsBacklightIntensity,
-#ifdef CONFIG_SENSOR_ACCEL
-  SettingsBacklightMotionWake,
-#endif
 #ifdef CONFIG_TOUCH
   SettingsBacklightTouchWake,
 #endif
@@ -449,11 +486,6 @@ static void prv_backlight_select_click_cb(SettingsCallbacks *context, uint16_t r
     case SettingsBacklightMode:
       light_toggle_enabled();
       break;
-#ifdef CONFIG_SENSOR_ACCEL
-    case SettingsBacklightMotionWake:
-      backlight_set_motion_enabled(!backlight_is_motion_enabled());
-      break;
-#endif
 #ifdef CONFIG_TOUCH
     case SettingsBacklightTouchWake:
       prv_touch_wake_menu_push(data);
@@ -510,12 +542,6 @@ static void prv_backlight_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
         subtitle = pbl_i18n_ctx_noop("DeviceState", "Off");
       }
       break;
-#ifdef CONFIG_SENSOR_ACCEL
-    case SettingsBacklightMotionWake:
-      title = pbl_i18n_noop("Wake on motion");
-      subtitle = backlight_is_motion_enabled() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
-      break;
-#endif
 #ifdef CONFIG_TOUCH
     case SettingsBacklightTouchWake:
       title = pbl_i18n_noop("Wake on touch");
@@ -657,6 +683,9 @@ enum SettingsDisplayItem {
 #ifdef CONFIG_BACKLIGHT
   SettingsDisplayBacklight,
   SettingsDisplayBacklightSettings,
+#ifdef CONFIG_SENSOR_ACCEL
+  SettingsDisplayWake,
+#endif
 #endif
 #ifdef CONFIG_TOUCH
   SettingsDisplayTouchNav,
@@ -683,6 +712,11 @@ static bool prv_display_item_is_visible(uint16_t item) {
   if (item == SettingsDisplayBacklightSettings) {
     return backlight_get_preset() == BacklightPreset_Advanced;
   }
+#ifdef CONFIG_SENSOR_ACCEL
+  if (item == SettingsDisplayWake) {
+    return backlight_is_enabled();
+  }
+#endif
 #endif
 #ifdef CONFIG_TOUCH
   // The Touch Navigation row (native menu gestures) only has an effect while the master Touch
@@ -723,6 +757,11 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
     case SettingsDisplayBacklightSettings:
       prv_backlight_submenu_push();
       break;
+#ifdef CONFIG_SENSOR_ACCEL
+    case SettingsDisplayWake:
+      prv_wake_menu_push((SettingsDisplayData *)context);
+      break;
+#endif
 #endif
 #ifdef CONFIG_TOUCH
     case SettingsDisplayTouchNav:
@@ -777,6 +816,12 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
     case SettingsDisplayBacklightSettings:
       title = pbl_i18n_noop("Backlight Settings");
       break;
+#ifdef CONFIG_SENSOR_ACCEL
+    case SettingsDisplayWake:
+      title = pbl_i18n_noop("Wake Gesture");
+      subtitle = s_wake_labels[prv_wake_get_selection_index()];
+      break;
+#endif
 #endif
 #ifdef CONFIG_TOUCH
     case SettingsDisplayTouchNav:

@@ -139,6 +139,18 @@ void light_enable_respect_settings(bool enable);
 //!        automatic lighting (notifications, raise/shake, wake gesture, connection events).
 void light_enable_interaction(bool user_initiated);
 
+//! The accelerometer detected a movement. Lights the screen if the watch ends up held to be read.
+void light_handle_motion(void);
+
+//! Light the display because the watch moved. The caller checks that the mode allows it.
+void light_motion_wake(void);
+
+//! @internal
+//! Light the screen as the watch is held up, and keep it on until it is lowered. Lowering it turns
+//! the light off, unless a button or touch lit the screen: then that runs out first.
+//! @return True if the light is on
+bool light_set_raised(bool raised);
+
 /**
  * @ingroup services_light
  * @brief Return to the normal state machine if @p task forced the light with light_enable().

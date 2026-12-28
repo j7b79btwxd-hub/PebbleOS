@@ -840,3 +840,8 @@ pebble_unit_test(test_mfg_serials
   DEFINES CONFIG_FLASH_OTP=1
   PLATFORMS emery
 )
+
+pebble_unit_test(test_raise
+  SOURCES
+    pebble/apps/common/services/light/raise_core.c
+)

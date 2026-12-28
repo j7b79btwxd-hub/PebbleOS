@@ -134,6 +134,16 @@ void backlight_set_sunset_minute(uint16_t minute);
 #endif
 
 // The backlight motion enabled setting is used by the kernel event loop.
+// Which movement wakes the backlight, when motion wake is enabled.
+typedef enum BacklightWakeGesture {
+  BacklightWakeGestureShake = 0,
+  BacklightWakeGestureRaise,
+  BacklightWakeGestureCount,
+} BacklightWakeGesture;
+
+BacklightWakeGesture backlight_get_wake_gesture(void);
+void backlight_set_wake_gesture(BacklightWakeGesture gesture);
+
 bool backlight_is_motion_enabled(void);
 void backlight_set_motion_enabled(bool enable);
 

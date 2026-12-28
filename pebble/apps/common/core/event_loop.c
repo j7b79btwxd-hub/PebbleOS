@@ -177,7 +177,7 @@ static void prv_motion_backlight_shake(void *data, void *context) {
     if (!dnd_suppresses_backlight)
 #endif
     {
-      light_enable_interaction(false);
+      light_handle_motion();
     }
   }
 }

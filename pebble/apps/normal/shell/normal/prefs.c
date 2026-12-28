@@ -110,6 +110,8 @@ static uint16_t s_backlight_color_sunset_minute = BACKLIGHT_COLOR_DEFAULT_SUNSET
 
 #define PREF_KEY_BACKLIGHT_MOTION "lightMotion"
 static bool s_backlight_motion_enabled = true;
+#define PREF_KEY_BACKLIGHT_WAKE_GESTURE "lightWakeGesture"
+static uint8_t s_backlight_wake_gesture = BacklightWakeGestureRaise;
 
 #define PREF_KEY_BACKLIGHT_TOUCH "lightTouch"
 static uint8_t s_backlight_touch_wake = BacklightTouchWake_DoubleTap;
@@ -528,6 +530,12 @@ static bool prv_set_s_backlight_color_sunset_minute(uint16_t *minute) {
   return valid;
 }
 #endif
+
+static bool prv_set_s_backlight_wake_gesture(uint8_t *gesture) {
+  const bool valid = (*gesture < BacklightWakeGestureCount);
+  s_backlight_wake_gesture = valid ? *gesture : BacklightWakeGestureRaise;
+  return valid;
+}
 
 static bool prv_set_s_backlight_motion_enabled(bool *enabled) {
   s_backlight_motion_enabled = *enabled;
@@ -1718,6 +1726,15 @@ void backlight_set_sunset_minute(uint16_t minute) {
   prv_pref_set(PREF_KEY_BACKLIGHT_COLOR_SUNSET_MINUTE, &minute, sizeof(minute));
 }
 #endif
+
+BacklightWakeGesture backlight_get_wake_gesture(void) {
+  return (BacklightWakeGesture)s_backlight_wake_gesture;
+}
+
+void backlight_set_wake_gesture(BacklightWakeGesture gesture) {
+  const uint8_t value = (uint8_t)gesture;
+  prv_pref_set(PREF_KEY_BACKLIGHT_WAKE_GESTURE, &value, sizeof(value));
+}
 
 bool backlight_is_motion_enabled(void) {
   return s_backlight_motion_enabled;
