@@ -19,6 +19,7 @@
 
 #include <pebble/applib/app_launch_reason.h>
 #include <pebble/applib/app_message/app_message_internal.h>
+#include <pebble/apps/system/lock_app.h>
 #include <pebble/core/event_loop.h>
 #include <pebble/core/task_init.h>
 #include <pebble/graphics/fonts/fonts.h>
@@ -35,6 +36,7 @@
 #include <pebble/services/app_outbox_service.h>
 #include <pebble/services/compositor/compositor_transitions.h>
 #include <pebble/services/light.h>
+#include <pebble/services/lock.h>
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/ui/dialogs/dialog.h>
 #include <pebble/ui/dialogs/simple_dialog.h>
@@ -791,6 +793,14 @@ void app_manager_put_launch_app_event(const AppLaunchEventConfig *config) {
 }
 
 // ---------------------------------------------------------------------------------------------
+//! @return True for the apps that may run while the watch is locked
+static bool prv_allowed_while_locked(const PebbleProcessMd *md) {
+  if (uuid_equal(&md->uuid, &lock_app_get_app_info()->uuid)) {
+    return true;
+  }
+  return app_install_is_watchface(app_install_get_id_for_uuid(&md->uuid));
+}
+
 static void prv_launch_system_app_cb(void *data) {
   app_manager_launch_new_app(&(AppLaunchConfig){
     .md = data,
@@ -807,6 +817,15 @@ bool app_manager_launch_new_app(const AppLaunchConfig *config) {
   // app_install_release_md if we don't actually proceed with launching the app.
 
   const PebbleProcessMd *app_md = config->md;
+
+  // Locked: only the watchface and the lock screen may run. Anything else gets the lock screen.
+  if (lock_service_is_locked() && !prv_allowed_while_locked(app_md)) {
+    PBL_LOG_DBG("Locked: redirecting launch of <%s> to the lock screen",
+                process_metadata_get_name(app_md));
+    app_install_release_md(app_md);
+    app_md = lock_app_get_app_info();
+  }
+
   const AppInstallId new_app_id = app_install_get_id_for_uuid(&app_md->uuid);
 
   if (!config->restart && uuid_equal(&(app_md->uuid), &(s_app_task_context.app_md->uuid))) {
