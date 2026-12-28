@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <pebble/services/device_mode.h>
 #include <pebble/services/speaker/speaker_service.h>
 
 PBL_WIRE_USER_CHANNEL_DEFINE(speaker_finish_chan);
@@ -701,6 +702,9 @@ static void prv_refill_realtime_locked(void) {
 
 bool speaker_service_play_note_seq_owned(const SpeakerNote *notes, uint32_t num_notes,
                                          SpeakerPriority pri, uint8_t vol, PebbleTask owner) {
+  if (!device_mode_allows_sound(pri == SpeakerPriorityCritical)) {
+    return false;
+  }
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
 
   if (!s_state.initialized || !notes || num_notes == 0) {
@@ -756,6 +760,9 @@ bool speaker_service_play_note_seq(const SpeakerNote *notes, uint32_t num_notes,
 static bool prv_play_tone_internal(uint16_t freq_hz, uint16_t duration_ms, uint8_t waveform,
                                    uint8_t velocity, SpeakerPriority pri, uint8_t vol,
                                    bool volume_absolute, PebbleTask owner) {
+  if (!device_mode_allows_sound(pri == SpeakerPriorityCritical)) {
+    return false;
+  }
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
 
   if (!s_state.initialized || duration_ms == 0) {
@@ -810,6 +817,9 @@ bool speaker_service_play_tone_owned(uint16_t freq_hz, uint16_t duration_ms, uin
 }
 
 bool speaker_service_play_volume_preview(uint8_t vol, PebbleTask owner) {
+  if (!device_mode_allows_sound(false)) {
+    return false;
+  }
   if (vol > 100) {
     vol = 100;
   }
@@ -820,6 +830,9 @@ bool speaker_service_play_volume_preview(uint8_t vol, PebbleTask owner) {
 
 bool speaker_service_play_tracks_owned(const SpeakerTrack *tracks, uint32_t num_tracks,
                                        SpeakerPriority pri, uint8_t vol, PebbleTask owner) {
+  if (!device_mode_allows_sound(pri == SpeakerPriorityCritical)) {
+    return false;
+  }
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
 
   if (!s_state.initialized || !tracks || num_tracks == 0 || num_tracks > SPEAKER_MAX_TRACKS) {
@@ -1147,6 +1160,9 @@ bool speaker_service_play_tone(uint16_t freq_hz, uint16_t duration_ms, uint8_t w
 
 bool speaker_service_play_note_seq_owned(const SpeakerNote *notes, uint32_t num_notes,
                                          SpeakerPriority pri, uint8_t vol, PebbleTask owner) {
+  if (!device_mode_allows_sound(pri == SpeakerPriorityCritical)) {
+    return false;
+  }
   return false;
 }
 
@@ -1158,10 +1174,16 @@ bool speaker_service_play_tone_owned(uint16_t freq_hz, uint16_t duration_ms, uin
 
 bool speaker_service_play_tracks_owned(const SpeakerTrack *tracks, uint32_t num_tracks,
                                        SpeakerPriority pri, uint8_t vol, PebbleTask owner) {
+  if (!device_mode_allows_sound(pri == SpeakerPriorityCritical)) {
+    return false;
+  }
   return false;
 }
 
 bool speaker_service_play_volume_preview(uint8_t vol, PebbleTask owner) {
+  if (!device_mode_allows_sound(false)) {
+    return false;
+  }
   return false;
 }
 
