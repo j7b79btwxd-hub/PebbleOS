@@ -1,0 +1,67 @@
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include <pbl/util/math.h>
+
+#include <pebble/graphics/ui/window_manager.h>
+#include <pebble/ui/tap_area.h>
+
+#ifdef CONFIG_TOUCH
+//! Finger travel that counts as a vertical swipe
+#define SWIPE_MIN_PX 20
+
+static void prv_tap(void *w, GPoint point) {
+  const TapArea *area = w;
+  area->tap(point, area->context);
+}
+
+static void prv_swipe(void *w, SwipeDirection direction) {
+  const TapArea *area = w;
+  area->swipe(direction, area->context);
+}
+
+// Touch navigation reports vertical movement as a pan, for widgets that scroll
+static void prv_pan_snap(void *w, [[maybe_unused]] GPoint base, GPoint delta,
+                         [[maybe_unused]] GPoint velocity) {
+  if (PBL_ABS(delta.y) >= SWIPE_MIN_PX) {
+    prv_swipe(w, delta.y > 0 ? SwipeDirection_Down : SwipeDirection_Up);
+  }
+}
+
+static void prv_nop([[maybe_unused]] void *w) {
+}
+
+static GPointReturn prv_get_base([[maybe_unused]] void *w) {
+  return GPointZero;
+}
+
+static void prv_pan_update([[maybe_unused]] void *w, [[maybe_unused]] GPoint base,
+                           [[maybe_unused]] GPoint delta) {
+}
+
+static const TouchNavWidgetOps s_ops = {
+  .pan_started = prv_nop,
+  .get_base_offset = prv_get_base,
+  .pan_update = prv_pan_update,
+  .pan_snap = prv_pan_snap,
+  .pan_cancel = prv_nop,
+  .tap = prv_tap,
+  .swipe = prv_swipe,
+};
+
+void tap_area_init(TapArea *area, Layer *layer) {
+  touch_nav_registry_add(window_manager_get_touch_nav_state(), TouchNavWidgetType_Scroll,
+                         &area->node, layer, &s_ops, area);
+}
+
+void tap_area_deinit(TapArea *area) {
+  touch_nav_registry_remove(window_manager_get_touch_nav_state(), TouchNavWidgetType_Scroll,
+                            &area->node);
+}
+#else
+void tap_area_init([[maybe_unused]] TapArea *area, [[maybe_unused]] Layer *layer) {
+}
+
+void tap_area_deinit([[maybe_unused]] TapArea *area) {
+}
+#endif
