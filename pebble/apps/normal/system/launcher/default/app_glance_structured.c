@@ -360,6 +360,9 @@ static PBL_NOINLINE GTextNode *prv_create_structured_glance_node(
       prv_create_structured_glance_title_subtitle_node(structured_glance, glance_frame);
   graphics_text_node_container_add_child(&horizontal_node->container, title_subtitle_node);
 
+  // Without its height a row whose upper half is off the display is taken for hidden
+  horizontal_node->container.size.h = glance_frame->size.h;
+
   return &horizontal_node->container.node;
 }
 
