@@ -33,6 +33,9 @@ typedef struct MenuRenderIterator {
   Layer cell_layer;
 } MenuRenderIterator;
 
+//! What the Up button does in a menu.
+void menu_up_click_handler(ClickRecognizerRef recognizer, void *context);
+
 #ifdef CONFIG_TOUCH
 #include <pebble/graphics/ui/recognizer/swipe.h>
 #include <pebble/graphics/ui/recognizer/touch_nav.h>
