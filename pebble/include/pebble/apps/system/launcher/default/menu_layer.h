@@ -11,6 +11,31 @@
 
 typedef SystemThemeLauncherStyle LauncherMenuLayerStyle;
 
+//! One row of the launcher list: a folder, or an app in the data source's list
+typedef struct LauncherRow {
+  bool is_folder;
+  //! Folder index when is_folder, otherwise the index in the data source's list
+  uint16_t index;
+} LauncherRow;
+
+//! Rows that replace the plain app list, so the launcher can show folders
+typedef struct LauncherMenuRows {
+  const LauncherRow *rows;
+  uint16_t count;
+  //! Draw a folder row
+  void (*draw_folder)(GContext *ctx, const GRect *frame, bool is_highlighted,
+                      int16_t screen_center_y, uint16_t folder_index, void *context);
+  //! Open a folder when its row is selected
+  void (*open_folder)(uint16_t folder_index, void *context);
+  //! Optional. What to launch for an app row, if not the app itself
+  AppInstallId (*get_launch_id)(const AppMenuNode *node, void *context);
+  //! Long press Select on an app row; list_index is the app's index in the data source's list
+  void (*move_app)(uint16_t list_index, void *context);
+  //! Long press Select on a folder row
+  void (*folder_options)(uint16_t folder_index, void *context);
+  void *context;
+} LauncherMenuRows;
+
 typedef struct LauncherMenuLayer {
   Layer container_layer;
   MenuLayer menu_layer;
@@ -23,6 +48,8 @@ typedef struct LauncherMenuLayer {
   LauncherAppGlanceService glance_service;
   bool selection_animations_enabled;
   AppInstallId app_to_launch_after_next_render;
+  //! Optional folder rows; when NULL the list is the data source's apps
+  const LauncherMenuRows *rows;
 } LauncherMenuLayer;
 
 typedef struct LauncherMenuLayerSelectionState {
@@ -44,6 +71,10 @@ void launcher_menu_layer_set_click_config_onto_window(LauncherMenuLayer *launche
                                                       Window *window);
 
 void launcher_menu_layer_reload_data(LauncherMenuLayer *launcher_menu_layer);
+
+//! Show folder rows instead of the plain app list. Pass NULL to go back to the app list.
+void launcher_menu_layer_set_rows(LauncherMenuLayer *launcher_menu_layer,
+                                  const LauncherMenuRows *rows);
 
 //! Re-initialize the launcher menu layer if the user's preferred content size changed since it was
 //! initialized, keeping the current selection.

@@ -63,9 +63,63 @@ static void prv_glance_changed(void *context) {
 ////////////////////////
 // MenuLayer callbacks
 
+//! @return The row is a folder row
+static bool prv_row_is_folder(const LauncherMenuLayer *launcher_menu_layer, uint16_t row) {
+  const LauncherMenuRows *rows = launcher_menu_layer->rows;
+  return rows && row < rows->count && rows->rows[row].is_folder;
+}
+
+//! @return The app node for a row, or NULL for a folder row
+static AppMenuNode *prv_node_for_row(LauncherMenuLayer *launcher_menu_layer, uint16_t row) {
+  AppMenuDataSource *data_source = launcher_menu_layer->data_source;
+  if (!data_source) {
+    return nullptr;
+  }
+  const LauncherMenuRows *rows = launcher_menu_layer->rows;
+  if (!rows) {
+    return app_menu_data_source_get_node_at_index(data_source, row);
+  }
+  if (row >= rows->count || rows->rows[row].is_folder) {
+    return nullptr;
+  }
+  // Loads the list if needed; the rows index the list directly
+  app_menu_data_source_get_count(data_source);
+  return (AppMenuNode *)list_get_at((ListNode *)data_source->list, rows->rows[row].index);
+}
+
+static void prv_menu_layer_select_long([[maybe_unused]] MenuLayer *menu_layer,
+                                       MenuIndex *cell_index, void *context) {
+  LauncherMenuLayer *launcher_menu_layer = context;
+  const LauncherMenuRows *rows = launcher_menu_layer->rows;
+  if (!rows) {
+    return;
+  }
+  if (prv_row_is_folder(launcher_menu_layer, cell_index->row)) {
+    if (rows->folder_options) {
+      rows->folder_options(rows->rows[cell_index->row].index, rows->context);
+    }
+    return;
+  }
+  if (!rows->move_app) {
+    return;
+  }
+  if (!prv_node_for_row(launcher_menu_layer, cell_index->row)) {
+    return;
+  }
+  rows->move_app(rows->rows[cell_index->row].index, rows->context);
+}
+
 static void prv_menu_layer_select([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_index,
                                   void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
+  if (prv_row_is_folder(launcher_menu_layer, cell_index->row)) {
+    const LauncherMenuRows *rows = launcher_menu_layer->rows;
+    if (rows->open_folder) {
+      rows->open_folder(rows->rows[cell_index->row].index, rows->context);
+    }
+    return;
+  }
+
   AppMenuDataSource *data_source = launcher_menu_layer->data_source;
   if (!data_source) {
     return;
@@ -83,9 +137,13 @@ static void prv_menu_layer_select([[maybe_unused]] MenuLayer *menu_layer, MenuIn
   // rendering the last frame of the menu layer; we need to do this because some clients (like the
   // normal firmware app launcher) rely on the display reflecting the final state of the launcher
   // when we launch an app (e.g. for compositor transition animations)
-  AppMenuNode *node = app_menu_data_source_get_node_at_index(data_source, cell_index->row);
-  PBL_ASSERTN(node);
-  launcher_menu_layer->app_to_launch_after_next_render = node->install_id;
+  AppMenuNode *node = prv_node_for_row(launcher_menu_layer, cell_index->row);
+  if (!node) {
+    return;
+  }
+  const LauncherMenuRows *rows = launcher_menu_layer->rows;
+  launcher_menu_layer->app_to_launch_after_next_render =
+      (rows && rows->get_launch_id) ? rows->get_launch_id(node, rows->context) : node->install_id;
 
   // Now kick off a render of the last frame of the menu layer; note that any menu layer scroll or
   // selection animation has already been advanced to completion by the menu layer before it called
@@ -97,6 +155,9 @@ static uint16_t prv_menu_layer_get_num_rows([[maybe_unused]] MenuLayer *menu_lay
                                             [[maybe_unused]] uint16_t section_index,
                                             void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
+  if (launcher_menu_layer->rows) {
+    return launcher_menu_layer->rows->count;
+  }
   AppMenuDataSource *data_source = launcher_menu_layer->data_source;
   return data_source ? app_menu_data_source_get_count(data_source) : (uint16_t)0;
 }
@@ -108,8 +169,6 @@ static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, Menu
   if (!data_source) {
     return;
   }
-
-  AppMenuNode *node = app_menu_data_source_get_node_at_index(data_source, cell_index->row);
 
   const GRect *cell_layer_bounds = &cell_layer->bounds;
   const bool is_highlighted = menu_cell_layer_is_highlighted(cell_layer);
@@ -123,6 +182,19 @@ static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, Menu
   const int16_t screen_center_y =
       global_frame.origin.y + animation_offset + (global_frame.size.h / 2);
 
+  if (prv_row_is_folder(launcher_menu_layer, cell_index->row)) {
+    const LauncherMenuRows *rows = launcher_menu_layer->rows;
+    if (rows->draw_folder) {
+      rows->draw_folder(ctx, cell_layer_bounds, is_highlighted, screen_center_y,
+                        rows->rows[cell_index->row].index, rows->context);
+    }
+    return;
+  }
+
+  AppMenuNode *node = prv_node_for_row(launcher_menu_layer, cell_index->row);
+  if (!node) {
+    return;
+  }
   launcher_app_glance_service_draw_glance_for_app_node(&launcher_menu_layer->glance_service, ctx,
                                                        cell_layer_bounds, is_highlighted,
                                                        screen_center_y, node);
@@ -160,9 +232,11 @@ static void prv_play_glance_for_row(LauncherMenuLayer *launcher_menu_layer, uint
     return;
   }
 
-  // Get the app menu node for the glance that is about to be selected
-  AppMenuDataSource *data_source = launcher_menu_layer->data_source;
-  AppMenuNode *node = app_menu_data_source_get_node_at_index(data_source, row);
+  // Get the app menu node for the glance that is about to be selected; folders have no app glance
+  AppMenuNode *node = prv_node_for_row(launcher_menu_layer, row);
+  if (!node) {
+    return;
+  }
 
   // Instruct the launcher app glance service to play the glance for the node
   launcher_app_glance_service_play_glance_for_app_node(&launcher_menu_layer->glance_service, node);
@@ -228,6 +302,7 @@ void launcher_menu_layer_init(LauncherMenuLayer *launcher_menu_layer,
                              .get_num_rows = prv_menu_layer_get_num_rows,
                              .draw_row = prv_menu_layer_draw_row,
                              .select_click = prv_menu_layer_select,
+                             .select_long_click = prv_menu_layer_select_long,
                              .get_cell_height = prv_menu_layer_get_cell_height,
                              .selection_will_change = prv_menu_layer_selection_will_change,
                            });
@@ -310,6 +385,15 @@ void launcher_menu_layer_set_click_config_onto_window(LauncherMenuLayer *launche
   }
 
   menu_layer_set_click_config_onto_window(&launcher_menu_layer->menu_layer, window);
+}
+
+void launcher_menu_layer_set_rows(LauncherMenuLayer *launcher_menu_layer,
+                                  const LauncherMenuRows *rows) {
+  if (!launcher_menu_layer) {
+    return;
+  }
+  launcher_menu_layer->rows = rows;
+  launcher_menu_layer_reload_data(launcher_menu_layer);
 }
 
 void launcher_menu_layer_reload_data(LauncherMenuLayer *launcher_menu_layer) {
