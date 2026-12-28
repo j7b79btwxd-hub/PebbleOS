@@ -26,6 +26,7 @@
 #include <pebble/graphics/fonts/fonts.h>
 #include <pebble/graphics/ui/menu_cell_layer.h>
 #include <pebble/popups/notifications/notification_window.h>
+#include <pebble/process_management/recent_apps.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/blob_db/pin_db.h>
 #include <pebble/services/clock.h>
@@ -981,6 +982,38 @@ static void prv_handle_notification(void *data, void *context) {
 }
 
 ///////////////////
+// Place in the recent apps
+
+//! @return What tells a row from the others, as rows move when notifications arrive
+static uint32_t prv_get_row_place(const NotificationHistoryRow *row) {
+  uint32_t place;
+  memcpy(&place, notifications_history_row_get_latest_id(row), sizeof(place));
+  return place;
+}
+
+static void prv_save_place(NotificationsData *data) {
+  const uint16_t selected = menu_layer_get_selected_index(&data->menu_layer).row;
+  // The first row is Clear All
+  const NotificationHistoryRow *row =
+      (selected > 0) ? notifications_history_get_row(&data->history, selected - 1) : nullptr;
+  recent_apps_set_place(row ? prv_get_row_place(row) : 0);
+}
+
+//! @return The menu row to select first
+static uint16_t prv_get_initial_row(NotificationsData *data) {
+  const uint32_t place = recent_apps_get_launch_place();
+  uint16_t index = 1;
+  for (const NotificationHistoryRow *row = data->history.rows; row && place != 0;
+       row = (const NotificationHistoryRow *)list_get_next((ListNode *)&row->node)) {
+    if (prv_get_row_place(row) == place) {
+      return index;
+    }
+    index++;
+  }
+  return 1;
+}
+
+///////////////////
 // Window callbacks
 
 static void prv_window_appear(Window *window) {
@@ -1041,7 +1074,7 @@ static void prv_window_load(Window *window) {
   layer_add_child(&window->layer, &status_bar->layer);
 #endif
 
-  menu_layer_set_selected_index(menu_layer, MenuIndex(0, 1),
+  menu_layer_set_selected_index(menu_layer, MenuIndex(0, prv_get_initial_row(data)),
                                 PBL_IF_RECT_ELSE(MenuRowAlignNone, MenuRowAlignCenter), false);
 }
 
@@ -1080,6 +1113,7 @@ static void prv_handle_init(void) {
 
 static void prv_handle_deinit(void) {
   NotificationsData *data = app_state_get_user_data();
+  prv_save_place(data);
 #if PBL_ROUND
   status_bar_layer_deinit(&data->status_bar_layer);
 #endif

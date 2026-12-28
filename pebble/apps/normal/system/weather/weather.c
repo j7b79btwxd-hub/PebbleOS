@@ -34,6 +34,7 @@
 #include <pbl/util/units.h>
 
 #include <pebble/applib/app_malloc.h>
+#include <pebble/process_management/recent_apps.h>
 #include <pebble/services/timeline/timeline.h> // UUID_WEATHER_DATA_SOURCE
 #include <pebble/shell/system_theme.h>
 
@@ -735,6 +736,23 @@ static void prv_handle_dark_mode_change(void *unused, void *context) {
   clock_face_handle_dark_mode_change();
 }
 
+//! Where the city shown is, as its index changes when the phone edits the list
+static uint32_t prv_get_place(int16_t latitude_e2, int16_t longitude_e2) {
+  return ((uint32_t)(uint16_t)latitude_e2 << 16) | (uint16_t)longitude_e2;
+}
+
+//! Show the city that was open, after a launch from the recent apps
+static PBL_NOINLINE void prv_restore_place(WeatherAppData *data) {
+  const uint32_t place = recent_apps_get_launch_place();
+  WxDsForecast ds;
+  for (int i = 0; place != 0 && i < weather_ds_location_count(); i++) {
+    if (weather_ds_read_index(i, &ds) && prv_get_place(ds.latitude_e2, ds.longitude_e2) == place) {
+      data->active_index = i;
+      return;
+    }
+  }
+}
+
 static PBL_NOINLINE void prv_init(void) {
   // System-app statics survive across launches and a crashed run never reaches
   // unload — clear every module's launch-persistent state first.
@@ -762,6 +780,7 @@ static PBL_NOINLINE void prv_init(void) {
   data->current_lat_e2 = INT16_MIN;
   data->current_lon_e2 = INT16_MIN;
 
+  prv_restore_place(data);
   prv_refresh(data);
   if (data->warning_dialog) {
     // No data — the warning dialog is the only window; dismissing it exits the
@@ -806,6 +825,9 @@ static void prv_deinit(void) {
     if (s_data->dark_mode_subscriber.fn) {
       pbl_wire_unsubscribe(&s_data->dark_mode_subscriber);
     }
+    // The first city is what the app opens with
+    recent_apps_set_place(
+        s_data->active_index > 0 ? prv_get_place(s_data->latitude_e2, s_data->longitude_e2) : 0);
     pbl_i18n_free_all(s_data);
     clock_face_set_wrap_callback(nullptr, nullptr);
     if (s_data->globe_view) {
