@@ -375,6 +375,8 @@ static GColor s_theme_highlight_color = GColorVividCerulean;
 #define PREF_KEY_DARK_MODE_SCHEDULE "darkModeSchedule"
 
 static uint8_t s_dark_mode = DarkModeOff;
+#define PREF_KEY_KEYBOARD_LAYOUT "keyboardLayout"
+static uint8_t s_keyboard_layout = KeyboardLayoutAlphabetical;
 #define PREF_KEY_ROUNDED_SEPARATOR "roundedSeparator"
 static bool s_rounded_separator = PBL_IF_ROUND_ELSE(true, false);
 #define DEFAULT_DARK_MODE_SCHEDULE {.from_hour = 19, .from_minute = 0, .to_hour = 7, .to_minute = 0}
@@ -1075,6 +1077,12 @@ static bool prv_set_s_music_show_progress_bar(bool *enabled) {
 static bool prv_set_s_music_show_album_art(bool *enabled) {
   s_music_show_album_art = *enabled;
   return true;
+}
+
+static bool prv_set_s_keyboard_layout(uint8_t *layout) {
+  const bool valid = (*layout < KeyboardLayoutCount);
+  s_keyboard_layout = valid ? *layout : KeyboardLayoutAlphabetical;
+  return valid;
 }
 
 static bool prv_set_s_rounded_separator(bool *rounded) {
@@ -2584,6 +2592,15 @@ bool shell_prefs_get_music_show_progress_bar(void) {
 
 bool shell_prefs_get_music_show_album_art(void) {
   return s_music_show_album_art;
+}
+
+KeyboardLayout shell_prefs_get_keyboard_layout(void) {
+  return (KeyboardLayout)s_keyboard_layout;
+}
+
+void shell_prefs_set_keyboard_layout(KeyboardLayout layout) {
+  const uint8_t value = (uint8_t)layout;
+  prv_pref_set(PREF_KEY_KEYBOARD_LAYOUT, &value, sizeof(value));
 }
 
 bool shell_prefs_get_rounded_separator(void) {
