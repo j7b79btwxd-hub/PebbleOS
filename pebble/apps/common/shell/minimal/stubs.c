@@ -78,6 +78,10 @@ uint8_t shell_prefs_get_vibe_level(void) {
 void shell_prefs_set_vibe_level(uint8_t percent) {
 }
 
+bool shell_prefs_get_rounded_separator(void) {
+  return true;
+}
+
 uint8_t backlight_get_intensity(void) {
   return 100U;
 }

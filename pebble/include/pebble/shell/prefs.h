@@ -115,6 +115,10 @@ uint8_t backlight_get_intensity(void);
 
 void backlight_set_intensity(uint8_t intensity);
 
+// Shape of the edge under the header of the launcher and of popups.
+bool shell_prefs_get_rounded_separator(void);
+void shell_prefs_set_rounded_separator(bool rounded);
+
 // Scale of every vibration, 0 (off, except for alarms) to 100.
 uint8_t shell_prefs_get_vibe_level(void);
 void shell_prefs_set_vibe_level(uint8_t percent);

@@ -136,6 +136,13 @@ static OptionMenu *prv_push_color_menu(void) {
   return option_menu;
 }
 
+//! The last row
+static uint16_t prv_separator_row(void) {
+  // Accent colors need a color display
+  const uint16_t num_accent_rows = PBL_IF_COLOR_ELSE(1, 0);
+  return ((shell_prefs_get_dark_mode() == DarkModeScheduled) ? 2 : 1) + num_accent_rows;
+}
+
 static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
   SettingsThemesData *data = (SettingsThemesData *)context;
   const bool has_schedule = (shell_prefs_get_dark_mode() == DarkModeScheduled);
@@ -143,6 +150,9 @@ static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
     dark_mode_menu_push(&data->dark_mode_menu);
   } else if (has_schedule && row == 1) {
     dark_mode_menu_schedule_push(&data->dark_mode_menu);
+  } else if (row == prv_separator_row()) {
+    shell_prefs_set_rounded_separator(!shell_prefs_get_rounded_separator());
+    settings_menu_mark_dirty(SettingsMenuItemThemes);
   } else {
     prv_push_color_menu();
   }
@@ -161,6 +171,10 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
     title = pbl_i18n_noop("Schedule Time");
     dark_mode_menu_format_schedule(time_buf, sizeof(time_buf));
     subtitle = time_buf;
+  } else if (row == prv_separator_row()) {
+    title = pbl_i18n_noop("Menu Separator");
+    subtitle =
+        shell_prefs_get_rounded_separator() ? pbl_i18n_noop("Rounded") : pbl_i18n_noop("Straight");
   } else {
     int idx =
         prv_color_to_index(shell_prefs_get_theme_highlight_color(), DEFAULT_THEME_HIGHLIGHT_COLOR);
@@ -172,9 +186,7 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
 }
 
 static uint16_t prv_num_rows_cb(SettingsCallbacks *context) {
-  // Accent colors need a color display
-  const uint16_t num_accent_rows = PBL_IF_COLOR_ELSE(1, 0);
-  return ((shell_prefs_get_dark_mode() == DarkModeScheduled) ? 2 : 1) + num_accent_rows;
+  return prv_separator_row() + 1;
 }
 
 static void prv_deinit_cb(SettingsCallbacks *context) {
