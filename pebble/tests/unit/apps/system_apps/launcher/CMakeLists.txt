@@ -30,6 +30,7 @@ pebble_unit_test(test_launcher_menu_layer
     pebble/apps/normal/system/launcher/default/app_glance_service.c
     pebble/apps/normal/system/launcher/default/app_glance_settings.c
     pebble/apps/normal/system/launcher/default/app_glance_structured.c
+    pebble/apps/common/ui/kino/reel_tint.c
     pebble/apps/normal/system/launcher/default/app_glance_watchfaces.c
     pebble/apps/normal/system/launcher/default/app_glance_weather.c
     pebble/apps/normal/system/launcher/default/app_glance_workout.c
