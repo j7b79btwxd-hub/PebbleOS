@@ -72,8 +72,13 @@ bool alerts_should_enable_backlight_for_type(AlertType type) {
 }
 
 bool alerts_should_vibrate_for_type(AlertType type) {
-  if (do_not_disturb_is_active() && !(alerts_preferences_dnd_get_mask() & type)) {
-    PBL_LOG_DBG("Alert vibe suppressed: type=%d, DND", type);
+  const bool dnd_blocks = do_not_disturb_is_active() && !(alerts_preferences_dnd_get_mask() & type);
+  // Calls have a setting in each mode. Alarm vibration is not an alert type.
+  const bool allowed = (type == AlertPhoneCall)
+                           ? device_mode_vibrates_for_calls(!dnd_blocks)
+                           : (!dnd_blocks && device_mode_allows_alert_vibration());
+  if (!allowed) {
+    PBL_LOG_DBG("Alert vibe suppressed: type=%d, DND or mode", type);
     return false;
   }
 
