@@ -80,6 +80,8 @@ static int s_num_buttons_down;
 
 //! The current app is forcing the light on and off, don't muck with it.
 static bool s_user_controlled_state;
+// True when the last light-up came from a button or touch (manual timeout)
+static bool s_user_lit;
 static PebbleTask s_user_controlled_task;
 
 //! True while a touch is holding the backlight on. Lets app teardown release a
@@ -558,6 +560,10 @@ static uint8_t prv_build_fade_ladder(uint8_t from, uint8_t *levels) {
   return count;
 }
 
+static uint32_t prv_timed_duration_ms(void) {
+  return s_user_lit ? backlight_get_manual_timeout_ms() : backlight_get_timeout_ms();
+}
+
 static void prv_change_state(BacklightState new_state) {
   BacklightState old_state = s_light_state;
   s_light_state = new_state;
@@ -574,8 +580,7 @@ static void prv_change_state(BacklightState new_state) {
       new_brightness = prv_backlight_get_intensity();
 
       // Schedule the timer to move us from the ON_TIMED state to the ON_FADING state
-      pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_timer,
-                                  PBL_MSEC(backlight_get_timeout_ms()));
+      pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_timer, PBL_MSEC(prv_timed_duration_ms()));
       break;
     case LIGHT_STATE_ON_FADING:
       // Build the fade ladder only when we first enter fading state. Pacing
@@ -679,6 +684,7 @@ static void prv_button_pressed(bool touch) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
 
   s_touch_lit = touch;
+  s_user_lit = true;
   s_num_buttons_down++;
   if (s_num_buttons_down > 4) {
     PBL_LOG_ERR("More buttons were pressed than have been released.");
@@ -746,10 +752,18 @@ void light_touch_up(void) {
   light_button_released();
 }
 
-void light_enable_interaction(void) {
+void light_enable_interaction(bool user_initiated) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
 
+  // Automatic light never cuts short the time that a button or touch gives
+  if (!user_initiated && s_user_lit && s_light_state == LIGHT_STATE_ON_TIMED &&
+      pbl_ticks_to_ms(pbl_delayed_work_remaining(&s_timer)) > backlight_get_timeout_ms()) {
+    pbl_mutex_unlock(&s_mutex);
+    return;
+  }
+
   s_touch_lit = false;
+  s_user_lit = user_initiated;
 
   // if some buttons are held or light_enable is asserted, do nothing
   if (s_num_buttons_down > 0 || s_light_state == LIGHT_STATE_ON) {
@@ -949,7 +963,7 @@ PBL_SYSCALL(bool, sys_light_is_on) {
 }
 
 PBL_SYSCALL(void, sys_light_enable_interaction) {
-  light_enable_interaction();
+  light_enable_interaction(false);
 }
 
 PBL_SYSCALL(void, sys_light_enable, (VAL, bool, enable)) {

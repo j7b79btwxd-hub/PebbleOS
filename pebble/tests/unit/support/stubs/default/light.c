@@ -5,7 +5,7 @@
 
 #include <pbl/kernel/compiler.h>
 
-void PBL_WEAK light_enable_interaction(void) {
+void PBL_WEAK light_enable_interaction(bool user_initiated) {
 }
 
 void PBL_WEAK light_system_color_request(void) {

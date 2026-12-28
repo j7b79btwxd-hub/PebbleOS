@@ -101,9 +101,15 @@ void backlight_set_enabled(bool enabled);
 bool backlight_is_ambient_sensor_enabled(void);
 void backlight_set_ambient_sensor_enabled(bool enabled);
 
-#define DEFAULT_BACKLIGHT_TIMEOUT_MS 3000
+// Automatic lighting: notifications, motion and raising the watch. The phone app sets this one.
+#define DEFAULT_BACKLIGHT_TIMEOUT_MS 5000
 uint32_t backlight_get_timeout_ms(void);
 void backlight_set_timeout_ms(uint32_t timeout_ms);
+
+// Button and touch presses
+#define DEFAULT_BACKLIGHT_MANUAL_TIMEOUT_MS 15000
+uint32_t backlight_get_manual_timeout_ms(void);
+void backlight_set_manual_timeout_ms(uint32_t timeout_ms);
 
 uint8_t backlight_get_intensity(void);
 

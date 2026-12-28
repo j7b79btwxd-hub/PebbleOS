@@ -51,7 +51,7 @@ FAKE_VOID_FUNC(watchface_handle_button, ButtonId, bool);
 // Battery and backlight
 FAKE_VALUE_FUNC(bool, battery_is_usb_connected);
 FAKE_VOID_FUNC(battery_state_handle_connection_event, bool);
-FAKE_VOID_FUNC(light_enable_interaction);
+FAKE_VOID_FUNC(light_enable_interaction, bool);
 FAKE_VOID_FUNC(stationary_handle_battery_connection_change_event);
 FAKE_VALUE_FUNC(bool, backlight_is_motion_enabled);
 FAKE_VALUE_FUNC(bool, do_not_disturb_is_active);

@@ -82,6 +82,8 @@ static bool s_backlight_ambient_sensor_enabled = true;
 
 #define PREF_KEY_BACKLIGHT_TIMEOUT_MS "lightTimeoutMs"
 static uint32_t s_backlight_timeout_ms = DEFAULT_BACKLIGHT_TIMEOUT_MS;
+#define PREF_KEY_BACKLIGHT_MANUAL_TIMEOUT_MS "lightManualTimeoutMs"
+static uint32_t s_backlight_manual_timeout_ms = DEFAULT_BACKLIGHT_MANUAL_TIMEOUT_MS;
 #define PREF_KEY_BACKLIGHT_INTENSITY "lightIntensity"
 // Logical 0-100% brightness; the light service scales it to the HW maximum.
 #define BACKLIGHT_INTENSITY_MIN     1U
@@ -179,7 +181,7 @@ static const BacklightPresetSettings s_backlight_preset_settings[] = {
     .dynamic_mode = BacklightDynamicMode_Dim,
 #endif
     .intensity = CONFIG_BACKLIGHT_BATTERY_SAVER_INTENSITY,
-    .timeout_ms = DEFAULT_BACKLIGHT_TIMEOUT_MS,
+    .timeout_ms = 3000,
     .motion_enabled = true,
     .touch_wake = BacklightTouchWake_DoubleTap,
   },
@@ -466,6 +468,15 @@ static bool prv_set_s_backlight_timeout_ms(uint32_t *timeout_ms) {
     return true;
   }
   s_backlight_timeout_ms = DEFAULT_BACKLIGHT_TIMEOUT_MS;
+  return false;
+}
+
+static bool prv_set_s_backlight_manual_timeout_ms(uint32_t *timeout_ms) {
+  if (*timeout_ms > 0) {
+    s_backlight_manual_timeout_ms = *timeout_ms;
+    return true;
+  }
+  s_backlight_manual_timeout_ms = DEFAULT_BACKLIGHT_MANUAL_TIMEOUT_MS;
   return false;
 }
 
@@ -1640,6 +1651,14 @@ void backlight_set_ambient_sensor_enabled(bool enabled) {
 
 uint32_t backlight_get_timeout_ms(void) {
   return s_backlight_timeout_ms;
+}
+
+uint32_t backlight_get_manual_timeout_ms(void) {
+  return s_backlight_manual_timeout_ms;
+}
+
+void backlight_set_manual_timeout_ms(uint32_t timeout_ms) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_MANUAL_TIMEOUT_MS, &timeout_ms, sizeof(timeout_ms));
 }
 
 void backlight_set_timeout_ms(uint32_t timeout_ms) {

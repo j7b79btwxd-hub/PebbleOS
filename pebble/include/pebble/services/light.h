@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <pbl/wire/wire.h>
@@ -133,7 +134,10 @@ void light_enable_respect_settings(bool enable);
  * held or the backlight was forced on with light_enable(), and the light only turns on if the
  * user's settings and the ambient light allow it.
  */
-void light_enable_interaction(void);
+//! Light the backlight for an interaction.
+//! @param user_initiated True when the user pressed a button or touched the screen. False for
+//!        automatic lighting (notifications, raise/shake, wake gesture, connection events).
+void light_enable_interaction(bool user_initiated);
 
 /**
  * @ingroup services_light

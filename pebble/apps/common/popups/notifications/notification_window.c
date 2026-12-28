@@ -442,7 +442,7 @@ static void prv_trigger_pending_vibe_and_backlight(NotificationWindowData *data,
       data->color_preempted = true;
       light_system_color_request();
     }
-    light_enable_interaction();
+    light_enable_interaction(false);
   }
 }
 
@@ -1929,7 +1929,7 @@ static void prv_handle_notification_added_common(Uuid *id, NotificationType type
         data->color_preempted = true;
         light_system_color_request();
       }
-      light_enable_interaction();
+      light_enable_interaction(false);
     }
   }
 

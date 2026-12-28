@@ -63,6 +63,10 @@ uint32_t backlight_get_timeout_ms(void) {
   return DEFAULT_BACKLIGHT_TIMEOUT_MS;
 }
 
+uint32_t backlight_get_manual_timeout_ms(void) {
+  return DEFAULT_BACKLIGHT_TIMEOUT_MS;
+}
+
 uint8_t backlight_get_intensity(void) {
   return 100U;
 }
