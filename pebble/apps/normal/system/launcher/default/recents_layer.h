@@ -14,8 +14,9 @@
 typedef struct RecentCard {
   AppInstallId id;
   Uuid uuid;
-  uint8_t recent_index; //!< index in the recent apps list
-  KinoReel *icon;       //!< may be NULL
+  uint8_t *thumb; //!< screenshot, may be NULL
+  size_t thumb_len;
+  KinoReel *icon; //!< may be NULL
   char name[24];
 } RecentCard;
 

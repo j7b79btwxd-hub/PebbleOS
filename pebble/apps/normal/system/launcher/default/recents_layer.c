@@ -8,6 +8,7 @@
 
 #include <pbl/util/math.h>
 
+#include <pebble/applib/app_malloc.h>
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/graphics/animation/gdraw_command_transforms.h>
@@ -128,11 +129,11 @@ static int16_t prv_gap(int behind, bool open) {
   switch (behind) {
     case 1:
       // The ring around the selected card takes some
-      return open ? PBL_IF_ROUND_ELSE(38, 31) : PBL_IF_ROUND_ELSE(33, 24);
+      return open ? PBL_IF_ROUND_ELSE(38, 31) : PBL_IF_ROUND_ELSE(33, 22);
     case 2:
-      return open ? PBL_IF_ROUND_ELSE(20, 13) : PBL_IF_ROUND_ELSE(16, 6);
+      return open ? PBL_IF_ROUND_ELSE(20, 13) : PBL_IF_ROUND_ELSE(16, 4);
     default:
-      return PBL_IF_ROUND_ELSE(8, 4);
+      return open ? PBL_IF_ROUND_ELSE(5, 4) : PBL_IF_ROUND_ELSE(5, 2);
   }
 }
 
@@ -268,7 +269,8 @@ static void prv_draw_card(GContext *ctx, const RecentCard *card, int16_t left, i
   const int16_t first_row = THUMB_TOP;
 #endif
   graphics_context_set_compositing_mode(ctx, GCompOpSet);
-  if (recent_apps_thumb_open(card->recent_index, &reader)) {
+  if (card->thumb) {
+    recent_apps_thumb_open(card->thumb, card->thumb_len, &reader);
     // Rows below the clip box do not show, and the ones above still have to be read
     const GRect *clip = &ctx->draw_state.clip_box;
     const int16_t end = PBL_MIN(THUMB_TOP + THUMB_H, grect_get_max_y(clip) - top);
@@ -904,20 +906,20 @@ static KinoReel *prv_load_icon(const AppMenuNode *node) {
 static void prv_load_cards(RecentsLayer *recents, AppMenuDataSource *data_source) {
   const uint16_t num_apps = app_menu_data_source_get_count(data_source);
   for (size_t i = 0; i < recent_apps_count(); i++) {
-    Uuid uuid;
-    if (!recent_apps_get(i, &uuid)) {
+    RecentAppInfo info;
+    if (!recent_apps_get(i, &info)) {
       break;
     }
     // Apps that are gone, or that the launcher does not list, get no card
     for (uint16_t row = 0; row < num_apps; row++) {
       const AppMenuNode *node = app_menu_data_source_get_node_at_index(data_source, row);
-      if (!uuid_equal(&node->uuid, &uuid)) {
+      if (!uuid_equal(&node->uuid, &info.uuid)) {
         continue;
       }
       RecentCard *card = &recents->cards[recents->count++];
       card->id = node->install_id;
-      card->uuid = uuid;
-      card->recent_index = (uint8_t)i;
+      card->uuid = info.uuid;
+      card->thumb = recent_apps_thumb_load(&info.uuid, &card->thumb_len);
       strncpy(card->name, node->name, sizeof(card->name) - 1);
       if (node->icon_resource_id != 0) {
         card->icon = prv_load_icon(node);
@@ -969,17 +971,12 @@ void recents_layer_remove(RecentsLayer *recents, AppInstallId id) {
   if (index == recents->count) {
     return;
   }
-  const uint8_t removed = recents->cards[index].recent_index;
   recent_apps_remove(&recents->cards[index].uuid);
   kino_reel_destroy(recents->cards[index].icon);
+  app_free(recents->cards[index].thumb);
   recents->count--;
   for (int i = index; i < recents->count; i++) {
     recents->cards[i] = recents->cards[i + 1];
-  }
-  for (int i = 0; i < recents->count; i++) {
-    if (recents->cards[i].recent_index > removed) {
-      recents->cards[i].recent_index--;
-    }
   }
   recents->selected = PBL_MIN(recents->selected, PBL_MAX(recents->count, 1) - 1);
   recents->position = PBL_MIN(recents->position, recents->selected * HUNDRED);
@@ -999,6 +996,7 @@ void recents_layer_deinit(RecentsLayer *recents) {
   prv_set_touch(recents, false);
   for (size_t i = 0; i < recents->count; i++) {
     kino_reel_destroy(recents->cards[i].icon);
+    app_free(recents->cards[i].thumb);
   }
   layer_deinit(&recents->layer);
 }

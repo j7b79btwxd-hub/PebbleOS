@@ -852,3 +852,10 @@ pebble_unit_test(test_pin_entry
     pebble/apps/common/services/lock/lock_state.c
   DEFINES CONFIG_SERVICE_LOCK
 )
+
+pebble_unit_test(test_recent_apps
+  MODULES graphics png pfs rand
+  SOURCES
+    pebble/apps/common/process_management/recent_apps.c
+    tests/unit/support/fakes/fake_pfs.c
+)

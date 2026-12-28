@@ -1,36 +1,109 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <stdio.h>
 #include <string.h>
 
+#include <pbl/fs/fs.h>
 #include <pbl/kernel/malloc.h>
 #include <pbl/kernel/mutex.h>
+#include <pbl/kernel/work.h>
+#include <pbl/logging/logging.h>
 #include <pbl/util/math.h>
 
+#include <pebble/applib/app_malloc.h>
 #include <pebble/graphics/draw/gcolor_definitions.h>
 #include <pebble/process_management/recent_apps.h>
 
-static Uuid s_recent[RECENT_APPS_MAX];
-
-//! Most bytes a screenshot may use. The heap is small, so a busier one is kept at half the size.
+//! Most bytes a screenshot may use. A busier one is kept at half the size.
 #define THUMB_MAX_BYTES 7168
 
-//! Run-length encoded screenshot: a scale byte, then (run, color) pairs
-static uint8_t *s_thumbs[RECENT_APPS_MAX];
+typedef struct {
+  Uuid uuid;
+  //! Run-length encoded screenshot: a scale byte, then (run, color) pairs. NULL if in storage.
+  uint8_t *thumb;
+  size_t thumb_len; //!< 0 without a screenshot
+  uint8_t file;     //!< Number of the entry's file, which no other entry has
+} RecentApp;
+
+//! Most recent first. Entries past s_count only have their file number.
+static RecentApp s_recent[RECENT_APPS_MAX] = {
+  {.file = 0}, {.file = 1}, {.file = 2}, {.file = 3}, {.file = 4},
+};
+static_assert(RECENT_APPS_MAX == 5, "Every entry needs a file number");
 static size_t s_count;
-//! The launcher removes entries while the kernel can add some
-static PBL_MUTEX_DEFINE(s_mutex);
+//! Main records, the system work queue stores, and the launcher reads and removes
+static PBL_MUTEX_DEFINE(s_lock);
+
+static void prv_get_path(const RecentApp *app, char *path, size_t size) {
+  snprintf(path, size, "/recent%u", (unsigned)app->file);
+}
+
+static bool prv_write_thumb(const RecentApp *app) {
+  char path[16];
+  prv_get_path(app, path, sizeof(path));
+  struct pbl_fs_file file;
+  if (pbl_fs_open(&file, path, PBL_FS_O_REPLACE | PBL_FS_O_CREATE) < 0) {
+    return false;
+  }
+  if (pbl_fs_truncate(&file, (off_t)app->thumb_len) < 0 ||
+      pbl_fs_write(&file, app->thumb, app->thumb_len) != (ssize_t)app->thumb_len) {
+    pbl_fs_discard(&file);
+    return false;
+  }
+  return pbl_fs_close(&file) >= 0;
+}
+
+static bool prv_read_thumb(const RecentApp *app, uint8_t *out) {
+  char path[16];
+  prv_get_path(app, path, sizeof(path));
+  struct pbl_fs_file file;
+  if (pbl_fs_open(&file, path, PBL_FS_O_READ) < 0) {
+    return false;
+  }
+  const ssize_t len = pbl_fs_read(&file, out, app->thumb_len);
+  pbl_fs_close(&file);
+  return len == (ssize_t)app->thumb_len;
+}
+
+//! Only the newest screenshot stays in RAM
+static void prv_store_work(struct pbl_work *work) {
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  for (size_t i = 1; i < s_count; i++) {
+    RecentApp *app = &s_recent[i];
+    if (!app->thumb) {
+      continue;
+    }
+    if (!prv_write_thumb(app)) {
+      PBL_LOG_WRN("Could not store a recent app's screenshot");
+      app->thumb_len = 0;
+    }
+    pbl_free(app->thumb);
+    app->thumb = nullptr;
+  }
+  pbl_mutex_unlock(&s_lock);
+}
+static PBL_WORK_DEFINE(s_store_work, prv_store_work);
+
+static void prv_drop_thumb(RecentApp *app) {
+  pbl_free(app->thumb);
+  app->thumb = nullptr;
+  app->thumb_len = 0;
+}
+
+//! @return The index of the app, or s_count
+static size_t prv_find(const Uuid *uuid) {
+  size_t i = 0;
+  while (i < s_count && !uuid_equal(&s_recent[i].uuid, uuid)) {
+    i++;
+  }
+  return i;
+}
 
 void recent_apps_record_launch(const Uuid *uuid) {
-  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
-  // Slot that gets overwritten: the app's old entry, the oldest entry, or a new slot
-  size_t slot = s_count;
-  for (size_t i = 0; i < s_count; i++) {
-    if (uuid_equal(&s_recent[i], uuid)) {
-      slot = i;
-      break;
-    }
-  }
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  // Slot that gets overwritten: the app's old entry, a new slot, or the oldest entry
+  size_t slot = prv_find(uuid);
   if (slot == s_count) {
     if (s_count < RECENT_APPS_MAX) {
       s_count++;
@@ -38,37 +111,27 @@ void recent_apps_record_launch(const Uuid *uuid) {
       slot = RECENT_APPS_MAX - 1;
     }
   }
-
-  // The overwritten slot's thumbnail goes with it
-  if (s_thumbs[slot]) {
-    pbl_free(s_thumbs[slot]);
-    s_thumbs[slot] = nullptr;
-  }
-  for (size_t i = slot; i > 0; i--) {
-    s_recent[i] = s_recent[i - 1];
-    s_thumbs[i] = s_thumbs[i - 1];
-  }
-  s_recent[0] = *uuid;
-  s_thumbs[0] = nullptr;
-  pbl_mutex_unlock(&s_mutex);
+  RecentApp app = s_recent[slot];
+  prv_drop_thumb(&app);
+  app.uuid = *uuid;
+  memmove(&s_recent[1], &s_recent[0], slot * sizeof(s_recent[0]));
+  s_recent[0] = app;
+  pbl_mutex_unlock(&s_lock);
+  pbl_work_submit(&pbl_sys_workq, &s_store_work);
 }
 
 void recent_apps_remove(const Uuid *uuid) {
-  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
-  for (size_t i = 0; i < s_count; i++) {
-    if (!uuid_equal(&s_recent[i], uuid)) {
-      continue;
-    }
-    pbl_free(s_thumbs[i]);
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  const size_t index = prv_find(uuid);
+  if (index < s_count) {
+    RecentApp app = s_recent[index];
+    prv_drop_thumb(&app);
     s_count--;
-    for (; i < s_count; i++) {
-      s_recent[i] = s_recent[i + 1];
-      s_thumbs[i] = s_thumbs[i + 1];
-    }
-    s_thumbs[s_count] = nullptr;
-    break;
+    memmove(&s_recent[index], &s_recent[index + 1], (s_count - index) * sizeof(s_recent[0]));
+    // Its file number is for the next new entry
+    s_recent[s_count] = app;
   }
-  pbl_mutex_unlock(&s_mutex);
+  pbl_mutex_unlock(&s_lock);
 }
 
 int16_t recent_apps_circle_half_width(int16_t d, int16_t y) {
@@ -129,56 +192,72 @@ static size_t prv_encode(const GBitmap *src, int16_t scale, uint8_t *out) {
   return len + 2;
 }
 
-static void prv_capture(const Uuid *uuid, const GBitmap *framebuffer) {
+void recent_apps_capture_thumbnail(const Uuid *uuid, const GBitmap *framebuffer) {
   const GBitmapFormat format = gbitmap_get_format_raw(framebuffer);
   if ((format != GBitmapFormat8Bit && format != GBitmapFormat8BitCircular) || !framebuffer->addr ||
       grect_is_empty(&framebuffer->bounds)) {
     return;
   }
-  size_t index = 0;
-  while (index < s_count && !uuid_equal(&s_recent[index], uuid)) {
-    index++;
-  }
-  if (index == s_count) {
-    return;
-  }
-
-  pbl_free(s_thumbs[index]);
-  s_thumbs[index] = nullptr;
-
   uint8_t scale = 1;
   size_t len = prv_encode(framebuffer, scale, nullptr);
   if (len > THUMB_MAX_BYTES) {
     scale = 2;
     len = prv_encode(framebuffer, scale, nullptr);
   }
-  if (len > THUMB_MAX_BYTES) {
-    return;
+
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  const size_t index = prv_find(uuid);
+  if (index < s_count) {
+    RecentApp *app = &s_recent[index];
+    prv_drop_thumb(app);
+    app->thumb = (len <= THUMB_MAX_BYTES) ? pbl_malloc(1 + len) : nullptr;
+    if (app->thumb) {
+      app->thumb[0] = scale;
+      prv_encode(framebuffer, scale, &app->thumb[1]);
+      app->thumb_len = 1 + len;
+    }
   }
-  uint8_t *thumb = pbl_malloc(1 + len);
-  if (!thumb) {
-    return;
+  pbl_mutex_unlock(&s_lock);
+  if (index > 0) {
+    pbl_work_submit(&pbl_sys_workq, &s_store_work);
   }
-  thumb[0] = scale;
-  prv_encode(framebuffer, scale, &thumb[1]);
-  s_thumbs[index] = thumb;
 }
 
-void recent_apps_capture_thumbnail(const Uuid *uuid, const GBitmap *framebuffer) {
-  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
-  prv_capture(uuid, framebuffer);
-  pbl_mutex_unlock(&s_mutex);
+bool recent_apps_get(size_t index, RecentAppInfo *info) {
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  const bool found = index < s_count;
+  if (found) {
+    *info = (RecentAppInfo){.uuid = s_recent[index].uuid};
+  }
+  pbl_mutex_unlock(&s_lock);
+  return found;
 }
 
-bool recent_apps_thumb_open(size_t index, RecentAppsThumbReader *reader) {
-  if (index >= s_count || !s_thumbs[index]) {
-    return false;
+uint8_t *recent_apps_thumb_load(const Uuid *uuid, size_t *len) {
+  uint8_t *thumb = nullptr;
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  const size_t index = prv_find(uuid);
+  if (index < s_count && s_recent[index].thumb_len > 0) {
+    const RecentApp *app = &s_recent[index];
+    *len = app->thumb_len;
+    thumb = app_malloc(app->thumb_len);
+    if (thumb && app->thumb) {
+      memcpy(thumb, app->thumb, app->thumb_len);
+    } else if (thumb && !prv_read_thumb(app, thumb)) {
+      app_free(thumb);
+      thumb = nullptr;
+    }
   }
+  pbl_mutex_unlock(&s_lock);
+  return thumb;
+}
+
+void recent_apps_thumb_open(const uint8_t *thumb, size_t len, RecentAppsThumbReader *reader) {
   *reader = (RecentAppsThumbReader){
-    .data = &s_thumbs[index][1],
-    .scale = s_thumbs[index][0],
+    .data = &thumb[1],
+    .end = &thumb[len],
+    .scale = (thumb[0] == 2) ? 2 : 1,
   };
-  return true;
 }
 
 void recent_apps_thumb_read_row(RecentAppsThumbReader *reader, uint8_t *out) {
@@ -193,6 +272,10 @@ void recent_apps_thumb_read_row(RecentAppsThumbReader *reader, uint8_t *out) {
   memset(out, GColorClearARGB8, RECENT_APPS_THUMB_W);
   for (int16_t x = w / 2 - half; x < w / 2 + half; x++) {
     if (reader->run == 0) {
+      // Storage can fail, so do not trust the length of the runs
+      if (reader->end - reader->data < 2 || reader->data[0] == 0) {
+        return;
+      }
       reader->run = reader->data[0];
       reader->value = reader->data[1];
       reader->data += 2;
@@ -201,14 +284,6 @@ void recent_apps_thumb_read_row(RecentAppsThumbReader *reader, uint8_t *out) {
     memset(&out[x * scale], reader->value, scale);
   }
   reader->row++;
-}
-
-bool recent_apps_get(size_t index, Uuid *uuid_out) {
-  if (index >= s_count) {
-    return false;
-  }
-  *uuid_out = s_recent[index];
-  return true;
 }
 
 size_t recent_apps_count(void) {
