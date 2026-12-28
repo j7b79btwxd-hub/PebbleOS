@@ -7,6 +7,7 @@
 #include <pebble/applib/app.h>
 #include <pebble/applib/app_focus_service.h>
 #include <pebble/applib/app_malloc.h>
+#include <pebble/apps/system/control_center.h>
 #include <pebble/apps/system/launcher/default/launcher.h>
 #include <pebble/apps/system/launcher/default/menu_layer.h>
 #include <pebble/process_management/app_manager.h>
@@ -20,6 +21,7 @@ typedef struct LauncherAppWindowData {
   LauncherMenuLayer launcher_menu_layer;
   AppMenuDataSource app_menu_data_source;
   struct pbl_wire_subscriber pref_change_subscriber;
+  ClickConfigProvider list_click_config; //!< the buttons of the list
 } LauncherAppWindowData;
 
 typedef struct LauncherAppPersistedData {
@@ -81,6 +83,32 @@ static uint16_t prv_transform_index(AppMenuDataSource *data_source, uint16_t ori
 }
 
 /////////////////////
+// Buttons
+
+static void prv_open_control_center([[maybe_unused]] void *context) {
+  app_manager_put_launch_system_app(control_center_app_get_info());
+}
+
+static void prv_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  prv_open_control_center(context);
+}
+
+static void prv_click_config(void *context) {
+  LauncherAppWindowData *data = app_state_get_user_data();
+  data->list_click_config(context);
+  window_single_click_subscribe(BUTTON_ID_BACK, prv_back);
+}
+
+//! The buttons of the list, and Back for the control center
+static void prv_set_click_config(LauncherAppWindowData *data) {
+  Window *window = &data->window;
+  launcher_menu_layer_set_click_config_onto_window(&data->launcher_menu_layer, window);
+  data->list_click_config = window_get_click_config_provider(window);
+  window_set_click_config_provider_with_context(window, prv_click_config,
+                                                window_get_click_config_context(window));
+}
+
+/////////////////////
 // Window callbacks
 
 static void prv_window_load(Window *window) {
@@ -99,7 +127,7 @@ static void prv_window_load(Window *window) {
 
   LauncherMenuLayer *launcher_menu_layer = &data->launcher_menu_layer;
   launcher_menu_layer_init(launcher_menu_layer, data_source);
-  launcher_menu_layer_set_click_config_onto_window(launcher_menu_layer, window);
+  prv_set_click_config(data);
   layer_add_child(window_root_layer, launcher_menu_layer_get_layer(launcher_menu_layer));
 
   // If we have a saved launcher selection state, restore it
@@ -189,8 +217,9 @@ const PebbleProcessMd *launcher_menu_app_get_app_info(void) {
          .uuid =
              {0xde, 0xc0, 0x42, 0x4c, 0x06, 0x25, 0x48, 0x78, 0xb1, 0xf2, 0x14, 0x7e, 0x57, 0xe8,
               0x36, 0x88},
-         .visibility = ProcessVisibilityHidden},
-    .name = "Launcher",
+         // Listed with the actions of the Quick Launch settings
+         .visibility = ProcessVisibilityQuickLaunch},
+    .name = "App Launcher",
   };
   return (const PebbleProcessMd *)&s_launcher_menu_app_info;
 }
