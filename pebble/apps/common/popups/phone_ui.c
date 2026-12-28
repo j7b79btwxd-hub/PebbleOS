@@ -34,6 +34,7 @@
 #include <pebble/services/blob_db/ios_notif_pref_db.h>
 #include <pebble/services/evented_timer.h>
 #include <pebble/services/light.h>
+#include <pebble/services/lock.h>
 #include <pebble/services/notifications/alerts.h>
 #include <pebble/services/notifications/notification_constants.h>
 #include <pebble/services/phone_call.h>
@@ -1122,7 +1123,8 @@ static bool prv_check_popups_are_blocked(void) {
 //!
 void phone_ui_handle_incoming_call(PebblePhoneCaller *caller, bool show_ongoing_call_ui,
                                    PhoneCallSource source) {
-  if (prv_check_popups_are_blocked()) {
+  // Without this window, the later events of the call do nothing
+  if (prv_check_popups_are_blocked() || lock_service_is_locked()) {
     return;
   }
 
@@ -1155,6 +1157,10 @@ void phone_ui_handle_incoming_call(PebblePhoneCaller *caller, bool show_ongoing_
 }
 
 void phone_ui_handle_outgoing_call(PebblePhoneCaller *caller) {
+  if (lock_service_is_locked()) {
+    return;
+  }
+
   if (s_phone_ui_data) {
     // In this case we are waiting to pop the window and a new event has come in.
     // Pop it immediately and then set up for the new event

@@ -38,6 +38,7 @@
 #include <pebble/services/evented_timer.h>
 #include <pebble/services/imaging.h>
 #include <pebble/services/light.h>
+#include <pebble/services/lock.h>
 #include <pebble/services/notifications/alerts.h>
 #include <pebble/services/notifications/alerts_preferences.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
@@ -766,6 +767,35 @@ static void prv_layout_removed_handler(SwapLayer *swap_layer, LayoutLayer *layou
   layout_destroy(layout);
 }
 
+//! Locked: replace text with the app name and a hint. Icons and times are kept.
+static void prv_redact_locked_item(TimelineItem *item) {
+  static const char s_hidden_body[] = "Unlock to display notification";
+  const char *app_name = attribute_get_string(&item->attr_list, AttributeIdAppName, "");
+  const char *title = app_name[0] == '\0' ? "Notification" : app_name;
+  for (uint8_t i = 0; i < item->attr_list.num_attributes; i++) {
+    Attribute *attr = &item->attr_list.attributes[i];
+    switch (attr->id) {
+      case AttributeIdTitle:
+        attr->cstring = (char *)title;
+        break;
+      case AttributeIdBody:
+        attr->cstring = (char *)s_hidden_body;
+        break;
+      case AttributeIdSubtitle:
+      case AttributeIdSender:
+      case AttributeIdShortTitle:
+      case AttributeIdShortSubtitle:
+      case AttributeIdSubtitleTemplateString:
+      case AttributeIdLocationName:
+      case AttributeIdAddress:
+        attr->cstring = (char *)"";
+        break;
+      default:
+        break;
+    }
+  }
+}
+
 PBL_T_STATIC LayoutLayer *prv_get_layout_handler(SwapLayer *swap_layer, int8_t rel_position,
                                                  void *context) {
   NotificationWindowData *data = context;
@@ -793,6 +823,10 @@ PBL_T_STATIC LayoutLayer *prv_get_layout_handler(SwapLayer *swap_layer, int8_t r
       PBL_LOG_ERR("Failed to read reminder");
       goto cleanup;
     }
+  }
+
+  if (lock_service_is_locked()) {
+    prv_redact_locked_item(item);
   }
 
   // Determine if the icon isn't a system resource (meaning we have to load its associated app id)
@@ -963,6 +997,10 @@ static bool prv_should_show_action_in_action_menu(NotificationWindowData *data,
 
 static bool prv_should_provide_action_menu_for_item(NotificationWindowData *data,
                                                     const TimelineItem *item) {
+  if (lock_service_is_locked()) {
+    // No replies or other actions on a notification that can't be read
+    return false;
+  }
   for (int i = 0; i < item->action_group.num_actions; i++) {
     TimelineItemAction *action = &item->action_group.actions[i];
     if (prv_should_show_action_in_action_menu(data, item, action)) {
