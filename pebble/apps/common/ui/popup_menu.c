@@ -6,11 +6,11 @@
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/graphics/ui/menu_layer.h>
 #include <pebble/graphics/ui/window.h>
+#include <pebble/shell/prefs.h>
 #include <pebble/ui/app_window_stack.h>
 #include <pebble/ui/popup_frame.h>
 #include <pebble/ui/popup_menu.h>
 
-#define HEADER_H PBL_IF_ROUND_ELSE(64, 38)
 #define ROW_H    40
 #define TEXT_PAD PBL_IF_ROUND_ELSE(12, 10)
 
@@ -19,6 +19,7 @@ typedef struct PopupMenu {
   PopupFrame frame;
   MenuLayer menu_layer;
   uint16_t num_items;
+  uint16_t selected; //!< at first
   const PopupMenuConfig *config;
   void *context;
 } PopupMenu;
@@ -103,6 +104,24 @@ static void prv_select([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_i
   app_window_stack_remove(&menu->window, animated);
 }
 
+static void prv_update_accent(PopupMenu *menu, uint16_t index) {
+  if (!menu->config->get_accent) {
+    return;
+  }
+  const GColor accent = menu->config->get_accent(index, menu->context);
+  popup_frame_set_accent(&menu->frame, accent);
+#if PBL_COLOR
+  const GColor color =
+      gcolor_is_transparent(accent) ? shell_prefs_get_theme_highlight_color() : accent;
+  menu_layer_set_highlight_colors(&menu->menu_layer, color, gcolor_legible_over(color));
+#endif
+}
+
+static void prv_selection_will_change([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *new_index,
+                                      [[maybe_unused]] MenuIndex old_index, void *context) {
+  prv_update_accent(context, new_index->row);
+}
+
 static void prv_load(Window *window) {
   PopupMenu *menu = window_get_user_data(window);
   Layer *root = window_get_root_layer(window);
@@ -122,7 +141,13 @@ static void prv_load(Window *window) {
                              .get_cell_height = prv_row_height,
                              .draw_row = prv_draw_row,
                              .select_click = prv_select,
+                             .selection_will_change = prv_selection_will_change,
                            });
+  if (menu->selected > 0) {
+    menu_layer_set_selected_index(&menu->menu_layer, MenuIndex(0, menu->selected),
+                                  MenuRowAlignCenter, false /* animated */);
+  }
+  prv_update_accent(menu, menu->selected);
   menu_layer_set_click_config_onto_window(&menu->menu_layer, window);
   layer_add_child(root, menu_layer_get_layer(&menu->menu_layer));
 
@@ -141,8 +166,14 @@ static void prv_unload(Window *window) {
 
 void popup_menu_push(const char *title, KinoReel *icon, uint16_t num_items,
                      const PopupMenuConfig *config, void *context) {
+  popup_menu_push_selected(title, icon, num_items, 0, config, context);
+}
+
+void popup_menu_push_selected(const char *title, KinoReel *icon, uint16_t num_items,
+                              uint16_t selected, const PopupMenuConfig *config, void *context) {
   PopupMenu *menu = app_zalloc_check(sizeof(*menu));
   menu->num_items = num_items;
+  menu->selected = selected;
   menu->config = config;
   menu->context = context;
 
@@ -150,7 +181,8 @@ void popup_menu_push(const char *title, KinoReel *icon, uint16_t num_items,
   window_init(window, WINDOW_NAME("Popup Menu"));
   window_set_user_data(window, menu);
   window_set_window_handlers(window, &(WindowHandlers){.load = prv_load, .unload = prv_unload});
-  popup_frame_init(&menu->frame, &window_get_root_layer(window)->bounds, HEADER_H, title, icon);
+  popup_frame_init(&menu->frame, &window_get_root_layer(window)->bounds, POPUP_FRAME_HEADER_H,
+                   title, icon);
   popup_frame_set_header_color(&menu->frame, config->header_color);
   popup_frame_set_header_in_front(&menu->frame);
   app_window_stack_push(window, true /* animated */);

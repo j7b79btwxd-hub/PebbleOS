@@ -2,6 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #pragma once
 
+#include <pebble/applib/graphics/gtypes.h>
 #include <pebble/graphics/ui/layer.h>
 #include <pebble/ui/kino/reel.h>
 
@@ -10,6 +11,9 @@
 //! can fill the box and still be cut to its shape.
 
 #define POPUP_FRAME_TITLE_LEN 32
+
+//! Header with an icon and a title
+#define POPUP_FRAME_HEADER_H PBL_IF_ROUND_ELSE(64, 38)
 
 //! Header colors. Each has a light version, with black text, and a dark one, with white text, for
 //! dark mode.
@@ -38,6 +42,7 @@ typedef struct PopupFrame {
   Layer front; //!< the border and what is around the box; add it after the content
   int16_t header_h;
   PopupColor header_color;
+  GColor accent; //!< what PopupColorAccent is made from, GColorClear for the theme's
   PopupBack back_action;
   bool header_in_front; //!< the content scrolls under the header
   KinoReel *icon;       //!< owned by the frame, may be NULL
@@ -52,6 +57,9 @@ void popup_frame_init(PopupFrame *frame, const GRect *bounds, int16_t header_h, 
 
 //! Use another color than the default for the header
 void popup_frame_set_header_color(PopupFrame *frame, PopupColor color);
+
+//! Use one of the accent colors instead of the theme's, or GColorClear for the theme's
+void popup_frame_set_accent(PopupFrame *frame, GColor accent);
 
 //! Draw the header over the content instead of below it, for content that scrolls
 void popup_frame_set_header_in_front(PopupFrame *frame);

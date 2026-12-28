@@ -74,10 +74,12 @@ static const struct {
    {MIX(GColorMelon, GColorRichBrilliantLavender), MIX(GColorJazzberryJam, GColorBulgarianRose)}},
 };
 
-static Mix prv_header_mix(PopupColor color) {
+static Mix prv_header_mix(PopupColor color, GColor accent_color) {
   const HeaderColor *header = &s_presets[(color == PopupColorAccent) ? PopupColorGray : color];
   if (color == PopupColorAccent) {
-    const uint8_t accent = shell_prefs_get_theme_highlight_color().argb;
+    const uint8_t accent = gcolor_is_transparent(accent_color)
+                               ? shell_prefs_get_theme_highlight_color().argb
+                               : accent_color.argb;
     for (size_t i = 0; i < PBL_ARRAY_SIZE(s_accents); i++) {
       if (s_accents[i].accent == accent) {
         header = &s_accents[i].header;
@@ -107,7 +109,7 @@ void popup_frame_fill_accent_tint(GContext *ctx, const GRect *rect) {
   const GRect saved_clip = ctx->draw_state.clip_box;
   grect_clip(&ctx->draw_state.clip_box, rect);
 #ifdef CONFIG_GRAPHICS_DRAW_FORMAT_8BIT
-  const Mix mix = prv_header_mix(PopupColorAccent);
+  const Mix mix = prv_header_mix(PopupColorAccent, GColorClear);
   graphics_context_set_fill_color(ctx, (GColor){.argb = mix.a});
   graphics_fill_rect(ctx, rect);
   prv_mix_in(ctx, mix);
@@ -177,7 +179,7 @@ static void prv_draw_header(const PopupFrame *frame, GContext *ctx, const GRect 
   const bool rounded = frame->header_in_front && separator_is_rounded();
   const int16_t bottom = box->origin.y + frame->header_h;
 #ifdef CONFIG_GRAPHICS_DRAW_FORMAT_8BIT
-  const Mix mix = prv_header_mix(frame->header_color);
+  const Mix mix = prv_header_mix(frame->header_color, frame->accent);
   const GColor color = (GColor){.argb = mix.a};
 #else
   const GColor color = system_theme_get_bg_color();
@@ -241,7 +243,7 @@ static void prv_draw_back_action(const PopupFrame *frame, GContext *ctx) {
   graphics_fill_circle(ctx, GPoint(x, y), BACK_CIRCLE_R);
   x = glyph_x;
   graphics_context_set_stroke_color(ctx, GColorWhite);
-  graphics_context_set_stroke_width(ctx, 2);
+  graphics_context_set_stroke_width(ctx, 3);
   if (frame->back_action == PopupBackDelete) {
     graphics_draw_line(ctx, GPoint(x - 6, y), GPoint(x + 6, y));
     graphics_draw_line(ctx, GPoint(x - 6, y), GPoint(x - 1, y - 5));
@@ -314,6 +316,11 @@ void popup_frame_set_back_action(PopupFrame *frame, PopupBack action) {
 
 void popup_frame_set_header_color(PopupFrame *frame, PopupColor color) {
   frame->header_color = color;
+  layer_mark_dirty(&frame->back);
+}
+
+void popup_frame_set_accent(PopupFrame *frame, GColor accent) {
+  frame->accent = accent;
   layer_mark_dirty(&frame->back);
 }
 
