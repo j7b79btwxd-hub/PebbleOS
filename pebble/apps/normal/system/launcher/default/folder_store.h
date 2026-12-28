@@ -1,0 +1,45 @@
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+#pragma once
+
+#include "menu_model.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define FOLDER_STORE_MAX_APPS 64
+
+//! Which folder an app is in. Kept apart from anything synced with the phone.
+typedef struct {
+  uint8_t uuid[16];
+  int8_t folder; //!< index into folders
+} FolderStoreApp;
+
+typedef struct {
+  MenuFolder folders[MENU_MAX_FOLDERS];
+  uint8_t num_apps;
+  FolderStoreApp apps[FOLDER_STORE_MAX_APPS];
+} FolderStore;
+
+//! Empty store: no folders, no assignments
+void folder_store_clear(FolderStore *store);
+
+//! Create a folder in the first free slot. Names are trimmed to MENU_FOLDER_NAME_LEN - 1.
+//! @return The folder index, or -1 if the name is empty, a duplicate (case-insensitive) or
+//!         there is no free slot
+int folder_store_create(FolderStore *store, const char *name);
+
+//! Rename a folder. Names are cut to MENU_FOLDER_NAME_LEN - 1.
+//! @return False if the folder is not in use, or the name is empty or another folder's
+bool folder_store_rename(FolderStore *store, int folder, const char *name);
+
+//! @return The folder index the app is in, or -1 for no folder
+int folder_store_app_folder(const FolderStore *store, const uint8_t uuid[16]);
+
+//! Delete a folder. Its apps are in no folder after.
+void folder_store_delete(FolderStore *store, int folder);
+
+//! Put an app in a folder, or take it out with folder -1. The folder it leaves is deleted if that
+//! was its last app.
+//! @return False if the folder is not in use, or the store has no room for another assignment
+bool folder_store_move_app(FolderStore *store, const uint8_t uuid[16], int folder);

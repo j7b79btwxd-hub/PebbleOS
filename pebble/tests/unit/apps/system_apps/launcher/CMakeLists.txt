@@ -53,3 +53,9 @@ pebble_unit_test(test_launcher_menu_layer
   PLATFORMS emery gabbro flint
   TEST_IMAGES
 )
+
+pebble_unit_test(test_folder_store
+  SOURCES
+    pebble/apps/normal/system/launcher/default/folder_store.c
+    pebble/apps/normal/system/launcher/default/menu_model.c
+)
