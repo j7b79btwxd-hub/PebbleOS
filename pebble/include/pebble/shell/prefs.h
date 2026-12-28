@@ -115,6 +115,10 @@ uint8_t backlight_get_intensity(void);
 
 void backlight_set_intensity(uint8_t intensity);
 
+// Scale of every vibration, 0 (off, except for alarms) to 100.
+uint8_t shell_prefs_get_vibe_level(void);
+void shell_prefs_set_vibe_level(uint8_t percent);
+
 #ifdef CONFIG_BACKLIGHT_HAS_COLOR
 // Packed 0x00RRGGBB. Matches the BACKLIGHT_COLOR_* constants in drivers/backlight.h.
 uint32_t backlight_get_default_color(void);

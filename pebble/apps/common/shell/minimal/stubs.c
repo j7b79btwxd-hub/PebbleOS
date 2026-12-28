@@ -71,6 +71,13 @@ BacklightWakeGesture backlight_get_wake_gesture(void) {
   return BacklightWakeGestureShake;
 }
 
+uint8_t shell_prefs_get_vibe_level(void) {
+  return 100U;
+}
+
+void shell_prefs_set_vibe_level(uint8_t percent) {
+}
+
 uint8_t backlight_get_intensity(void) {
   return 100U;
 }

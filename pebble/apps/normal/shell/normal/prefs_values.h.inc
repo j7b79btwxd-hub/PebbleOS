@@ -18,6 +18,7 @@
   PREFS_MACRO(PREF_KEY_BACKLIGHT_COLOR_SUNRISE_MINUTE, s_backlight_color_sunrise_minute)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_COLOR_SUNSET_MINUTE, s_backlight_color_sunset_minute)
 #endif
+  PREFS_MACRO(PREF_KEY_VIBE_LEVEL, s_vibe_level)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_MOTION, s_backlight_motion_enabled)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_WAKE_GESTURE, s_backlight_wake_gesture)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_TOUCH, s_backlight_touch_wake)

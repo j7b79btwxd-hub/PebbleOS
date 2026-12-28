@@ -86,6 +86,15 @@ uint32_t vibes_get_time_since_last_vibe_ms(void);
 void vibes_set_default_vibe_strength(int32_t vibe_strength_default);
 
 /**
+ * @brief Scale every vibration, on top of the strength of each.
+ *
+ * Alarms ignore a level of 0, so that turning vibrations off never silences one.
+ *
+ * @param percent Level, 0 (off) to 100.
+ */
+void vibe_pattern_set_level(uint8_t percent);
+
+/**
  * @brief Runlevel hook.
  *
  * Turns the motor off before disabling. Patterns do not drive the motor while disabled.
