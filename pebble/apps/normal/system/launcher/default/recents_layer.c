@@ -136,8 +136,12 @@ static int16_t prv_gap(int behind, bool open) {
       return open ? PBL_IF_ROUND_ELSE(38, 31) : PBL_IF_ROUND_ELSE(33, 22);
     case 2:
       return open ? PBL_IF_ROUND_ELSE(20, 13) : PBL_IF_ROUND_ELSE(16, 4);
-    default:
+    case 3:
+    case 4:
       return open ? PBL_IF_ROUND_ELSE(5, 4) : PBL_IF_ROUND_ELSE(5, 2);
+    default:
+      // No room for more, so they are right behind until the stack moves
+      return 0;
   }
 }
 
@@ -1089,12 +1093,15 @@ static KinoReel *prv_load_icon(const AppMenuNode *node) {
 
 static void prv_load_cards(RecentsLayer *recents, AppMenuDataSource *data_source) {
   const uint16_t num_apps = app_menu_data_source_get_count(data_source);
-  for (size_t i = 0; i < recent_apps_count(); i++) {
-    RecentAppInfo info;
-    if (!recent_apps_get(i, &info)) {
-      break;
+  RecentAppInfo info;
+  for (size_t i = 0; recent_apps_get(i, &info);) {
+    if (app_install_get_id_for_uuid(&info.uuid) == INSTALL_ID_INVALID) {
+      // It was uninstalled. The next one moves to its place.
+      recent_apps_remove(&info.uuid);
+      continue;
     }
-    // Apps that are gone, or that the launcher does not list, get no card
+    i++;
+    // Apps that the launcher does not list get no card
     for (uint16_t row = 0; row < num_apps; row++) {
       const AppMenuNode *node = app_menu_data_source_get_node_at_index(data_source, row);
       if (!uuid_equal(&node->uuid, &info.uuid)) {

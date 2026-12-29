@@ -9,9 +9,10 @@
 #include <pbl/util/uuid.h>
 
 #include <pebble/applib/graphics/gtypes.h>
+#include <pebble/shell/prefs.h>
 
-//! Number of entries kept in the recent list
-#define RECENT_APPS_MAX 5
+//! Most entries that the recent list can keep, see shell_prefs_get_recent_apps_count()
+#define RECENT_APPS_MAX RECENT_APPS_COUNT_MAX
 
 //! Record a user launch of an installed app, moving it to the front of the list.
 //! @param uuid The app's UUID

@@ -6,6 +6,7 @@
 
 #include <string.h>
 
+#include <pbl/fs/fs.h>
 #include <pbl/kernel/work.h>
 
 #include <pbl_test.h>
@@ -18,7 +19,8 @@
 #define HEIGHT RECENT_APPS_THUMB_H
 
 static PebbleProcessMd s_running;
-static struct pbl_work *s_work;
+static struct pbl_delayed_work *s_work;
+static uint8_t s_limit;
 static AppLaunchReason s_reason;
 static uintptr_t s_args;
 
@@ -34,16 +36,31 @@ const void *process_manager_get_current_process_args(void) {
   return (const void *)s_args;
 }
 
-bool pbl_work_submit(struct pbl_workq *q, struct pbl_work *work) {
+uint8_t shell_prefs_get_recent_apps_count(void) {
+  return s_limit;
+}
+
+bool pbl_delayed_work_schedule(struct pbl_workq *q, struct pbl_delayed_work *work,
+                               pbl_timeout_t delay) {
   s_work = work;
   return true;
 }
 
 static void prv_store(void) {
   if (s_work) {
-    s_work->fn(s_work);
+    struct pbl_delayed_work *work = s_work;
     s_work = nullptr;
+    work->work.fn(&work->work);
   }
+}
+
+extern bool s_loaded;
+extern size_t s_count;
+
+//! Forget what is in RAM, as a restart does
+static void prv_restart(void) {
+  s_loaded = false;
+  s_count = 0;
 }
 
 static Uuid prv_uuid(uint8_t app) {
@@ -99,10 +116,8 @@ static uint32_t prv_place(size_t index) {
 PBL_TEST_SETUP(recent_apps) {
   fake_spi_flash_init(0, 0x1000000);
   fake_pfs_mount();
-  RecentAppInfo info;
-  while (recent_apps_get(0, &info)) {
-    recent_apps_remove(&info.uuid);
-  }
+  prv_restart();
+  s_limit = 5;
   s_work = nullptr;
 }
 
@@ -167,4 +182,76 @@ PBL_TEST(recent_apps, only_a_launch_by_the_user_has_a_place) {
   pbl_test_assert_eq(recent_apps_get_launch_place(), 42);
   s_reason = APP_LAUNCH_TIMELINE_ACTION;
   pbl_test_assert_eq(recent_apps_get_launch_place(), 0);
+}
+
+PBL_TEST(recent_apps, keeps_as_many_apps_as_the_owner_wants) {
+  s_limit = 8;
+  for (uint8_t app = 1; app <= 9; app++) {
+    prv_use(app);
+  }
+  prv_assert_apps((const uint8_t[]){9, 8, 7, 6, 5, 4, 3, 2}, 8);
+  s_limit = 2;
+  prv_assert_apps((const uint8_t[]){9, 8}, 2);
+  prv_store();
+  s_limit = 8;
+  prv_assert_apps((const uint8_t[]){9, 8}, 2);
+  prv_use(1);
+  prv_assert_apps((const uint8_t[]){1, 9, 8}, 3);
+}
+
+PBL_TEST(recent_apps, none_are_kept_with_a_count_of_zero) {
+  prv_use(1);
+  s_limit = 0;
+  pbl_test_assert_eq(recent_apps_count(), 0);
+  prv_use(2);
+  pbl_test_assert_eq(recent_apps_count(), 0);
+  prv_restart();
+  s_limit = 5;
+  pbl_test_assert_eq(recent_apps_count(), 0);
+}
+
+PBL_TEST(recent_apps, comes_back_after_a_restart) {
+  for (uint8_t app = 1; app <= 6; app++) {
+    prv_use(app);
+  }
+  prv_use(4);
+  recent_apps_set_place(42);
+  prv_use(3);
+  recent_apps_remove(&(Uuid){.byte15 = 5});
+  prv_store();
+
+  prv_restart();
+  prv_assert_apps((const uint8_t[]){3, 4, 6, 2}, 4);
+  pbl_test_assert_eq(prv_place(1), 42);
+  prv_use(7);
+  prv_use(8);
+  prv_assert_apps((const uint8_t[]){8, 7, 3, 4, 6}, 5);
+  prv_restart();
+  prv_assert_apps((const uint8_t[]){8, 7, 3, 4, 6}, 5);
+}
+
+PBL_TEST(recent_apps, app_that_was_open_at_the_restart_has_no_screenshot) {
+  prv_use(1);
+  prv_use(2);
+  recent_apps_record_launch(&(Uuid){.byte15 = 1});
+  prv_store();
+  prv_restart();
+  RecentAppInfo info;
+  pbl_test_assert(recent_apps_get(0, &info));
+  pbl_test_assert_eq(info.uuid.byte15, 1);
+  size_t len;
+  pbl_test_assert(recent_apps_thumb_load(&info.uuid, &len) == nullptr);
+}
+
+PBL_TEST(recent_apps, damaged_list_is_ignored) {
+  struct pbl_fs_file file;
+  uint8_t junk[128];
+  memset(junk, 0xa5, sizeof(junk));
+  pbl_test_assert_eq(pbl_fs_open(&file, "/recents", PBL_FS_O_REPLACE | PBL_FS_O_CREATE), 0);
+  pbl_test_assert_eq(pbl_fs_truncate(&file, sizeof(junk)), 0);
+  pbl_test_assert_eq(pbl_fs_write(&file, junk, sizeof(junk)), sizeof(junk));
+  pbl_test_assert_eq(pbl_fs_close(&file), 0);
+  pbl_test_assert_eq(recent_apps_count(), 0);
+  prv_use(1);
+  prv_assert_apps((const uint8_t[]){1}, 1);
 }

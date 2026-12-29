@@ -10,31 +10,61 @@
 #include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
 #include <pbl/util/math.h>
+#include <pbl/util/size.h>
+#include <pbl/util/testing.h>
+#include <pbl/util/units.h>
 
 #include <pebble/applib/app_malloc.h>
 #include <pebble/graphics/draw/gcolor_definitions.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/process_manager.h>
 #include <pebble/process_management/recent_apps.h>
+#include <pebble/shell/prefs.h>
 
 //! Most bytes a screenshot may use. A busier one is kept at half the size.
 #define THUMB_MAX_BYTES 7168
 
+#define LIST_FILE_NAME "/recents"
+#define LIST_VERSION   1
+
+//! Leaves the storage alone while the next app starts
+#define STORE_DELAY PBL_MSEC(2 * PBL_MSEC_PER_SEC)
+
 typedef struct {
   Uuid uuid;
-  //! Run-length encoded screenshot: a scale byte, then (run, color) pairs. NULL if in storage.
+  //! Run-length encoded screenshot: a scale byte, then (run, color) pairs. NULL if only in storage.
   uint8_t *thumb;
   size_t thumb_len; //!< 0 without a screenshot
   uint32_t place;   //!< Where the app was left, 0 for its start
   uint8_t file;     //!< Number of the entry's file, which no other entry has
+  bool has_file;    //!< The file exists, maybe with an older screenshot
+  bool thumb_saved; //!< The file has this screenshot
 } RecentApp;
+
+//! An entry in LIST_FILE_NAME
+typedef struct {
+  Uuid uuid;
+  uint32_t place;
+  uint16_t thumb_len;
+  uint8_t file;
+  uint8_t reserved;
+} StoredApp;
+
+typedef struct {
+  uint32_t version;
+  StoredApp apps[RECENT_APPS_MAX];
+} StoredList;
 
 //! Most recent first. Entries past s_count only have their file number.
 static RecentApp s_recent[RECENT_APPS_MAX] = {
-  {.file = 0}, {.file = 1}, {.file = 2}, {.file = 3}, {.file = 4},
+  {.file = 0}, {.file = 1}, {.file = 2}, {.file = 3},
+  {.file = 4}, {.file = 5}, {.file = 6}, {.file = 7},
 };
-static_assert(RECENT_APPS_MAX == 5, "Every entry needs a file number");
-static size_t s_count;
+static_assert(RECENT_APPS_MAX == 8, "Every entry needs a file number");
+PBL_T_STATIC size_t s_count;
+PBL_T_STATIC bool s_loaded;
+//! The list is not stored as it is
+static bool s_changed;
 //! Place of the running app when Back was pressed
 static uint32_t s_held_place;
 //! Main records, the system work queue stores, and the launcher reads and removes
@@ -51,7 +81,9 @@ static bool prv_write_thumb(const RecentApp *app) {
   if (pbl_fs_open(&file, path, PBL_FS_O_REPLACE | PBL_FS_O_CREATE) < 0) {
     return false;
   }
-  if (pbl_fs_truncate(&file, (off_t)app->thumb_len) < 0 ||
+  // The UUID tells if the list was stored before this file
+  if (pbl_fs_truncate(&file, (off_t)(sizeof(Uuid) + app->thumb_len)) < 0 ||
+      pbl_fs_write(&file, &app->uuid, sizeof(Uuid)) != (ssize_t)sizeof(Uuid) ||
       pbl_fs_write(&file, app->thumb, app->thumb_len) != (ssize_t)app->thumb_len) {
     pbl_fs_discard(&file);
     return false;
@@ -66,34 +98,142 @@ static bool prv_read_thumb(const RecentApp *app, uint8_t *out) {
   if (pbl_fs_open(&file, path, PBL_FS_O_READ) < 0) {
     return false;
   }
-  const ssize_t len = pbl_fs_read(&file, out, app->thumb_len);
+  Uuid uuid;
+  const bool valid = pbl_fs_size(&file) == (off_t)(sizeof(Uuid) + app->thumb_len) &&
+                     pbl_fs_read(&file, &uuid, sizeof(uuid)) == (ssize_t)sizeof(uuid) &&
+                     uuid_equal(&uuid, &app->uuid) &&
+                     pbl_fs_read(&file, out, app->thumb_len) == (ssize_t)app->thumb_len;
   pbl_fs_close(&file);
-  return len == (ssize_t)app->thumb_len;
+  return valid;
 }
 
-//! Only the newest screenshot stays in RAM
-static void prv_store_work(struct pbl_work *work) {
+static bool prv_write_list(void) {
+  StoredList list = {.version = LIST_VERSION};
+  for (size_t i = 0; i < s_count; i++) {
+    const RecentApp *app = &s_recent[i];
+    list.apps[i] = (StoredApp){
+      .uuid = app->uuid,
+      .place = app->place,
+      .thumb_len = app->thumb_saved ? (uint16_t)app->thumb_len : 0,
+      .file = app->file,
+    };
+  }
+  const size_t len = offsetof(StoredList, apps) + s_count * sizeof(StoredApp);
+  struct pbl_fs_file file;
+  if (pbl_fs_open(&file, LIST_FILE_NAME, PBL_FS_O_REPLACE | PBL_FS_O_CREATE) < 0) {
+    return false;
+  }
+  if (pbl_fs_truncate(&file, (off_t)len) < 0 || pbl_fs_write(&file, &list, len) != (ssize_t)len) {
+    pbl_fs_discard(&file);
+    return false;
+  }
+  return pbl_fs_close(&file) >= 0;
+}
+
+//! Lock before. Reads the list of before the restart, without its screenshots.
+static void prv_load(void) {
+  if (s_loaded) {
+    return;
+  }
+  s_loaded = true;
+  struct pbl_fs_file file;
+  if (pbl_fs_open(&file, LIST_FILE_NAME, PBL_FS_O_READ) < 0) {
+    return;
+  }
+  StoredList list = {};
+  const ssize_t len = pbl_fs_read(&file, &list, sizeof(list));
+  pbl_fs_close(&file);
+  if (len < (ssize_t)offsetof(StoredList, apps) || list.version != LIST_VERSION) {
+    return;
+  }
+  const size_t count = ((size_t)len - offsetof(StoredList, apps)) / sizeof(StoredApp);
+  for (size_t i = 0; i < count; i++) {
+    const StoredApp *stored = &list.apps[i];
+    // Take the file number from the unused entry that has it
+    size_t owner = i;
+    while (owner < RECENT_APPS_MAX && s_recent[owner].file != stored->file) {
+      owner++;
+    }
+    if (owner == RECENT_APPS_MAX || stored->thumb_len > 1 + THUMB_MAX_BYTES) {
+      break;
+    }
+    s_recent[owner].file = s_recent[i].file;
+    s_recent[i] = (RecentApp){
+      .uuid = stored->uuid,
+      .thumb_len = stored->thumb_len,
+      .place = stored->place,
+      .file = stored->file,
+      .has_file = stored->thumb_len > 0,
+      .thumb_saved = stored->thumb_len > 0,
+    };
+    s_count = i + 1;
+  }
+}
+
+//! Everything goes to storage, and only the newest screenshot stays in RAM too
+static void prv_store_work([[maybe_unused]] struct pbl_work *work) {
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
-  for (size_t i = 1; i < s_count; i++) {
+  for (size_t i = 0; i < s_count; i++) {
     RecentApp *app = &s_recent[i];
     if (!app->thumb) {
       continue;
     }
-    if (!prv_write_thumb(app)) {
-      PBL_LOG_WRN("Could not store a recent app's screenshot");
-      app->thumb_len = 0;
+    if (!app->thumb_saved) {
+      app->thumb_saved = prv_write_thumb(app);
+      app->has_file |= app->thumb_saved;
+      s_changed = true;
     }
-    pbl_free(app->thumb);
-    app->thumb = nullptr;
+    if (!app->thumb_saved) {
+      PBL_LOG_WRN("Could not store a recent app's screenshot");
+    }
+    if (i > 0) {
+      app->thumb_len = app->thumb_saved ? app->thumb_len : 0;
+      pbl_free(app->thumb);
+      app->thumb = nullptr;
+    }
+  }
+  if (s_changed) {
+    s_changed = !prv_write_list();
+    if (s_changed) {
+      PBL_LOG_WRN("Could not store the recent apps");
+    }
+  }
+  for (size_t i = s_count; i < RECENT_APPS_MAX; i++) {
+    if (s_recent[i].has_file) {
+      char path[16];
+      prv_get_path(&s_recent[i], path, sizeof(path));
+      pbl_fs_unlink(path);
+      s_recent[i].has_file = false;
+    }
   }
   pbl_mutex_unlock(&s_lock);
 }
-static PBL_WORK_DEFINE(s_store_work, prv_store_work);
+static PBL_DELAYED_WORK_DEFINE(s_store_work, prv_store_work);
+
+static void prv_store_soon(void) {
+  pbl_delayed_work_schedule(&pbl_sys_workq, &s_store_work, STORE_DELAY);
+}
 
 static void prv_drop_thumb(RecentApp *app) {
   pbl_free(app->thumb);
   app->thumb = nullptr;
   app->thumb_len = 0;
+  app->thumb_saved = false;
+}
+
+//! Lock before. Loads the list, and forgets the oldest apps if there are more than the owner wants.
+//! @return How many apps to keep
+static size_t prv_prepare(void) {
+  prv_load();
+  const size_t limit = PBL_MIN(shell_prefs_get_recent_apps_count(), RECENT_APPS_MAX);
+  if (s_count > limit) {
+    while (s_count > limit) {
+      prv_drop_thumb(&s_recent[--s_count]);
+    }
+    s_changed = true;
+    prv_store_soon();
+  }
+  return limit;
 }
 
 //! @return The index of the app, or s_count
@@ -107,13 +247,18 @@ static size_t prv_find(const Uuid *uuid) {
 
 void recent_apps_record_launch(const Uuid *uuid) {
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  const size_t limit = prv_prepare();
+  if (limit == 0) {
+    pbl_mutex_unlock(&s_lock);
+    return;
+  }
   // Slot that gets overwritten: the app's old entry, a new slot, or the oldest entry
   size_t slot = prv_find(uuid);
   if (slot == s_count) {
-    if (s_count < RECENT_APPS_MAX) {
+    if (s_count < limit) {
       s_count++;
     } else {
-      slot = RECENT_APPS_MAX - 1;
+      slot = limit - 1;
     }
   }
   RecentApp app = s_recent[slot];
@@ -122,12 +267,14 @@ void recent_apps_record_launch(const Uuid *uuid) {
   app.place = 0;
   memmove(&s_recent[1], &s_recent[0], slot * sizeof(s_recent[0]));
   s_recent[0] = app;
+  s_changed = true;
+  prv_store_soon();
   pbl_mutex_unlock(&s_lock);
-  pbl_work_submit(&pbl_sys_workq, &s_store_work);
 }
 
 void recent_apps_remove(const Uuid *uuid) {
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  prv_prepare();
   const size_t index = prv_find(uuid);
   if (index < s_count) {
     RecentApp app = s_recent[index];
@@ -136,6 +283,8 @@ void recent_apps_remove(const Uuid *uuid) {
     memmove(&s_recent[index], &s_recent[index + 1], (s_count - index) * sizeof(s_recent[0]));
     // Its file number is for the next new entry
     s_recent[s_count] = app;
+    s_changed = true;
+    prv_store_soon();
   }
   pbl_mutex_unlock(&s_lock);
 }
@@ -150,8 +299,10 @@ static RecentApp *prv_find_running(void) {
 void recent_apps_set_place(uint32_t place) {
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
   RecentApp *app = prv_find_running();
-  if (app) {
+  if (app && app->place != place) {
     app->place = place;
+    // Stored once the app closes
+    s_changed = true;
   }
   pbl_mutex_unlock(&s_lock);
 }
@@ -257,15 +408,14 @@ void recent_apps_capture_thumbnail(const Uuid *uuid, const GBitmap *framebuffer)
       prv_encode(framebuffer, scale, &app->thumb[1]);
       app->thumb_len = 1 + len;
     }
+    prv_store_soon();
   }
   pbl_mutex_unlock(&s_lock);
-  if (index > 0) {
-    pbl_work_submit(&pbl_sys_workq, &s_store_work);
-  }
 }
 
 bool recent_apps_get(size_t index, RecentAppInfo *info) {
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  prv_prepare();
   const bool found = index < s_count;
   if (found) {
     *info = (RecentAppInfo){.uuid = s_recent[index].uuid, .place = s_recent[index].place};
@@ -328,5 +478,9 @@ void recent_apps_thumb_read_row(RecentAppsThumbReader *reader, uint8_t *out) {
 }
 
 size_t recent_apps_count(void) {
-  return s_count;
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  prv_prepare();
+  const size_t count = s_count;
+  pbl_mutex_unlock(&s_lock);
+  return count;
 }
