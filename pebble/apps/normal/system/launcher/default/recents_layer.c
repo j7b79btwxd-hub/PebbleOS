@@ -167,7 +167,9 @@ static int16_t prv_card_top(const RecentsLayer *recents, int index) {
   const int32_t to_top = prv_card_top_selected(recents, index, to);
   const int32_t open = from_top + (to_top - from_top) * (recents->position % HUNDRED) / HUNDRED;
   const int32_t closed = prv_card_top_closed(recents, index);
-  return (int16_t)(closed + (open - closed) * recents->open_amount / HUNDRED + recents->pull);
+  const int32_t shift = recents->cards[index].shift * recents->shift_amount / HUNDRED;
+  return (int16_t)(closed + (open - closed) * recents->open_amount / HUNDRED + recents->pull +
+                   shift);
 }
 
 #if PBL_ROUND
@@ -417,7 +419,8 @@ static void prv_draw_content(const RecentsLayer *recents, GContext *ctx, int16_t
     const int16_t top = prv_card_top(recents, i);
     const bool covered = i > 0 && prv_card_top(recents, i - 1) == top;
     if (top < bottom && !covered) {
-      prv_draw_card(ctx, &recents->cards[i], (width - CARD_W) / 2, top,
+      const int16_t slide_x = (i == recents->slide_card) ? recents->slide_x : 0;
+      prv_draw_card(ctx, &recents->cards[i], (width - CARD_W) / 2 + slide_x, top,
                     recents->open && i == recents->selected);
     }
   }
@@ -496,6 +499,7 @@ static void prv_animation_update(Animation *animation, const AnimationProgress p
                                   (position_to - recents->position_from) * amount / HUNDRED);
     recents->pull = (int16_t)(recents->pull_from - recents->pull_from * amount / HUNDRED);
   }
+  recents->shift_amount = (int16_t)(HUNDRED - amount);
 
   const int32_t preview_to = prv_wants_preview(recents) ? HUNDRED : 0;
   recents->preview_amount =
@@ -520,6 +524,11 @@ static void prv_animate(RecentsLayer *recents) {
   recents->position_from = recents->position;
   recents->preview_from = recents->preview_amount;
   recents->pull_from = recents->pull;
+  for (int i = 0; i < recents->count; i++) {
+    RecentCard *card = &recents->cards[i];
+    card->shift = (int16_t)(card->shift * recents->shift_amount / HUNDRED);
+  }
+  recents->shift_amount = HUNDRED;
   Animation *animation = animation_create();
   recents->animation = animation;
   animation_set_implementation(animation, &s_impl);
@@ -644,6 +653,95 @@ static int prv_find_card(const RecentsLayer *recents, GPoint point) {
 }
 
 #ifdef CONFIG_TOUCH
+// Sliding a card to a side removes it
+
+//! Remove the card that slid out. The others go on from where they are to their new places.
+static void prv_remove_slid(RecentsLayer *recents) {
+  const int removed = recents->slide_card;
+  int16_t tops[RECENT_APPS_MAX];
+  for (int i = 0; i < recents->count; i++) {
+    tops[i] = prv_card_top(recents, i);
+  }
+  recents->slide_x = 0;
+  recents->slide_to = 0;
+  recents_layer_remove(recents, recents->cards[removed].id);
+  for (int i = 0; i < recents->count; i++) {
+    recents->cards[i].shift = 0;
+    recents->cards[i].shift = (int16_t)(tops[(i < removed) ? i : i + 1] - prv_card_top(recents, i));
+  }
+}
+
+static void prv_slide_update_animation(Animation *animation, const AnimationProgress progress) {
+  RecentsLayer *recents = animation_get_context(animation);
+  recents->slide_x = interpolate_int16(progress, recents->slide_from, recents->slide_to);
+  layer_mark_dirty(&recents->layer);
+}
+
+static void prv_slide_stopped(Animation *animation, [[maybe_unused]] bool finished, void *context) {
+  RecentsLayer *recents = context;
+  if (recents->slide_animation != animation) {
+    return;
+  }
+  recents->slide_animation = nullptr;
+  if (recents->slide_to != 0) {
+    prv_remove_slid(recents);
+  }
+}
+
+//! Get a slide out of the way of what comes next
+static void prv_finish_slide(RecentsLayer *recents) {
+  if (recents->slide_animation) {
+    animation_unschedule(recents->slide_animation);
+  }
+  recents->slide_x = 0;
+}
+
+static bool prv_slide_can_start(void *widget, GPoint point) {
+  RecentsLayer *recents = widget;
+  const int card = recents->open ? prv_find_card(recents, point) : -1;
+  if (card < 0) {
+    return false;
+  }
+  recents->slide_card = (uint8_t)card;
+  return true;
+}
+
+static bool prv_slides_out(int32_t x) {
+  return PBL_ABS(x) >= CARD_W / 2;
+}
+
+static void prv_slide_update(void *widget, int16_t delta_x) {
+  RecentsLayer *recents = widget;
+  if (prv_slides_out(delta_x) != prv_slides_out(recents->slide_x)) {
+    graphics_input_haptic(GraphicsHaptic_TouchTick);
+  }
+  recents->slide_x = delta_x;
+  layer_mark_dirty(&recents->layer);
+}
+
+static void prv_slide_end(void *widget, int16_t delta_x, int16_t velocity_x) {
+  static const AnimationImplementation s_impl = {.update = prv_slide_update_animation};
+  RecentsLayer *recents = widget;
+  const int32_t to = delta_x + velocity_x * FLING_MS / 1000;
+  // A movement back at the end keeps the card
+  const bool out = prv_slides_out(to) && (to > 0) == (delta_x > 0);
+  const int16_t gone_x = (recents->layer.bounds.size.w + CARD_W) / 2 + SELECTION_W + HALO_W;
+  recents->slide_from = delta_x;
+  recents->slide_to = (int16_t)(!out ? 0 : (to > 0) ? gone_x : -gone_x);
+  Animation *animation = animation_create();
+  recents->slide_animation = animation;
+  animation_set_implementation(animation, &s_impl);
+  animation_set_duration(animation, ANIMATION_MS);
+  animation_set_curve(animation, AnimationCurveEaseOut);
+  animation_set_handlers(animation, (AnimationHandlers){.stopped = prv_slide_stopped}, recents);
+  animation_schedule(animation);
+}
+
+static void prv_card_touchdown(void *widget) {
+  prv_finish_slide(widget);
+  menu_layer_touch_get_default_ops()->touchdown(&((RecentsLayer *)widget)->menu->menu_layer);
+}
+
 static void prv_tap(void *widget, GPoint point) {
   RecentsLayer *recents = widget;
   if (point.y >= prv_menu_top(recents)) {
@@ -832,7 +930,7 @@ static void prv_menu_swipe(void *widget, SwipeDirection direction) {
 }
 
 static const TouchNavWidgetOps s_card_ops = {
-  .touchdown = prv_menu_touchdown,
+  .touchdown = prv_card_touchdown,
   .pan_started = prv_pan_started,
   .get_base_offset = prv_pan_base,
   .pan_update = prv_pan_update,
@@ -841,6 +939,9 @@ static const TouchNavWidgetOps s_card_ops = {
   .tap = prv_tap,
   .long_press = prv_long_press,
   .swipe = prv_swipe,
+  .slide_can_start = prv_slide_can_start,
+  .slide_update = prv_slide_update,
+  .slide_end = prv_slide_end,
 };
 
 static const TouchNavWidgetOps s_menu_ops = {
@@ -993,6 +1094,13 @@ void recents_layer_remove(RecentsLayer *recents, AppInstallId id) {
 }
 
 void recents_layer_deinit(RecentsLayer *recents) {
+  if (recents->slide_animation) {
+    if (recents->slide_to != 0) {
+      recent_apps_remove(&recents->cards[recents->slide_card].uuid);
+    }
+    recents->slide_to = 0;
+    animation_unschedule(recents->slide_animation);
+  }
   if (recents->animation) {
     animation_unschedule(recents->animation);
   }

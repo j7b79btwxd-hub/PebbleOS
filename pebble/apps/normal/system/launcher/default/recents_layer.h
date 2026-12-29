@@ -17,6 +17,7 @@ typedef struct RecentCard {
   uint8_t recent_index; //!< index in the recent apps list
   KinoReel *icon;       //!< may be NULL
   char name[24];
+  int16_t shift; //!< pixels from its place, after another card was removed
 } RecentCard;
 
 //! What is above the launcher's first row: the time and a stack of recent apps. Closed, the menu
@@ -41,7 +42,14 @@ typedef struct RecentsLayer {
   int16_t preview_from;
   int16_t position_from;
   int16_t pull_from;
+  int16_t shift_amount; //!< hundredths of the shift of the cards that are left
   Animation *animation;
+  //! A card that is slid to a side, to remove it
+  uint8_t slide_card;
+  int16_t slide_x;
+  int16_t slide_from;
+  int16_t slide_to; //!< not 0 once the card is on its way out
+  Animation *slide_animation;
   //! A finger moves the menu and the cards: how far they were, and the menu's part of the way
   bool dragging;
   int16_t drag_from;
