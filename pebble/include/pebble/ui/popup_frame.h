@@ -5,6 +5,7 @@
 #include <pebble/applib/graphics/gtypes.h>
 #include <pebble/graphics/ui/layer.h>
 #include <pebble/ui/kino/reel.h>
+#include <pebble/ui/tap_area.h>
 
 //! The frame of a window that pops up over what the user was doing: a box in the shape of the
 //! display, smaller than it, with a header. The content goes between the frame's two layers, so it
@@ -44,6 +45,7 @@ typedef struct PopupFrame {
   PopupColor header_color;
   GColor accent; //!< what PopupColorAccent is made from, GColorClear for the theme's
   PopupBack back_action;
+  TapArea back_area;    //!< touching what Back does, does it
   bool header_in_front; //!< the content scrolls under the header
   KinoReel *icon;       //!< owned by the frame, may be NULL
   char title[POPUP_FRAME_TITLE_LEN];

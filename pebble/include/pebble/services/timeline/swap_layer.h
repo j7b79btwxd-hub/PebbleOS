@@ -85,6 +85,14 @@ typedef void (*SwapLayerUpdateColorsHandler)(struct SwapLayer *swap_layer, GColo
 typedef void (*SwapLayerInteractionHandler)(struct SwapLayer *swap_layer, void *context);
 
 /**
+ * @brief Called for a tap on the layer.
+ *
+ * @param swap_layer Swap layer.
+ * @param context Callback context.
+ */
+typedef void (*SwapLayerTapHandler)(struct SwapLayer *swap_layer, void *context);
+
+/**
  * @brief Callbacks of a SwapLayer.
  *
  * @note The context set with swap_layer_set_callbacks() is passed to all of them.
@@ -104,6 +112,8 @@ typedef struct {
   SwapLayerInteractionHandler interaction_handler;
   /** Adds click handlers on top of the swap layer's own, may be NULL. */
   ClickConfigProvider click_config_provider;
+  /** Handles a tap, may be NULL. */
+  SwapLayerTapHandler tap_handler;
 } SwapLayerCallbacks;
 
 /** @brief Layer drawing the arrow hinting at more content. */

@@ -241,6 +241,47 @@ static bool prv_widget_touch_filter(const Recognizer *recognizer, const TouchEve
   return prv_resolve_widget_target(state) != nullptr;
 }
 
+// Throttle for the live updates of a pan or a slide
+static bool prv_update_is_due(TouchNavState *state) {
+  const uint64_t now = graphics_get_ticks();
+  const uint64_t min_ticks =
+      (uint64_t)TOUCH_NAV_WIDGET_PAN_UPDATE_MIN_INTERVAL_MS * PBL_TICK_HZ / 1000;
+  if (now - state->last_update_ticks < min_ticks) {
+    return false;
+  }
+  state->last_update_ticks = now;
+  return true;
+}
+
+static void prv_slide_event(TouchNavState *state, const TouchNavWidgetOps *ops, void *w,
+                            RecognizerEvent event) {
+  const int16_t delta_x = pan_recognizer_get_delta_since_start(state->widget_slide).x;
+  switch (event) {
+    case RecognizerEvent_Started:
+      state->last_update_ticks = 0;
+      break;
+    case RecognizerEvent_Updated:
+      if (prv_update_is_due(state)) {
+        ops->slide_update(w, delta_x);
+      }
+      break;
+    case RecognizerEvent_Completed:
+      state->latched_target = nullptr;
+      ops->slide_end(w, delta_x, pan_recognizer_get_velocity(state->widget_slide).x);
+      break;
+    case RecognizerEvent_Cancelled:
+      state->latched_target = nullptr;
+      ops->slide_end(w, 0, 0);
+      break;
+  }
+}
+
+static bool prv_target_can_slide(const TouchNavState *state, const TouchEvent *touchdown) {
+  const TouchNavWidgetNode *node = state->latched_target;
+  return node && node->ops->slide_can_start &&
+         node->ops->slide_can_start(node->widget, GPoint(touchdown->x, touchdown->y));
+}
+
 // Unified widget dispatch. Mirrors the per-widget recognizer callbacks this replaces, but drives
 // the latched target through its \ref TouchNavWidgetOps vtable instead of a concrete widget type.
 // The target is latched on Touchdown (in touch_nav_dispatch) and re-validated as a weak ref here on
@@ -259,6 +300,11 @@ static void prv_widget_recognizer_event(const Recognizer *recognizer, Recognizer
   const TouchNavWidgetOps *ops = node->ops;
   void *w = node->widget;
 
+  if (recognizer == state->widget_slide) {
+    prv_slide_event(state, ops, w, event);
+    return;
+  }
+
   switch (event) {
     case RecognizerEvent_Started:
       if (recognizer == state->widget_pan) {
@@ -275,15 +321,9 @@ static void prv_widget_recognizer_event(const Recognizer *recognizer, Recognizer
       }
       break;
     case RecognizerEvent_Updated:
-      if (!state->declined && recognizer == state->widget_pan) {
-        const uint64_t now = graphics_get_ticks();
-        const uint64_t min_ticks =
-            (uint64_t)TOUCH_NAV_WIDGET_PAN_UPDATE_MIN_INTERVAL_MS * PBL_TICK_HZ / 1000;
-        if (now - state->last_update_ticks >= min_ticks) {
-          state->last_update_ticks = now;
-          ops->pan_update(w, state->gesture_base,
-                          pan_recognizer_get_delta_since_start((Recognizer *)recognizer));
-        }
+      if (!state->declined && recognizer == state->widget_pan && prv_update_is_due(state)) {
+        ops->pan_update(w, state->gesture_base,
+                        pan_recognizer_get_delta_since_start((Recognizer *)recognizer));
       }
       break;
     case RecognizerEvent_Completed:
@@ -410,6 +450,12 @@ static void prv_emit_click(TouchNavState *state, ButtonId button) {
     state->ops->emit_button(state->ops->ctx, button);
   }
   prv_log_push(state, TouchNavLog_Emit, (uint8_t)button);
+}
+
+void touch_nav_press_back(TouchNavState *state) {
+  if (state && state->ops) {
+    prv_emit_click(state, BUTTON_ID_BACK);
+  }
 }
 
 static void prv_recognizer_event(const Recognizer *recognizer, RecognizerEvent event) {
@@ -574,6 +620,9 @@ void touch_nav_dispatch(const TouchEvent *touch_event, void *context) {
       if (state->latched_target->ops->touchdown) {
         state->latched_target->ops->touchdown(state->latched_target->widget);
       }
+      // The widget may have gone away in its touchdown
+      prv_fail(state, prv_target_can_slide(state, touch_event) ? state->widget_swipe
+                                                               : state->widget_slide);
       prv_hold_start(state, touch_event);
     } else {
       // The gesture belongs to the bridge or an un-migrated widget's own set, not the unified set:
@@ -584,6 +633,7 @@ void touch_nav_dispatch(const TouchEvent *touch_event, void *context) {
       prv_fail(state, state->widget_tap);
       prv_fail(state, state->widget_pan);
       prv_fail(state, state->widget_swipe);
+      prv_fail(state, state->widget_slide);
     }
 
   } else {
@@ -621,7 +671,10 @@ void touch_nav_state_init(TouchNavState *state, RecognizerManager *manager,
       state->widget_swipe_storage, prv_widget_recognizer_event, state, TOUCH_NAV_WIDGET_SWIPE_MASK);
   recognizer_set_touch_filter(state->widget_tap, prv_widget_touch_filter);
   recognizer_set_touch_filter(state->widget_pan, prv_widget_touch_filter);
+  state->widget_slide = pan_recognizer_init_static(
+      state->widget_slide_storage, prv_widget_recognizer_event, state, PanAxis_Horizontal);
   recognizer_set_touch_filter(state->widget_swipe, prv_widget_touch_filter);
+  recognizer_set_touch_filter(state->widget_slide, prv_widget_touch_filter);
 
   RecognizerList *global_list = manager->global_list;
   recognizer_add_to_list(state->tap, global_list);
@@ -630,6 +683,7 @@ void touch_nav_state_init(TouchNavState *state, RecognizerManager *manager,
   recognizer_add_to_list(state->widget_tap, global_list);
   recognizer_add_to_list(state->widget_pan, global_list);
   recognizer_add_to_list(state->widget_swipe, global_list);
+  recognizer_add_to_list(state->widget_slide, global_list);
 }
 
 void touch_nav_transaction_apply(const TouchNavTxnOps *ops, bool enable) {
@@ -738,12 +792,14 @@ void touch_nav_state_deinit(TouchNavState *state) {
   recognizer_remove_from_list(state->widget_tap, global_list);
   recognizer_remove_from_list(state->widget_pan, global_list);
   recognizer_remove_from_list(state->widget_swipe, global_list);
+  recognizer_remove_from_list(state->widget_slide, global_list);
   state->tap = nullptr;
   state->pan = nullptr;
   state->swipe = nullptr;
   state->widget_tap = nullptr;
   state->widget_pan = nullptr;
   state->widget_swipe = nullptr;
+  state->widget_slide = nullptr;
   state->latched_target = nullptr;
   state->manager = nullptr;
 }

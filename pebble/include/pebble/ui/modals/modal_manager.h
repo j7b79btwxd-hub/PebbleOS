@@ -84,6 +84,10 @@ void modal_manager_init(void);
 //! reset this state.
 void modal_manager_set_min_priority(ModalPriority priority);
 
+//! Hides the windows of one priority without popping them, or shows them again.
+//! Windows pushed meanwhile stay hidden too.
+void modal_manager_set_hidden(ModalPriority priority, bool hidden);
+
 //! Gets whether modal windows are enabled.
 // @returns boolean indicating if modals are enabled
 bool modal_manager_get_enabled(void);
