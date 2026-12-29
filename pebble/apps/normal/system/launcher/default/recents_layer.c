@@ -83,7 +83,9 @@
 
 //! Width of the outline of the selected card
 #define SELECTION_W 5
-#define HALO_W      2
+//! How much thicker the selection gets while the card is held down
+#define HOLD_W 5
+#define HALO_W 2
 
 #define HUNDRED      100
 #define ANIMATION_MS 180
@@ -244,8 +246,9 @@ static void prv_dim_row(uint8_t *row, int16_t y) {
   }
 }
 
+//! @param hold How far the card is held down, 0 to 100
 static void prv_draw_card(GContext *ctx, const RecentCard *card, int16_t left, int16_t top,
-                          bool selected) {
+                          bool selected, uint8_t hold) {
   const GColor band_color = system_theme_get_bg_color();
   const GColor text_color = system_theme_get_fg_color();
   graphics_context_set_fill_color(ctx, GColorDarkGray);
@@ -297,8 +300,10 @@ static void prv_draw_card(GContext *ctx, const RecentCard *card, int16_t left, i
     graphics_context_set_stroke_width(ctx, HALO_W + 1);
     prv_draw_card_outline(ctx, left, top, 1 + SELECTION_W + HALO_W / 2);
     graphics_context_set_stroke_color(ctx, shell_prefs_get_theme_highlight_color());
-    graphics_context_set_stroke_width(ctx, SELECTION_W);
-    prv_draw_card_outline(ctx, left, top, 1 + SELECTION_W / 2);
+    // It grows inward, where there is room
+    const int16_t grow = HOLD_W * hold / 100;
+    graphics_context_set_stroke_width(ctx, (uint8_t)(SELECTION_W + grow));
+    prv_draw_card_outline(ctx, left, top, 1 + (SELECTION_W - grow) / 2);
   }
 
   // Icon and name, centered together in the band
@@ -421,7 +426,8 @@ static void prv_draw_content(const RecentsLayer *recents, GContext *ctx, int16_t
     if (top < bottom && !covered) {
       const int16_t slide_x = (i == recents->slide_card) ? recents->slide_x : 0;
       prv_draw_card(ctx, &recents->cards[i], (width - CARD_W) / 2 + slide_x, top,
-                    recents->open && i == recents->selected);
+                    recents->open && i == recents->selected,
+                    i == recents->held_card ? recents->hold.amount : 0);
     }
   }
   if (curve == HUNDRED) {
@@ -925,6 +931,20 @@ static void prv_menu_long_press(void *widget, GPoint point) {
                                                  point);
 }
 
+static void prv_menu_hold(void *widget, GPoint point, bool held) {
+  launcher_menu_layer_set_held(((RecentsLayer *)widget)->menu, point, held);
+}
+
+static void prv_card_hold(void *widget, GPoint point, bool held) {
+  RecentsLayer *recents = widget;
+  hold_effect_stop(&recents->hold);
+  const int card = held ? prv_find_card(recents, point) : -1;
+  if (card >= 0) {
+    recents->held_card = (uint8_t)card;
+    hold_effect_start(&recents->hold, &recents->layer);
+  }
+}
+
 static void prv_menu_swipe(void *widget, SwipeDirection direction) {
   menu_layer_touch_get_default_ops()->swipe(&((RecentsLayer *)widget)->menu->menu_layer, direction);
 }
@@ -938,6 +958,7 @@ static const TouchNavWidgetOps s_card_ops = {
   .pan_cancel = prv_pan_cancel,
   .tap = prv_tap,
   .long_press = prv_long_press,
+  .hold = prv_card_hold,
   .swipe = prv_swipe,
   .slide_can_start = prv_slide_can_start,
   .slide_update = prv_slide_update,
@@ -953,6 +974,7 @@ static const TouchNavWidgetOps s_menu_ops = {
   .pan_cancel = prv_pan_cancel,
   .tap = prv_menu_tap,
   .long_press = prv_menu_long_press,
+  .hold = prv_menu_hold,
   .swipe = prv_menu_swipe,
 };
 
@@ -967,8 +989,7 @@ static void prv_set_touch(RecentsLayer *recents, bool enabled) {
     menu_layer->touch_nav_node.ops = (void *)&s_menu_ops;
     menu_layer->touch_nav_node.widget = recents;
   } else {
-    menu_layer->touch_nav_node.ops = (void *)menu_layer_touch_get_default_ops();
-    menu_layer->touch_nav_node.widget = menu_layer;
+    launcher_menu_layer_take_touches(recents->menu);
   }
 }
 #else
@@ -1094,6 +1115,7 @@ void recents_layer_remove(RecentsLayer *recents, AppInstallId id) {
 }
 
 void recents_layer_deinit(RecentsLayer *recents) {
+  hold_effect_stop(&recents->hold);
   if (recents->slide_animation) {
     if (recents->slide_to != 0) {
       recent_apps_remove(&recents->cards[recents->slide_card].uuid);

@@ -560,6 +560,10 @@ static void prv_open_folder_options(uint16_t folder_index, void *context) {
 /////////////////////
 // Folder windows
 
+static void prv_folder_row_held(void *context, GPoint point, bool held) {
+  launcher_menu_layer_set_held(context, point, held);
+}
+
 static void prv_folder_window_load(Window *window) {
   LauncherFolderWindowData *data = window_get_user_data(window);
   prv_build_folder_rows(data);
@@ -573,7 +577,7 @@ static void prv_folder_window_load(Window *window) {
   popup_frame_set_accent(popup, color);
   layer_add_child(root, &popup->back);
 
-  const GRect content = popup_frame_get_content(popup);
+  const GRect content = popup_frame_get_list_frame(popup);
   const GRect box = popup_frame_get_box(popup);
   LauncherMenuLayer *menu = &data->launcher_menu_layer;
   launcher_menu_layer_init_in_popup(menu, data->rows_context.data_source, &content, &box);
@@ -583,12 +587,13 @@ static void prv_folder_window_load(Window *window) {
   layer_add_child(root, launcher_menu_layer_get_layer(menu));
 
   layer_add_child(root, &popup->front);
+  popup_frame_attach_list(popup, &menu->menu_layer, root, prv_folder_row_held, menu);
 }
 
 static void prv_folder_window_unload(Window *window) {
   LauncherFolderWindowData *data = window_get_user_data(window);
-  launcher_menu_layer_deinit(&data->launcher_menu_layer);
   popup_frame_deinit(&data->frame);
+  launcher_menu_layer_deinit(&data->launcher_menu_layer);
   ((LauncherAppWindowData *)app_state_get_user_data())->folder_window = nullptr;
   app_free(data);
 }
@@ -666,8 +671,19 @@ static void prv_recents_back([[maybe_unused]] ClickRecognizerRef recognizer, voi
 }
 
 static void prv_recents_long_select([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
-  const RecentsLayer *recents = context;
+  RecentsLayer *recents = context;
+  hold_effect_stop(&recents->hold);
   recents->card_options(recents->selected, recents->context);
+}
+
+static void prv_recents_select_down([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  RecentsLayer *recents = context;
+  recents->held_card = recents->selected;
+  hold_effect_start(&recents->hold, &recents->layer);
+}
+
+static void prv_recents_select_up([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  hold_effect_stop(&((RecentsLayer *)context)->hold);
 }
 
 static void prv_recents_click_config([[maybe_unused]] void *context) {
@@ -675,6 +691,8 @@ static void prv_recents_click_config([[maybe_unused]] void *context) {
   window_single_click_subscribe(BUTTON_ID_DOWN, prv_recents_down);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_recents_select);
   window_long_click_subscribe(BUTTON_ID_SELECT, 0, prv_recents_long_select, nullptr);
+  window_raw_click_subscribe(BUTTON_ID_SELECT, prv_recents_select_down, prv_recents_select_up,
+                             context);
   window_single_click_subscribe(BUTTON_ID_BACK, prv_recents_back);
 }
 
