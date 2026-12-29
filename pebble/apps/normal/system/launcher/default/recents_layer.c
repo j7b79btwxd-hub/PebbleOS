@@ -92,7 +92,6 @@
 
 #define HUNDRED      100
 #define ANIMATION_MS 180
-#define TITLE_MS     1500
 
 //! Position of the finger's movement, in hundredths: closed, then 0 for the first card
 #define TRAVEL_CLOSED (-HUNDRED)
@@ -365,14 +364,8 @@ static void prv_fill_background(const RecentsLayer *recents, GContext *ctx, cons
   graphics_fill_rect(ctx, rect);
 }
 
-static void prv_draw_time(const RecentsLayer *recents, GContext *ctx, int16_t width) {
+static void prv_draw_time(GContext *ctx, int16_t width) {
   graphics_context_set_text_color(ctx, system_theme_get_fg_color());
-  if (recents->title && prv_menu_top(recents) < STICKY_H) {
-    graphics_draw_text(ctx, recents->title, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                       GRect(0, 4, width, TIME_H), GTextOverflowModeTrailingEllipsis,
-                       GTextAlignmentCenter, nullptr);
-    return;
-  }
   char time[10];
   clock_copy_time_string(time, sizeof(time));
   graphics_draw_text(ctx, time, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
@@ -508,7 +501,7 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
     graphics_context_set_fill_color(ctx, line_color);
     graphics_fill_rect(ctx, &GRect(0, bottom - BORDER_H, width, BORDER_H));
   }
-  prv_draw_time(recents, ctx, width);
+  prv_draw_time(ctx, width);
   ctx->draw_state.clip_box = saved_clip;
 }
 
@@ -643,22 +636,6 @@ void recents_layer_set_menu_at_top(RecentsLayer *recents, bool at_top) {
   if (prv_can_preview(recents)) {
     prv_animate(recents);
   }
-}
-
-static void prv_title_done(void *context) {
-  RecentsLayer *recents = context;
-  recents->title_timer = nullptr;
-  recents->title = nullptr;
-  layer_mark_dirty(&recents->layer);
-}
-
-void recents_layer_show_title(RecentsLayer *recents, const char *title) {
-  if (recents->title_timer) {
-    app_timer_cancel(recents->title_timer);
-  }
-  recents->title = title;
-  recents->title_timer = app_timer_register(TITLE_MS, prv_title_done, recents);
-  layer_mark_dirty(&recents->layer);
 }
 
 void recents_layer_step(RecentsLayer *recents, bool older) {
@@ -1265,9 +1242,6 @@ void recents_layer_remove(RecentsLayer *recents, AppInstallId id) {
 }
 
 void recents_layer_deinit(RecentsLayer *recents) {
-  if (recents->title_timer) {
-    app_timer_cancel(recents->title_timer);
-  }
   hold_effect_stop(&recents->hold);
   if (recents->slide_animation) {
     if (recents->slide_to != 0) {

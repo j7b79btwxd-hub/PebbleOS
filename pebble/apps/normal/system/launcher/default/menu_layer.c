@@ -738,7 +738,9 @@ void launcher_menu_layer_slide_end(LauncherMenuLayer *launcher_menu_layer, int16
   // A movement back at the end keeps the page
   const bool change = PBL_ABS(to) >= w / 3 && (to > 0) == (delta_x > 0);
   if (change) {
+    const LauncherMenuRows *rows = launcher_menu_layer->rows;
     graphics_input_haptic(GraphicsHaptic_TouchTick);
+    rows->page_slid(delta_x < 0, rows->context);
   }
   prv_animate_page(launcher_menu_layer, !change ? 0 : (delta_x > 0) ? w : -w);
 }

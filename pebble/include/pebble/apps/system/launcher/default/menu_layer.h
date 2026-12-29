@@ -48,6 +48,8 @@ typedef struct LauncherMenuRows {
   const LauncherRow *(*get_page)(bool next, void *context);
   //! The rows of that page are on show now
   void (*change_page)(bool next, void *context);
+  //! The finger let go of a slide to that page, which goes on by itself
+  void (*page_slid)(bool next, void *context);
   //! Optional. What to launch for an app row, if not the app itself
   AppInstallId (*get_launch_id)(const AppMenuNode *node, void *context);
   //! Long press Select on an app row; list_index is the app's index in the data source's list

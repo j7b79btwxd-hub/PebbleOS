@@ -6,6 +6,7 @@
 #include "folder_store_service.h"
 #include "menu_model.h"
 #include "recents_layer.h"
+#include "title_box.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -55,6 +56,7 @@ typedef struct LauncherAppWindowData {
   LauncherRow page_rows[MENU_MAX_ROWS]; //!< in the order that slides in
   LauncherMenuRows menu_rows;
   RecentsLayer recents;
+  TitleBox order_box;                             //!< the name of the order that slides in
   struct LauncherFolderWindowData *folder_window; //!< the open folder, or NULL
   bool folder_was_opened;                         //!< the rows do not show it yet
   ClickConfigProvider list_click_config;          //!< the buttons of the list
@@ -524,8 +526,8 @@ static void prv_set_order(LauncherAppWindowData *data, MenuOrder order) {
 
 static const char *prv_order_name(MenuOrder order) {
   static const char *const s_labels[] = {
-    [MenuOrderCustom] = "Custom",
-    [MenuOrderAlphabetical] = "Alphabetical",
+    [MenuOrderCustom] = "Custom order",
+    [MenuOrderAlphabetical] = "Alphabetical order",
     [MenuOrderRecent] = "Recently opened",
   };
   return s_labels[order];
@@ -560,7 +562,12 @@ static void prv_change_page(bool next, [[maybe_unused]] void *context) {
   data->store.menu_order = prv_get_order(data, next);
   folder_store_service_save(&data->store);
   prv_refresh(data);
-  recents_layer_show_title(&data->recents, prv_order_name(data->store.menu_order));
+}
+
+//! A press on the line needs no box, as the name is there
+static void prv_page_slid(bool next, [[maybe_unused]] void *context) {
+  LauncherAppWindowData *data = app_state_get_user_data();
+  title_box_show(&data->order_box, prv_order_name(prv_get_order(data, next)));
 }
 
 static void prv_next_order([[maybe_unused]] void *context) {
@@ -1087,6 +1094,7 @@ static void prv_init_menu_rows(LauncherAppWindowData *data) {
     .press_button = prv_next_order,
     .get_page = prv_get_page,
     .change_page = prv_change_page,
+    .page_slid = prv_page_slid,
     .get_launch_id = prv_get_launch_id,
     .up_at_top = prv_open_recents,
     .selection_changed = prv_selection_changed,
@@ -1135,6 +1143,7 @@ static void prv_window_load(Window *window) {
   recents->card_options = prv_open_card_options;
   recents->context = data;
   layer_add_child(window_root_layer, &recents->layer);
+  title_box_init(&data->order_box, window_root_layer);
   launcher_menu_layer_select_row(launcher_menu_layer, FIRST_APP_ROW);
   tick_timer_service_subscribe(MINUTE_UNIT, prv_minute_tick);
 
@@ -1191,6 +1200,7 @@ static void prv_window_unload(Window *window) {
   pbl_wire_unsubscribe(&data->pref_change_subscriber);
   app_focus_service_unsubscribe();
   tick_timer_service_unsubscribe();
+  title_box_deinit(&data->order_box);
   recents_layer_deinit(&data->recents);
   launcher_menu_layer_deinit(&data->launcher_menu_layer);
   app_menu_data_source_deinit(&data->app_menu_data_source);
