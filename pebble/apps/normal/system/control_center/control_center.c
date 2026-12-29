@@ -9,6 +9,7 @@
 #include <pbl/util/trig.h>
 
 #include <pebble/applib/app.h>
+#include <pebble/applib/app_launch_reason.h>
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
@@ -22,6 +23,7 @@
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/pebble_process_md.h>
+#include <pebble/process_management/process_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/battery/battery_state.h>
 #include <pebble/services/clock.h>
@@ -651,7 +653,16 @@ static void prv_minute_tick([[maybe_unused]] struct pbl_tm *tick_time,
   layer_mark_dirty(&data->layer);
 }
 
+static bool prv_back_closes(void) {
+  return app_launch_reason() == APP_LAUNCH_USER &&
+         process_manager_get_current_process_args() == CONTROL_CENTER_ARGS_BACK_CLOSES;
+}
+
 static void prv_go_back(void) {
+  if (prv_back_closes()) {
+    app_window_stack_pop_all(false /* animated */);
+    return;
+  }
   // Back alternates between the launcher and the control center
   app_manager_put_launch_system_app(launcher_menu_app_get_app_info());
 }
@@ -695,7 +706,9 @@ static void prv_tap(GPoint point, void *context) {
 }
 
 static void prv_swipe(SwipeDirection direction, [[maybe_unused]] void *context) {
-  if (direction == SwipeDirection_Right) {
+  // Also the way back after a slide from the left edge
+  if (direction == SwipeDirection_Right ||
+      (direction == SwipeDirection_Left && prv_back_closes())) {
     prv_go_back();
   }
 }
