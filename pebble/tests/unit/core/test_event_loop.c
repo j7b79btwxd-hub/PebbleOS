@@ -776,6 +776,11 @@ PBL_TEST(event_loop, edge_swipe_opens_and_cancels_the_app_gesture) {
   prv_touch(TouchEvent_PositionUpdate, 80, 80);
   pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 2);
   pbl_test_assert_eq(shell_handle_edge_swipe_fake.arg0_val, EdgeSwipeEdge_Left);
+
+  prv_touch(TouchEvent_Touchdown, 70, PBL_DISPLAY_HEIGHT - 5);
+  prv_touch(TouchEvent_PositionUpdate, 70, PBL_DISPLAY_HEIGHT - 80);
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 3);
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.arg0_val, EdgeSwipeEdge_Bottom);
   edge_swipe_set_app_allowed(false);
 }
 

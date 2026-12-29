@@ -37,7 +37,7 @@ typedef enum EdgeSwipeEdge {
   EdgeSwipeEdge_Left = 1 << 1,
   /** Closes the app. */
   EdgeSwipeEdge_Right = 1 << 2,
-  /** Opens the launcher on the watchface, and closes an app. */
+  /** Switches between the watchface and the launcher, and closes an app. */
   EdgeSwipeEdge_Bottom = 1 << 3,
 } EdgeSwipeEdge;
 
@@ -85,9 +85,10 @@ static inline void edge_swipe_set_app_edges(uint8_t edges) {
 
 #endif
 
-/** @brief Allow the swipes that open the notifications and the control center, or none. */
+/** @brief Allow the swipes to the notifications, the control center and the watchface, or none. */
 static inline void edge_swipe_set_app_allowed(bool allowed) {
-  edge_swipe_set_app_edges(allowed ? (EdgeSwipeEdge_Top | EdgeSwipeEdge_Left) : EdgeSwipeEdge_None);
+  edge_swipe_set_app_edges(allowed ? (EdgeSwipeEdge_Top | EdgeSwipeEdge_Left | EdgeSwipeEdge_Bottom)
+                                   : EdgeSwipeEdge_None);
 }
 
 /** @} */
