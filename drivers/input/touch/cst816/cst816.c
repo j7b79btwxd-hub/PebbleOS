@@ -325,6 +325,7 @@ static int prv_wake(const struct pbl_touch_cst816 *cst) {
     return ret;
   }
 
+  state->palm_seen = false;
   state->palm_down = false;
   state->palm_click_pending = false;
   return pbl_intc_enable(&cst->irq);
@@ -394,14 +395,13 @@ static void prv_work(struct pbl_work *work) {
   }
 
   // The gesture register holds its last value, so a palm reads back as one on every sample it
-  // produces, its liftoff included; latch it instead.
-  if (!down) {
-    state->palm_down = false;
-  } else if (gesture == CST816_GESTURE_PALM && !state->palm_down) {
-    state->palm_down = true;
+  // produces, its liftoff included; latch it instead. A palm may come without a contact.
+  if (gesture == CST816_GESTURE_PALM && (!state->palm_seen || (down && !state->palm_down))) {
     state->palm_click_pending = true;
     report_palm = true;
   }
+  state->palm_seen = gesture == CST816_GESTURE_PALM;
+  state->palm_down = down && (state->palm_down || state->palm_seen);
 
   // A palm also reports a contact at its centroid, which would otherwise land as a tap on whatever
   // is underneath it.
