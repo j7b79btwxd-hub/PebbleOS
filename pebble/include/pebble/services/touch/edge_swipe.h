@@ -19,7 +19,7 @@
  */
 
 /** @brief A touch has to start this close to the edge. */
-#define EDGE_SWIPE_ZONE_PX 30
+#define EDGE_SWIPE_ZONE_PX 20
 /** @brief Travel that takes the touch from the app. Has to be less than what starts a pan. */
 #define EDGE_SWIPE_CLAIM_PX 8
 /** @brief Travel that completes the swipe. */
