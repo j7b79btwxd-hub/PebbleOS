@@ -38,6 +38,13 @@ uint8_t PBL_WEAK device_mode_get_setting(DeviceMode mode, ModeSetting setting) {
 void PBL_WEAK device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value) {
 }
 
+uint32_t PBL_WEAK device_mode_get_light_time_ms(DeviceMode mode) {
+  return 15000;
+}
+
+void PBL_WEAK device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {
+}
+
 ModeBrightness PBL_WEAK device_mode_get_brightness(void) {
   return ModeBrightnessAuto;
 }

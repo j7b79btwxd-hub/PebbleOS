@@ -18,10 +18,13 @@ static const Uuid s_mode_store_uuid = {
 };
 #define DEVICE_MODE_KEY   1
 #define MODE_SETTINGS_KEY 2
+#define LIGHT_TIMES_KEY   3
 
 //! Not changed by the user yet
 #define SETTING_DEFAULT UINT8_MAX
 static uint8_t s_settings[DeviceModeCount][ModeSettingCount];
+//! In seconds, 0 for the same as Normal
+static uint8_t s_light_times[DeviceModeCount];
 static bool s_ready;
 
 // Quiet is never stored: it comes from Quiet Time. Stored modes are Normal, Theater or Sleep.
@@ -39,6 +42,10 @@ void device_mode_init(void) {
   if (persist_service_get(&s_mode_store_uuid, MODE_SETTINGS_KEY, s_settings, sizeof(s_settings)) !=
       0) {
     memset(s_settings, SETTING_DEFAULT, sizeof(s_settings));
+  }
+  if (persist_service_get(&s_mode_store_uuid, LIGHT_TIMES_KEY, s_light_times,
+                          sizeof(s_light_times)) != 0) {
+    memset(s_light_times, 0, sizeof(s_light_times));
   }
   s_ready = true;
   prv_store(DeviceModeNormal);
@@ -150,6 +157,23 @@ void device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value
     persist_service_set(&s_mode_store_uuid, MODE_SETTINGS_KEY, s_settings, sizeof(s_settings));
   }
   device_mode_changed();
+}
+
+uint32_t device_mode_get_light_time_ms(DeviceMode mode) {
+  // Normal shares it with the Settings app
+  if (mode == DeviceModeNormal || s_light_times[mode] == 0) {
+    return backlight_get_manual_timeout_ms();
+  }
+  return s_light_times[mode] * 1000U;
+}
+
+void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {
+  if (mode == DeviceModeNormal) {
+    backlight_set_manual_timeout_ms(time_ms);
+    return;
+  }
+  s_light_times[mode] = (uint8_t)(time_ms / 1000U);
+  persist_service_set(&s_mode_store_uuid, LIGHT_TIMES_KEY, s_light_times, sizeof(s_light_times));
 }
 
 ModeBrightness device_mode_get_brightness(void) {

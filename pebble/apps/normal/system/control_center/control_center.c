@@ -404,6 +404,37 @@ static void prv_wake_change(void) {
 }
 #endif
 
+//! The same choices as "Manual timeout" in the settings
+static const uint8_t s_light_times[] = {5, 10, 15, 30, 60};
+
+static uint8_t prv_light_time(void) {
+  return (uint8_t)(device_mode_get_light_time_ms(s_edited_mode) / 1000);
+}
+
+static const char *prv_light_time_label(void) {
+  return "Light timeout";
+}
+
+static const char *prv_light_time_value(void) {
+  static char s_value[8];
+  snprintf(s_value, sizeof(s_value), "%u s", prv_light_time());
+  return s_value;
+}
+
+static void prv_light_time_change(void) {
+  // The next longer one, then the shortest again
+  uint8_t next = s_light_times[0];
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_light_times); i++) {
+    if (s_light_times[i] > prv_light_time()) {
+      next = s_light_times[i];
+      break;
+    }
+  }
+  device_mode_set_light_time_ms(s_edited_mode, next * 1000U);
+  // Starts over with the new time
+  light_enable_interaction(true);
+}
+
 static const char *prv_dark_mode_label(void) {
   return "Dark mode";
 }
@@ -421,6 +452,7 @@ static const QuickSetting s_screen_settings[] = {
 #ifdef CONFIG_SENSOR_ACCEL
   {prv_wake_label, prv_wake_value, prv_wake_change},
 #endif
+  {prv_light_time_label, prv_light_time_value, prv_light_time_change},
   {prv_dark_mode_label, prv_dark_mode_value, prv_dark_mode_change},
 };
 

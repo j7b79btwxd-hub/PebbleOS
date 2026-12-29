@@ -18,6 +18,14 @@ bool device_mode_allows_button_light(void) {
   return false;
 }
 
+DeviceMode device_mode_get(void) {
+  return DeviceModeNormal;
+}
+
+uint32_t device_mode_get_light_time_ms(DeviceMode mode) {
+  return backlight_get_manual_timeout_ms();
+}
+
 ModeBrightness device_mode_get_brightness(void) {
   return ModeBrightnessAuto;
 }

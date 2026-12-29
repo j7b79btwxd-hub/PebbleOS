@@ -598,7 +598,7 @@ static uint8_t prv_build_fade_ladder(uint8_t from, uint8_t *levels) {
 }
 
 static uint32_t prv_timed_duration_ms(void) {
-  return s_user_lit ? backlight_get_manual_timeout_ms() : backlight_get_timeout_ms();
+  return s_user_lit ? device_mode_get_light_time_ms(device_mode_get()) : backlight_get_timeout_ms();
 }
 
 static void prv_change_state(BacklightState new_state) {

@@ -112,9 +112,9 @@ static bool s_mode_allows_button_light;
 bool device_mode_allows_button_light(void) {
   return s_mode_allows_button_light;
 }
-static uint32_t s_backlight_manual_timeout_ms;
-uint32_t backlight_get_manual_timeout_ms(void) {
-  return s_backlight_manual_timeout_ms;
+static uint32_t s_light_time_ms;
+uint32_t device_mode_get_light_time_ms(DeviceMode mode) {
+  return s_light_time_ms;
 }
 void backlight_set_timeout_ms(uint32_t timeout_ms) {
   PBL_ASSERTN(timeout_ms > 0);
@@ -228,7 +228,7 @@ PBL_TEST_SETUP(light) {
   s_light_timer = light_test_get_timer();
   backlight_set_intensity(100);
   s_backlight_timeout_ms = 5000;
-  s_backlight_manual_timeout_ms = 15000;
+  s_light_time_ms = 15000;
   s_backlight_enabled = true;
   s_mode_brightness = ModeBrightnessAuto;
   s_mode_allows_button_light = false;
@@ -674,6 +674,22 @@ PBL_TEST(light, button_lights_theater_mode) {
   pbl_test_assert_eq(s_backlight_brightness, 1);
   prv_expire_timers();
   check_off();
+}
+
+PBL_TEST(light, button_and_tap_use_the_time_of_the_mode) {
+  s_light_time_ms = 30000;
+  light_button_pressed();
+  light_button_released();
+  pbl_test_assert_eq(prv_time_left_ms(), 30000);
+  light_enable(false);
+
+  light_enable_interaction(true);
+  pbl_test_assert_eq(prv_time_left_ms(), 30000);
+  light_enable(false);
+
+  // Notifications and movements keep the automatic one
+  light_enable_interaction(false);
+  pbl_test_assert_eq(prv_time_left_ms(), 5000);
 }
 
 PBL_TEST(light, only_buttons_light_theater_mode) {

@@ -261,10 +261,10 @@ static void prv_display_orientation_menu_push(SettingsDisplayData *data) {
 /////////////////////////////
 
 // Manual: button and touch presses
-static const uint32_t s_timeout_values[] = {10000, 15000, 30000, 60000};
+static const uint32_t s_timeout_values[] = {5000, 10000, 15000, 30000, 60000};
 static const char *s_timeout_labels[] = {
-  pbl_i18n_noop("10 Seconds"), pbl_i18n_noop("15 Seconds"), pbl_i18n_noop("30 Seconds"),
-  pbl_i18n_noop("60 Seconds")
+  pbl_i18n_noop("5 Seconds"), pbl_i18n_noop("10 Seconds"), pbl_i18n_noop("15 Seconds"),
+  pbl_i18n_noop("30 Seconds"), pbl_i18n_noop("60 Seconds")
 };
 
 // Automatic: raise, motion and notifications

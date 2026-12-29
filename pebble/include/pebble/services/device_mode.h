@@ -65,6 +65,11 @@ typedef enum {
 uint8_t device_mode_get_setting(DeviceMode mode, ModeSetting setting);
 void device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value);
 
+//! How long a button or touch lights the display in a mode. The same as Normal until it is set.
+uint32_t device_mode_get_light_time_ms(DeviceMode mode);
+//! @param time_ms Whole seconds, 1 to 255
+void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms);
+
 //! @return The brightness of the current mode
 ModeBrightness device_mode_get_brightness(void);
 
