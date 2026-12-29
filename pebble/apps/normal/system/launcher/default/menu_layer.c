@@ -277,9 +277,6 @@ static int16_t prv_menu_layer_get_cell_height([[maybe_unused]] MenuLayer *menu_l
 #if PBL_RECT
   return style->cell_height;
 #elif PBL_ROUND
-  if (launcher_menu_layer->in_popup) {
-    return style->unfocused_cell_height;
-  }
   return menu_layer_is_index_selected(menu_layer, cell_index) ? style->focused_cell_height
                                                               : style->unfocused_cell_height;
 #else
@@ -348,31 +345,6 @@ PBL_T_STATIC void prv_launcher_menu_layer_set_selection_index(
 ////////////////////////
 // Public API
 
-#if PBL_ROUND
-//! A blank section after the rows of a popup, so the last one clears the round edge
-#define POPUP_END_H 28
-
-static uint16_t prv_popup_num_sections([[maybe_unused]] MenuLayer *menu_layer,
-                                       [[maybe_unused]] void *context) {
-  return 2;
-}
-
-static uint16_t prv_popup_num_rows(MenuLayer *menu_layer, uint16_t section_index, void *context) {
-  return (section_index == 0) ? prv_menu_layer_get_num_rows(menu_layer, section_index, context) : 0;
-}
-
-static int16_t prv_popup_header_height([[maybe_unused]] MenuLayer *menu_layer,
-                                       uint16_t section_index, [[maybe_unused]] void *context) {
-  return (section_index == 1) ? POPUP_END_H : 0;
-}
-
-static void prv_popup_draw_header([[maybe_unused]] GContext *ctx,
-                                  [[maybe_unused]] const Layer *cell_layer,
-                                  [[maybe_unused]] uint16_t section_index,
-                                  [[maybe_unused]] void *context) {
-}
-#endif
-
 static void prv_init(LauncherMenuLayer *launcher_menu_layer, AppMenuDataSource *data_source,
                      const GRect *list_frame, const GRect *box) {
   const GRect frame = *list_frame;
@@ -404,25 +376,20 @@ static void prv_init(LauncherMenuLayer *launcher_menu_layer, AppMenuDataSource *
   MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
   menu_layer_init(menu_layer, &menu_layer_frame);
   menu_layer_pad_bottom_enable(menu_layer, false);
-  MenuLayerCallbacks callbacks = {
-    .get_num_rows = prv_menu_layer_get_num_rows,
-    .draw_row = prv_menu_layer_draw_row,
-    .select_click = prv_menu_layer_select,
-    .select_long_click = prv_menu_layer_select_long,
-    .get_cell_height = prv_menu_layer_get_cell_height,
-    .selection_will_change = prv_menu_layer_selection_will_change,
-    .selection_changed = prv_menu_layer_selection_changed,
-  };
-#if PBL_ROUND
   if (launcher_menu_layer->in_popup) {
-    menu_layer_set_center_focused(menu_layer, false);
-    callbacks.get_num_sections = prv_popup_num_sections;
-    callbacks.get_num_rows = prv_popup_num_rows;
-    callbacks.get_header_height = prv_popup_header_height;
-    callbacks.draw_header = prv_popup_draw_header;
+    // As the other popup menus, on all displays
+    menu_layer_set_center_focused(menu_layer, true);
   }
-#endif
-  menu_layer_set_callbacks(menu_layer, launcher_menu_layer, &callbacks);
+  menu_layer_set_callbacks(menu_layer, launcher_menu_layer,
+                           &(MenuLayerCallbacks){
+                             .get_num_rows = prv_menu_layer_get_num_rows,
+                             .draw_row = prv_menu_layer_draw_row,
+                             .select_click = prv_menu_layer_select,
+                             .select_long_click = prv_menu_layer_select_long,
+                             .get_cell_height = prv_menu_layer_get_cell_height,
+                             .selection_will_change = prv_menu_layer_selection_will_change,
+                             .selection_changed = prv_menu_layer_selection_changed,
+                           });
   menu_layer_set_scroll_wrap_around(menu_layer, shell_prefs_get_menu_scroll_wrap_around_enable());
   menu_layer_set_scroll_vibe_on_wrap(
       menu_layer, shell_prefs_get_menu_scroll_vibe_behavior() == MenuScrollVibeOnWrapAround);
