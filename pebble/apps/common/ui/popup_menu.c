@@ -111,7 +111,7 @@ static void prv_load(Window *window) {
   Layer *root = window_get_root_layer(window);
   layer_add_child(root, &menu->frame.back);
 
-  const GRect content = popup_frame_get_content(&menu->frame);
+  const GRect content = popup_frame_get_list_frame(&menu->frame);
   menu_layer_init(&menu->menu_layer, &content);
   // The list moves, not the selection, even if it is short
   menu_layer_set_center_focused(&menu->menu_layer, true);
@@ -132,12 +132,13 @@ static void prv_load(Window *window) {
   layer_add_child(root, menu_layer_get_layer(&menu->menu_layer));
 
   layer_add_child(root, &menu->frame.front);
+  popup_frame_attach_list(&menu->frame, &menu->menu_layer, root, nullptr, nullptr);
 }
 
 static void prv_unload(Window *window) {
   PopupMenu *menu = window_get_user_data(window);
-  menu_layer_deinit(&menu->menu_layer);
   popup_frame_deinit(&menu->frame);
+  menu_layer_deinit(&menu->menu_layer);
   if (menu->config->closed) {
     menu->config->closed(menu->context);
   }

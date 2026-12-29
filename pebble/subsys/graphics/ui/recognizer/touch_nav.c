@@ -512,18 +512,27 @@ static void prv_recognizer_event(const Recognizer *recognizer, RecognizerEvent e
 // Movement that ends a press. Less than what starts a pan, so a press never fires during one.
 #define TOUCH_NAV_HOLD_MOVEMENT_PX (7)
 
+static void prv_hold_notify(TouchNavState *state, bool held) {
+  const TouchNavWidgetNode *node = state->latched_target;
+  // Same weak-ref check as the recognizer events: the widget may be gone.
+  if (node && prv_registry_contains_node(state, node) && node->ops->hold) {
+    node->ops->hold(node->widget, state->hold_point, held);
+  }
+}
+
 static void prv_hold_cancel(TouchNavState *state) {
   if (state->hold_timer) {
     graphics_timer_cancel(state->hold_timer);
     state->hold_timer = nullptr;
+    prv_hold_notify(state, false);
   }
 }
 
 static void prv_hold_timer_cb(void *data) {
   TouchNavState *state = data;
   state->hold_timer = nullptr;
+  prv_hold_notify(state, false);
   TouchNavWidgetNode *node = state->latched_target;
-  // Same weak-ref check as the recognizer events: the widget may be gone.
   if (!node || !prv_registry_contains_node(state, node) || !node->ops->long_press) {
     return;
   }
@@ -537,6 +546,7 @@ static void prv_hold_start(TouchNavState *state, const TouchEvent *touchdown) {
   if (state->latched_target && state->latched_target->ops->long_press) {
     state->hold_point = GPoint(touchdown->x, touchdown->y);
     state->hold_timer = graphics_timer_register(TOUCH_NAV_LONG_PRESS_MS, prv_hold_timer_cb, state);
+    prv_hold_notify(state, true);
   }
 }
 

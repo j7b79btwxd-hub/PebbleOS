@@ -4,6 +4,8 @@
 
 #include <pebble/applib/graphics/gtypes.h>
 #include <pebble/graphics/ui/layer.h>
+#include <pebble/graphics/ui/menu_layer.h>
+#include <pebble/graphics/ui/recognizer/touch_nav.h>
 #include <pebble/ui/kino/reel.h>
 #include <pebble/ui/tap_area.h>
 
@@ -38,6 +40,9 @@ typedef enum PopupBack {
   PopupBackDelete, //!< delete a character
 } PopupBack;
 
+//! A row of the list is held down, or not anymore
+typedef void (*PopupListHold)(void *context, GPoint point, bool held);
+
 typedef struct PopupFrame {
   Layer back;  //!< the box and its header; add it before the content
   Layer front; //!< the border and what is around the box; add it after the content
@@ -47,7 +52,12 @@ typedef struct PopupFrame {
   PopupBack back_action;
   TapArea back_area;    //!< touching what Back does, does it
   bool header_in_front; //!< the content scrolls under the header
-  KinoReel *icon;       //!< owned by the frame, may be NULL
+  //! The list of the popup, see popup_frame_attach_list()
+  MenuLayer *list;
+  TouchNavWidgetNode list_node;
+  PopupListHold list_hold;
+  void *list_context;
+  KinoReel *icon; //!< owned by the frame, may be NULL
   char title[POPUP_FRAME_TITLE_LEN];
 } PopupFrame;
 
@@ -76,10 +86,21 @@ void popup_frame_fill_accent_tint(GContext *ctx, const GRect *rect);
 //! @return The color for text and icons in the header, black or white
 GColor popup_frame_get_header_fg_color(void);
 
+//! Make a list the content of the popup: a touch anywhere scrolls it, and a scroll bar shows where
+//! it is. The list has the frame popup_frame_get_list_frame() and is center focused.
+//! @param root The root layer of the window, which has the layers of the popup and the list
+//! @param hold May be NULL
+void popup_frame_attach_list(PopupFrame *frame, MenuLayer *list, Layer *root, PopupListHold hold,
+                             void *context);
+
+//! Call it before the list is deinitialized
 void popup_frame_deinit(PopupFrame *frame);
 
 //! @return The box
 GRect popup_frame_get_box(const PopupFrame *frame);
+
+//! @return Where a list goes, partly under the header: its selection is in the middle of the box
+GRect popup_frame_get_list_frame(const PopupFrame *frame);
 
 //! @return The part of the box below the header. The sides of a rounded header are higher.
 GRect popup_frame_get_content(const PopupFrame *frame);

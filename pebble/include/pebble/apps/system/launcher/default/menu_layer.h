@@ -8,6 +8,7 @@
 #include <pebble/graphics/ui/window.h>
 #include <pebble/process_management/app_menu_data_source.h>
 #include <pebble/shell/system_theme_style.h>
+#include <pebble/ui/hold_effect.h>
 
 typedef SystemThemeLauncherStyle LauncherMenuLayerStyle;
 
@@ -62,6 +63,8 @@ typedef struct LauncherMenuLayer {
   //! What the rows are cut to: the display, or the box of a popup
   GRect box;
   bool in_popup;
+  HoldEffect hold;
+  uint16_t held_row;
 } LauncherMenuLayer;
 
 typedef struct LauncherMenuLayerSelectionState {
@@ -83,6 +86,12 @@ void launcher_menu_layer_init(LauncherMenuLayer *launcher_menu_layer,
 void launcher_menu_layer_init_in_popup(LauncherMenuLayer *launcher_menu_layer,
                                        AppMenuDataSource *data_source, const GRect *frame,
                                        const GRect *box);
+
+//! Have the menu handle the touches on it, instead of what took them
+void launcher_menu_layer_take_touches(LauncherMenuLayer *launcher_menu_layer);
+
+//! Show that a row is held down, or not anymore
+void launcher_menu_layer_set_held(LauncherMenuLayer *launcher_menu_layer, GPoint point, bool held);
 
 Layer *launcher_menu_layer_get_layer(LauncherMenuLayer *launcher_menu_layer);
 

@@ -9,6 +9,7 @@
 #include <pebble/process_management/app_install_types.h>
 #include <pebble/process_management/app_menu_data_source.h>
 #include <pebble/process_management/recent_apps.h>
+#include <pebble/ui/hold_effect.h>
 #include <pebble/ui/kino/reel.h>
 
 typedef struct RecentCard {
@@ -57,6 +58,8 @@ typedef struct RecentsLayer {
   int16_t drag_from;
   int16_t menu_room;
   TouchNavWidgetNode touch_node;
+  HoldEffect hold;
+  uint8_t held_card;
   //! The stack opened or closed, so the window has to change its click configuration
   void (*open_changed)(bool open, void *context);
   //! Back, from a swipe over the closed recent apps
