@@ -200,18 +200,11 @@ static GColor prv_held_color(void) {
   return system_theme_is_dark_mode() ? GColorDarkGray : GColorLightGray;
 }
 
-int16_t launcher_menu_layer_get_hold_growth(const LauncherMenuLayer *launcher_menu_layer,
-                                            uint16_t row) {
-  return (row == launcher_menu_layer->held_row) ? HOLD_GROW * launcher_menu_layer->hold.amount / 100
-                                                : 0;
-}
-
 //! Above and below the held row, over the rows next to it
 static void prv_draw_hold(Layer *layer, GContext *ctx) {
   const LauncherMenuLayer *launcher_menu_layer =
       PBL_CONTAINER_OF(layer, LauncherMenuLayer, hold_layer);
-  const int16_t grow =
-      launcher_menu_layer_get_hold_growth(launcher_menu_layer, launcher_menu_layer->held_row);
+  const int16_t grow = HOLD_GROW * launcher_menu_layer->hold.amount / 100;
   if (grow == 0) {
     return;
   }
@@ -450,9 +443,6 @@ static void prv_init(LauncherMenuLayer *launcher_menu_layer, AppMenuDataSource *
   layer_init(hold_layer, &menu_layer_get_layer(menu_layer)->frame);
   layer_set_update_proc(hold_layer, prv_draw_hold);
   layer_set_contains_point_override(hold_layer, prv_contains_no_point);
-  // The first row can be at the top of the list
-  layer_set_clips(hold_layer, false);
-  layer_set_clips(container_layer, false);
   layer_add_child(container_layer, hold_layer);
 
   launcher_app_glance_service_init(&launcher_menu_layer->glance_service,

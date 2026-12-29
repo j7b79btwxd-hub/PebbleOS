@@ -439,12 +439,10 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   const RecentsLayer *recents = (const RecentsLayer *)layer;
   const int16_t width = layer->bounds.size.w;
   const int16_t menu_top = prv_menu_top(recents);
-  int16_t bottom = PBL_MAX(menu_top, STICKY_H);
+  const int16_t bottom = PBL_MAX(menu_top, STICKY_H);
   // Black, or white in dark mode
   const GColor line_color = system_theme_get_fg_color();
   const int32_t curve = prv_curve(bottom);
-  // A first row that is held down pushes the separator up
-  bottom = PBL_MAX(bottom - launcher_menu_layer_get_hold_growth(recents->menu, 0), STICKY_H);
 
   // The menu's first row covers the cards
   const GRect saved_clip = ctx->draw_state.clip_box;
