@@ -67,6 +67,9 @@ static TouchNavState s_modal_touch_nav_state;
 
 static ModalPriority s_modal_min_priority = ModalPriorityMin;
 
+//! A bit per priority whose windows are hidden for now
+static uint32_t s_hidden_priorities;
+
 // Used to help us keep track various modal properties in aggregate, such as existence.
 // Initialize the default to being equivalent to having no modals.
 static ModalProperty s_current_modal_properties = ModalPropertyDefault;
@@ -76,10 +79,14 @@ static ModalPriority s_last_highest_modal_priority = ModalPriorityInvalid;
 
 // Private API
 ////////////////////
+static bool prv_is_hidden(const ModalContext *context) {
+  return s_hidden_priorities & (1u << (context - s_modal_window_stacks));
+}
+
 static bool prv_has_visible_window(ModalContext *context, void *unused) {
   const bool empty = (context->window_stack.list_head == nullptr);
   const bool filtered_out = (context < &s_modal_window_stacks[s_modal_min_priority]);
-  return (!empty && !filtered_out);
+  return (!empty && !filtered_out && !prv_is_hidden(context));
 }
 
 static bool prv_has_transition_window(ModalContext *context) {
@@ -241,6 +248,27 @@ void modal_manager_set_min_priority(ModalPriority priority) {
   for (int i = priority; i < NumModalPriorities; ++i) {
     window_stack_unlock_push(&s_modal_window_stacks[i].window_stack);
   }
+}
+
+void modal_manager_set_hidden(ModalPriority priority, bool hidden) {
+  const uint32_t bit = 1u << priority;
+  if (!hidden) {
+    // The next upkeep puts the window back on screen
+    s_hidden_priorities &= ~bit;
+    return;
+  }
+  s_hidden_priorities |= bit;
+  Window *window = window_stack_get_top_window(&s_modal_window_stacks[priority].window_stack);
+  if (!window) {
+    return;
+  }
+  if (window->is_click_configured) {
+    window->is_click_configured = false;
+#ifdef CONFIG_TOUCH
+    prv_modal_recognizer_focus(nullptr);
+#endif
+  }
+  window_set_on_screen(window, false /* new on screen */, true /* call handlers */);
 }
 
 bool modal_manager_get_enabled(void) {
@@ -456,7 +484,7 @@ static void prv_each_modal_stack(ModalContextIterCallback callback, void *data) 
       WindowStack *stack = &modal->window_stack;
       iter.current_idx = idx;
       iter.current_top_window = window_stack_get_top_window(stack);
-      if (!iter.current_top_window) {
+      if (!iter.current_top_window || prv_is_hidden(modal)) {
         continue;
       }
       const bool should_continue = callback(modal, &iter, data);
@@ -646,6 +674,7 @@ void modal_manager_reset(void) {
   }
 
   s_modal_min_priority = ModalPriorityDiscreet;
+  s_hidden_priorities = 0;
 
   modal_manager_init();
 }
