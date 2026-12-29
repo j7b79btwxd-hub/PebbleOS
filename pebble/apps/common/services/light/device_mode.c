@@ -23,7 +23,9 @@ static const Uuid s_mode_store_uuid = {
 //! Not changed by the user yet
 #define SETTING_DEFAULT UINT8_MAX
 static uint8_t s_settings[DeviceModeCount][ModeSettingCount];
-//! In seconds, 0 for the same as Normal
+//! Default of Theater and Sleep
+#define SHORT_LIGHT_TIME_MS 5000U
+//! In seconds, 0 for the default
 static uint8_t s_light_times[DeviceModeCount];
 static bool s_ready;
 
@@ -160,11 +162,14 @@ void device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value
 }
 
 uint32_t device_mode_get_light_time_ms(DeviceMode mode) {
-  // Normal shares it with the Settings app
-  if (mode == DeviceModeNormal || s_light_times[mode] == 0) {
-    return backlight_get_manual_timeout_ms();
+  if (mode != DeviceModeNormal && s_light_times[mode] != 0) {
+    return s_light_times[mode] * 1000U;
   }
-  return s_light_times[mode] * 1000U;
+  if (mode == DeviceModeTheater || mode == DeviceModeSleep) {
+    return SHORT_LIGHT_TIME_MS;
+  }
+  // Normal shares it with the Settings app
+  return backlight_get_manual_timeout_ms();
 }
 
 void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {

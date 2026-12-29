@@ -95,20 +95,24 @@ PBL_TEST_SETUP(device_mode) {
   device_mode_init();
 }
 
-PBL_TEST(device_mode, light_time_follows_normal_until_set) {
-  for (DeviceMode mode = 0; mode < DeviceModeCount; mode++) {
-    pbl_test_assert_eq(device_mode_get_light_time_ms(mode), 15000);
-  }
+PBL_TEST(device_mode, light_time_defaults) {
+  pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeNormal), 15000);
+  pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeQuiet), 15000);
+  pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeTheater), 5000);
+  pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeSleep), 5000);
+
+  // Quiet follows Normal
   device_mode_set_light_time_ms(DeviceModeNormal, 30000);
   pbl_test_assert_eq(s_normal_time_ms, 30000);
-  pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeSleep), 30000);
+  pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeQuiet), 30000);
+  pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeSleep), 5000);
 }
 
 PBL_TEST(device_mode, light_time_is_kept_for_each_mode) {
-  device_mode_set_light_time_ms(DeviceModeSleep, 5000);
+  device_mode_set_light_time_ms(DeviceModeSleep, 10000);
   device_mode_set_light_time_ms(DeviceModeTheater, 60000);
   device_mode_init();
-  pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeSleep), 5000);
+  pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeSleep), 10000);
   pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeTheater), 60000);
   pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeQuiet), 15000);
   pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeNormal), 15000);
