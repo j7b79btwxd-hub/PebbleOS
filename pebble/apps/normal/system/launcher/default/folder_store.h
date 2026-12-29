@@ -24,12 +24,16 @@ typedef struct {
   uint8_t bytes[16]; //!< the UUID of an app, see folder_store_folder_key() for a folder
 } FolderStoreKey;
 
+//! The folders, and how the launcher shows its rows
 typedef struct {
+  uint8_t menu_order; //!< a MenuOrder
+  bool hide_recent_apps;
   MenuFolder folders[MENU_MAX_FOLDERS];
   uint8_t num_apps;
   FolderStoreApp apps[FOLDER_STORE_MAX_APPS];
   uint8_t num_order;
-  FolderStoreKey order[FOLDER_STORE_MAX_ORDER]; //!< one list for the launcher and the folders
+  FolderStoreKey order[FOLDER_STORE_MAX_ORDER]; //!< the custom order, one list for the launcher and
+                                                //!< the folders
 } FolderStore;
 
 //! Empty store: no folders, no assignments

@@ -31,6 +31,7 @@ typedef struct RecentsLayer {
   uint8_t selected; //!< 0 is the most recent app
   bool open;
   bool menu_at_top;
+  bool hidden; //!< only show the time
   bool locked; //!< leave all the touches to the menu, as it is being reordered
   //! The menu's highlight, put away while the stack is open
   GColor menu_highlight[MenuLayerColor_Count];
@@ -60,7 +61,10 @@ typedef struct RecentsLayer {
 } RecentsLayer;
 
 void recents_layer_init(RecentsLayer *recents, LauncherMenuLayer *menu,
-                        AppMenuDataSource *data_source);
+                        AppMenuDataSource *data_source, bool hidden);
+
+//! Show or hide the stack, while it is closed
+void recents_layer_set_hidden(RecentsLayer *recents, AppMenuDataSource *data_source, bool hidden);
 
 //! Set up the menu to work with the stack, once it was initialized again
 void recents_layer_attach_menu(RecentsLayer *recents);

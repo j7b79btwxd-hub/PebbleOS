@@ -67,13 +67,18 @@ static void prv_glance_changed(void *context) {
 ////////////////////////
 // MenuLayer callbacks
 
-//! @return The row is a folder row
-static bool prv_row_is_folder(const LauncherMenuLayer *launcher_menu_layer, uint16_t row) {
+static bool prv_row_is(const LauncherMenuLayer *launcher_menu_layer, uint16_t row,
+                       LauncherRowKind kind) {
   const LauncherMenuRows *rows = launcher_menu_layer->rows;
-  return rows && row < rows->count && rows->rows[row].is_folder;
+  return rows && row < rows->count && rows->rows[row].kind == kind;
 }
 
-//! @return The app node for a row, or NULL for a folder row
+//! @return The owner of the rows can move this one
+static bool prv_can_move(const LauncherMenuRows *rows, uint16_t row) {
+  return row >= rows->num_fixed && row < rows->count - rows->num_fixed_end;
+}
+
+//! @return The app node for a row, or NULL if it is not an app
 static AppMenuNode *prv_node_for_row(LauncherMenuLayer *launcher_menu_layer, uint16_t row) {
   AppMenuDataSource *data_source = launcher_menu_layer->data_source;
   if (!data_source) {
@@ -83,7 +88,7 @@ static AppMenuNode *prv_node_for_row(LauncherMenuLayer *launcher_menu_layer, uin
   if (!rows) {
     return app_menu_data_source_get_node_at_index(data_source, row);
   }
-  if (row >= rows->count || rows->rows[row].is_folder) {
+  if (row >= rows->count || rows->rows[row].kind != LauncherRowApp) {
     return nullptr;
   }
   // Loads the list if needed; the rows index the list directly
@@ -98,7 +103,7 @@ static void prv_menu_layer_select_long([[maybe_unused]] MenuLayer *menu_layer,
   if (!rows || launcher_menu_layer->moving) {
     return;
   }
-  if (prv_row_is_folder(launcher_menu_layer, cell_index->row)) {
+  if (prv_row_is(launcher_menu_layer, cell_index->row, LauncherRowFolder)) {
     if (rows->folder_options) {
       rows->folder_options(rows->rows[cell_index->row].index, rows->context);
     }
@@ -120,11 +125,15 @@ static void prv_menu_layer_select([[maybe_unused]] MenuLayer *menu_layer, MenuIn
     launcher_menu_layer->rows->move_done(launcher_menu_layer->rows->context);
     return;
   }
-  if (prv_row_is_folder(launcher_menu_layer, cell_index->row)) {
+  if (prv_row_is(launcher_menu_layer, cell_index->row, LauncherRowFolder)) {
     const LauncherMenuRows *rows = launcher_menu_layer->rows;
     if (rows->open_folder) {
       rows->open_folder(rows->rows[cell_index->row].index, rows->context);
     }
+    return;
+  }
+  if (prv_row_is(launcher_menu_layer, cell_index->row, LauncherRowButton)) {
+    launcher_menu_layer->rows->press_button(launcher_menu_layer->rows->context);
     return;
   }
 
@@ -221,17 +230,22 @@ static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, Menu
       global_frame.origin.y - list_offset + animation_offset + (global_frame.size.h / 2);
   const int16_t inset = prv_round_inset(launcher_menu_layer, screen_center_y);
 
-  if (launcher_menu_layer->moving && cell_index->row >= launcher_menu_layer->rows->num_fixed) {
+  if (launcher_menu_layer->moving && prv_can_move(launcher_menu_layer->rows, cell_index->row)) {
     // The menu layer resets the drawing state after each row
     prv_jiggle(launcher_menu_layer, ctx, cell_index->row);
   }
 
-  if (prv_row_is_folder(launcher_menu_layer, cell_index->row)) {
+  if (prv_row_is(launcher_menu_layer, cell_index->row, LauncherRowFolder)) {
     const LauncherMenuRows *rows = launcher_menu_layer->rows;
     if (rows->draw_folder) {
       rows->draw_folder(ctx, cell_layer_bounds, is_highlighted, inset,
                         rows->rows[cell_index->row].index, rows->context);
     }
+    return;
+  }
+  if (prv_row_is(launcher_menu_layer, cell_index->row, LauncherRowButton)) {
+    const LauncherMenuRows *rows = launcher_menu_layer->rows;
+    rows->draw_button(ctx, cell_layer_bounds, is_highlighted, inset, rows->context);
     return;
   }
 
@@ -295,7 +309,8 @@ static void prv_menu_layer_selection_will_change([[maybe_unused]] MenuLayer *men
   LauncherMenuLayer *launcher_menu_layer = context;
   const LauncherMenuRows *rows = launcher_menu_layer->rows;
   if (launcher_menu_layer->moving) {
-    new_index->row = PBL_MAX(new_index->row, rows->num_fixed);
+    new_index->row =
+        PBL_CLAMP(new_index->row, rows->num_fixed, rows->count - rows->num_fixed_end - 1);
     return;
   }
   prv_play_glance_for_row(launcher_menu_layer, new_index->row);
@@ -535,6 +550,11 @@ void launcher_menu_layer_set_click_config_onto_window(LauncherMenuLayer *launche
     return;
   }
   menu_layer_set_click_config_onto_window(&launcher_menu_layer->menu_layer, window);
+}
+
+void launcher_menu_layer_select_row(LauncherMenuLayer *launcher_menu_layer, uint16_t row) {
+  prv_launcher_menu_layer_set_selection_index(launcher_menu_layer, row, MenuRowAlignCenter,
+                                              false /* animated */);
 }
 
 void launcher_menu_layer_set_highlight(LauncherMenuLayer *launcher_menu_layer, GColor color) {

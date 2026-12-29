@@ -35,7 +35,7 @@ PBL_TEST(menu_order, default_order) {
     {"Golf", 0, false, -1},
   };
   MenuRow rows[MENU_MAX_ROWS];
-  pbl_test_assert_eq(menu_build_rows(apps, 4, folders, 2, rows, MENU_MAX_ROWS), 6);
+  pbl_test_assert_eq(menu_build_rows(MenuOrderCustom, apps, 4, folders, 2, rows, MENU_MAX_ROWS), 6);
   pbl_test_assert_eq(rows[0].kind, MenuRowWatchface);
   pbl_test_assert(rows[1].kind == MenuRowApp && rows[1].index == 1);
   pbl_test_assert(rows[2].kind == MenuRowFolder && rows[2].index == 1);
@@ -53,13 +53,47 @@ PBL_TEST(menu_order, ranked_rows_come_first) {
     {"New", -1, false, -1},
   };
   MenuRow rows[MENU_MAX_ROWS];
-  pbl_test_assert_eq(menu_build_rows(apps, 4, folders, 1, rows, MENU_MAX_ROWS), 6);
+  pbl_test_assert_eq(menu_build_rows(MenuOrderCustom, apps, 4, folders, 1, rows, MENU_MAX_ROWS), 6);
   pbl_test_assert_eq(rows[0].kind, MenuRowWatchface);
   pbl_test_assert(rows[1].kind == MenuRowApp && rows[1].index == 0);
   pbl_test_assert(rows[2].kind == MenuRowFolder && rows[2].index == 0);
   pbl_test_assert(rows[3].kind == MenuRowApp && rows[3].index == 1);
   pbl_test_assert(rows[4].kind == MenuRowApp && rows[4].index == 3);
   pbl_test_assert(rows[5].kind == MenuRowApp && rows[5].index == 2);
+}
+
+PBL_TEST(menu_order, alphabetical_mixes_folders_and_apps) {
+  const MenuFolder folders[] = {{"Work", true, 0, 0}, {"Gone", false, 0, -1}};
+  const MenuApp apps[] = {
+    {"Zoo", -1, false, 1},
+    {"Notifications", -1, true, 3},
+    {"alarms", -1, false, 2},
+    {"Golf", 0, false, -1},
+  };
+  MenuRow rows[MENU_MAX_ROWS];
+  pbl_test_assert_eq(
+      menu_build_rows(MenuOrderAlphabetical, apps, 4, folders, 2, rows, MENU_MAX_ROWS), 5);
+  pbl_test_assert_eq(rows[0].kind, MenuRowWatchface);
+  pbl_test_assert(rows[1].kind == MenuRowApp && rows[1].index == 2);
+  pbl_test_assert(rows[2].kind == MenuRowApp && rows[2].index == 1);
+  pbl_test_assert(rows[3].kind == MenuRowFolder && rows[3].index == 0);
+  pbl_test_assert(rows[4].kind == MenuRowApp && rows[4].index == 0);
+}
+
+PBL_TEST(menu_order, recent_then_alphabetical) {
+  const MenuFolder folders[] = {{"Work", true, 0, 1}, {"Fun", true, 0, -1}};
+  const MenuApp apps[] = {
+    {"Notifications", -1, true, -1},
+    {"Zoo", -1, false, 0},
+    {"Alarms", -1, false, -1},
+  };
+  MenuRow rows[MENU_MAX_ROWS];
+  pbl_test_assert_eq(menu_build_rows(MenuOrderRecent, apps, 3, folders, 2, rows, MENU_MAX_ROWS), 6);
+  pbl_test_assert(rows[1].kind == MenuRowApp && rows[1].index == 1);
+  pbl_test_assert(rows[2].kind == MenuRowFolder && rows[2].index == 0);
+  pbl_test_assert(rows[3].kind == MenuRowApp && rows[3].index == 2);
+  pbl_test_assert(rows[4].kind == MenuRowFolder && rows[4].index == 1);
+  pbl_test_assert(rows[5].kind == MenuRowApp && rows[5].index == 0);
 }
 
 PBL_TEST(menu_order, others_keep_their_places) {

@@ -17,6 +17,7 @@ static const Uuid s_folder_store_uuid = {
 #define KEY_HEADER   1
 #define KEY_COLORS   2
 #define KEY_ORDER    3
+#define KEY_DISPLAY  4
 #define KEY_APP_BASE 100
 // The order takes several values, as each has a maximum size
 #define KEY_ORDER_BASE 200
@@ -31,6 +32,11 @@ typedef struct {
   FolderRecord folders[MENU_MAX_FOLDERS];
   uint8_t num_apps;
 } FolderStoreHeader;
+
+typedef struct {
+  uint8_t menu_order;
+  bool hide_recent_apps;
+} DisplayRecord;
 
 static size_t prv_order_part_size(const FolderStore *store, size_t from) {
   return PBL_MIN(store->num_order - from, (size_t)KEYS_PER_VALUE) * sizeof(FolderStoreKey);
@@ -56,6 +62,22 @@ static void prv_save_order(const FolderStore *store) {
     persist_service_set(&s_folder_store_uuid, KEY_ORDER_BASE + i / KEYS_PER_VALUE, &store->order[i],
                         prv_order_part_size(store, i));
   }
+}
+
+static void prv_load_display(FolderStore *store) {
+  DisplayRecord display;
+  if (persist_service_get(&s_folder_store_uuid, KEY_DISPLAY, &display, sizeof(display)) == 0) {
+    store->menu_order = PBL_MIN(display.menu_order, MenuOrderRecent);
+    store->hide_recent_apps = display.hide_recent_apps;
+  }
+}
+
+static void prv_save_display(const FolderStore *store) {
+  const DisplayRecord display = {
+    .menu_order = store->menu_order,
+    .hide_recent_apps = store->hide_recent_apps,
+  };
+  persist_service_set(&s_folder_store_uuid, KEY_DISPLAY, &display, sizeof(display));
 }
 
 static void prv_load(FolderStore *store) {
@@ -89,6 +111,7 @@ void folder_store_service_load(FolderStore *store) {
   persist_service_client_open(&s_folder_store_uuid);
   prv_load(store);
   prv_load_order(store);
+  prv_load_display(store);
   persist_service_client_close(&s_folder_store_uuid);
 }
 
@@ -116,5 +139,6 @@ void folder_store_service_save(const FolderStore *store) {
     }
   }
   prv_save_order(store);
+  prv_save_display(store);
   persist_service_client_close(&s_folder_store_uuid);
 }

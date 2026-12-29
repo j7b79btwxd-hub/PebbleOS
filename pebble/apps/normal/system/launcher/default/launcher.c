@@ -23,6 +23,7 @@
 #include <pebble/apps/system/launcher/default/menu_layer.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/process_management/app_manager.h>
+#include <pebble/process_management/launch_history.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/touch/edge_swipe.h>
 #include <pebble/shell/accent_colors.h>
@@ -174,6 +175,16 @@ typedef struct LauncherAppList {
   int watchfaces_index;
 } LauncherAppList;
 
+//! @return The place of a folder or an app in the order on show, or -1
+static int16_t prv_rank(const FolderStore *store, const FolderStoreKey *key) {
+  if (store->menu_order != MenuOrderRecent) {
+    return (int16_t)folder_store_rank(store, key);
+  }
+  Uuid uuid;
+  memcpy(&uuid, key, sizeof(uuid));
+  return (int16_t)launch_history_rank(&uuid);
+}
+
 //! Collect all apps (only_folder -1) or the apps in one folder. Watchfaces is set aside.
 static void prv_collect_apps(AppMenuDataSource *data_source, const FolderStore *store,
                              int only_folder, LauncherAppList *out) {
@@ -198,7 +209,7 @@ static void prv_collect_apps(AppMenuDataSource *data_source, const FolderStore *
     // Inside a folder the apps have no folder of their own
     app->folder = (only_folder >= 0) ? -1 : (int8_t)folder;
     app->leads = only_folder < 0 && uuid_equal(&node->uuid, &s_notifications_app_uuid);
-    app->rank = (int16_t)folder_store_rank(store, (const FolderStoreKey *)&node->uuid);
+    app->rank = prv_rank(store, (const FolderStoreKey *)&node->uuid);
     out->list_index[out->num_apps] = i;
     out->num_apps++;
   }
@@ -213,15 +224,16 @@ static uint16_t prv_convert_rows(const MenuRow *menu_rows, size_t n, const Launc
       case MenuRowWatchface:
         if (list->watchfaces_index >= 0) {
           out[count++] =
-              (LauncherRow){.is_folder = false, .index = (uint16_t)list->watchfaces_index};
+              (LauncherRow){.kind = LauncherRowApp, .index = (uint16_t)list->watchfaces_index};
         }
         break;
       case MenuRowFolder:
-        out[count++] = (LauncherRow){.is_folder = true, .index = (uint16_t)menu_rows[i].index};
+        out[count++] =
+            (LauncherRow){.kind = LauncherRowFolder, .index = (uint16_t)menu_rows[i].index};
         break;
       case MenuRowApp:
         out[count++] =
-            (LauncherRow){.is_folder = false, .index = list->list_index[menu_rows[i].index]};
+            (LauncherRow){.kind = LauncherRowApp, .index = list->list_index[menu_rows[i].index]};
         break;
     }
   }
@@ -241,6 +253,28 @@ static uint16_t prv_folder_app_count(AppMenuDataSource *data_source, const Folde
   return count;
 }
 
+//! @return The place of a folder in the order on show, or -1
+static int16_t prv_folder_rank(AppMenuDataSource *data_source, const FolderStore *store,
+                               uint16_t folder_index) {
+  if (store->menu_order != MenuOrderRecent) {
+    const FolderStoreKey key = folder_store_folder_key(folder_index);
+    return prv_rank(store, &key);
+  }
+  // It was opened when the last of its apps was
+  int16_t first = -1;
+  for (ListNode *node = (ListNode *)data_source->list; node; node = list_get_next(node)) {
+    const AppMenuNode *app = (const AppMenuNode *)node;
+    if (folder_store_app_folder(store, (const uint8_t *)&app->uuid) != (int)folder_index) {
+      continue;
+    }
+    const int16_t rank = prv_rank(store, (const FolderStoreKey *)&app->uuid);
+    if (rank >= 0 && (first < 0 || rank < first)) {
+      first = rank;
+    }
+  }
+  return first;
+}
+
 static void prv_build_root_rows(LauncherAppWindowData *data) {
   LauncherAppList *list = app_malloc_check(sizeof(*list));
   MenuRow *menu_rows = app_malloc_check(sizeof(MenuRow) * MENU_MAX_ROWS);
@@ -250,15 +284,17 @@ static void prv_build_root_rows(LauncherAppWindowData *data) {
     // Its apps may be uninstalled, or not be back yet from the phone
     folders[i].used =
         folders[i].used && prv_folder_app_count(&data->app_menu_data_source, &data->store, i) > 0;
-    const FolderStoreKey key = folder_store_folder_key(i);
-    folders[i].rank = (int16_t)folder_store_rank(&data->store, &key);
+    folders[i].rank = prv_folder_rank(&data->app_menu_data_source, &data->store, i);
   }
 
   prv_collect_apps(&data->app_menu_data_source, &data->store, -1, list);
-  const size_t n = menu_build_rows(list->apps, list->num_apps, folders, MENU_MAX_FOLDERS, menu_rows,
-                                   MENU_MAX_ROWS);
+  // The last row is for the button
+  const size_t n = menu_build_rows(data->store.menu_order, list->apps, list->num_apps, folders,
+                                   MENU_MAX_FOLDERS, menu_rows, MENU_MAX_ROWS - 1);
   data->menu_rows.count = prv_convert_rows(menu_rows, n, list, data->rows);
   data->menu_rows.num_fixed = (list->watchfaces_index >= 0) ? 1 : 0;
+  data->rows[data->menu_rows.count++] = (LauncherRow){.kind = LauncherRowButton};
+  data->menu_rows.num_fixed_end = 1;
 
   app_free(menu_rows);
   app_free(list);
@@ -272,7 +308,8 @@ static void prv_build_folder_rows(LauncherFolderWindowData *data) {
   prv_collect_apps(rc->data_source, rc->store, data->folder_index, list);
   // Only at the top of the launcher
   list->watchfaces_index = -1;
-  const size_t n = menu_build_rows(list->apps, list->num_apps, NULL, 0, menu_rows, MENU_MAX_ROWS);
+  const size_t n = menu_build_rows(rc->store->menu_order, list->apps, list->num_apps, NULL, 0,
+                                   menu_rows, MENU_MAX_ROWS);
   data->menu_rows.count = prv_convert_rows(menu_rows, n, list, data->rows);
 
   app_free(menu_rows);
@@ -291,7 +328,7 @@ static void prv_draw_folder(GContext *ctx, const GRect *frame, bool is_highlight
 
 //! @return The color of a row's folder, or GColorClear for the accent color
 static GColor prv_row_color(const LauncherAppWindowData *data, uint16_t row) {
-  if (row >= data->menu_rows.count || !data->rows[row].is_folder) {
+  if (row >= data->menu_rows.count || data->rows[row].kind != LauncherRowFolder) {
     return GColorClear;
   }
   return (GColor){.argb = data->store.folders[data->rows[row].index].color};
@@ -318,9 +355,9 @@ static void prv_move_row(LauncherRow *rows, uint16_t from, uint16_t to) {
 static void prv_store_order(LauncherAppWindowData *data, const LauncherMenuRows *rows) {
   FolderStoreKey *keys = app_malloc_check(sizeof(*keys) * MENU_MAX_ROWS);
   size_t count = 0;
-  for (uint16_t i = rows->num_fixed; i < rows->count; i++) {
+  for (uint16_t i = rows->num_fixed; i < rows->count - rows->num_fixed_end; i++) {
     const LauncherRow *row = &rows->rows[i];
-    if (row->is_folder) {
+    if (row->kind == LauncherRowFolder) {
       keys[count++] = folder_store_folder_key(row->index);
       continue;
     }
@@ -395,6 +432,95 @@ static void prv_refresh(LauncherAppWindowData *data) {
     prv_build_folder_rows(data->folder_window);
     launcher_menu_layer_reload_data(&data->folder_window->launcher_menu_layer);
   }
+}
+
+/////////////////////
+// Order of the rows
+
+//! Items of the order menu, after one for each MenuOrder
+#define ORDER_ITEM_RECENT_APPS (MenuOrderRecent + 1)
+
+static LauncherRow prv_get_selected(const LauncherMenuLayer *menu) {
+  return menu->rows->rows[menu_layer_get_selected_index(&menu->menu_layer).row];
+}
+
+static void prv_select(LauncherMenuLayer *menu, LauncherRow row) {
+  for (uint16_t i = 0; i < menu->rows->count; i++) {
+    if (menu->rows->rows[i].kind == row.kind && menu->rows->rows[i].index == row.index) {
+      launcher_menu_layer_select_row(menu, i);
+      return;
+    }
+  }
+}
+
+//! Change the order of every list on show, which keep their selected apps
+static void prv_set_order(LauncherAppWindowData *data, MenuOrder order) {
+  if (data->store.menu_order == order) {
+    return;
+  }
+  LauncherMenuLayer *top = prv_top_menu(data);
+  const LauncherRow root_row = prv_get_selected(&data->launcher_menu_layer);
+  const LauncherRow top_row = prv_get_selected(top);
+  data->store.menu_order = order;
+  folder_store_service_save(&data->store);
+  prv_refresh(data);
+  prv_select(&data->launcher_menu_layer, root_row);
+  prv_select(top, top_row);
+}
+
+static const char *prv_order_label(uint16_t index, [[maybe_unused]] void *context) {
+  static const char *const s_labels[] = {
+    [MenuOrderCustom] = "Custom",
+    [MenuOrderAlphabetical] = "Alphabetical",
+    [MenuOrderRecent] = "Recently opened",
+    [ORDER_ITEM_RECENT_APPS] = "Recent apps",
+  };
+  return s_labels[index];
+}
+
+static const char *prv_order_value(uint16_t index, void *context) {
+  const LauncherAppWindowData *data = context;
+  if (index != ORDER_ITEM_RECENT_APPS) {
+    return "";
+  }
+  return data->store.hide_recent_apps ? "Off" : "On";
+}
+
+static bool prv_order_select(uint16_t index, void *context) {
+  LauncherAppWindowData *data = context;
+  if (index == ORDER_ITEM_RECENT_APPS) {
+    data->store.hide_recent_apps = !data->store.hide_recent_apps;
+    folder_store_service_save(&data->store);
+    recents_layer_set_hidden(&data->recents, &data->app_menu_data_source,
+                             data->store.hide_recent_apps);
+    return false;
+  }
+  if (data->store.menu_order != index) {
+    prv_set_order(data, index);
+    // Where the new order shows
+    launcher_menu_layer_select_row(&data->launcher_menu_layer, 0);
+  }
+  return true;
+}
+
+static void prv_open_order([[maybe_unused]] void *context) {
+  static const PopupMenuConfig s_config = {
+    .get_label = prv_order_label,
+    .get_value = prv_order_value,
+    .select = prv_order_select,
+  };
+  LauncherAppWindowData *data = app_state_get_user_data();
+  popup_menu_push_selected("Order", order_icon_create(), ORDER_ITEM_RECENT_APPS + 1,
+                           data->store.menu_order, &s_config, data);
+}
+
+static void prv_draw_order(GContext *ctx, const GRect *frame, bool is_highlighted,
+                           int16_t round_inset, void *context) {
+  const LauncherRowsContext *rc = context;
+  LauncherAppGlance *glance = launcher_app_glance_label_create(
+      "Order", prv_order_label(rc->store->menu_order, nullptr), order_icon_create(), round_inset);
+  launcher_app_glance_draw(ctx, frame, glance, is_highlighted);
+  launcher_app_glance_destroy(glance);
 }
 
 /////////////////////
@@ -527,6 +653,8 @@ static bool prv_options_select(uint16_t index, void *context) {
   const int8_t item = options->items[index];
   switch (item) {
     case OptionMove:
+      // The other orders have no places to choose
+      prv_set_order(app_state_get_user_data(), MenuOrderCustom);
       prv_start_move(app_state_get_user_data());
       break;
     case OptionMoveToFolder:
@@ -584,7 +712,7 @@ static void prv_add_option(LauncherOptions *options, int8_t item) {
 //! Offer to move the selected row, if there is another place for it
 static void prv_add_move_option(LauncherOptions *options) {
   const LauncherMenuRows *rows = prv_top_menu(app_state_get_user_data())->rows;
-  if (rows->count - rows->num_fixed > 1) {
+  if (rows->count - rows->num_fixed - rows->num_fixed_end > 1) {
     prv_add_option(options, OptionMove);
   }
 }
@@ -880,6 +1008,8 @@ static void prv_init_menu_rows(LauncherAppWindowData *data) {
     .open_folder = prv_open_folder,
     .app_options = prv_open_app_options,
     .folder_options = prv_open_folder_options,
+    .draw_button = prv_draw_order,
+    .press_button = prv_open_order,
     .get_launch_id = prv_get_launch_id,
     .up_at_top = prv_open_recents,
     .selection_changed = prv_selection_changed,
@@ -922,7 +1052,7 @@ static void prv_window_load(Window *window) {
 
   // The launcher always opens on its first row, with the recent apps above it
   RecentsLayer *recents = &data->recents;
-  recents_layer_init(recents, launcher_menu_layer, data_source);
+  recents_layer_init(recents, launcher_menu_layer, data_source, data->store.hide_recent_apps);
   recents->open_changed = prv_recents_open_changed;
   recents->back = prv_open_control_center;
   recents->card_options = prv_open_card_options;

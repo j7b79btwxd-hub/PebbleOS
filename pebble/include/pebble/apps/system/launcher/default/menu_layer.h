@@ -12,10 +12,16 @@
 
 typedef SystemThemeLauncherStyle LauncherMenuLayerStyle;
 
-//! One row of the launcher list: a folder, or an app in the data source's list
+typedef enum LauncherRowKind {
+  LauncherRowApp,
+  LauncherRowFolder,
+  LauncherRowButton, //!< something else, that the owner of the rows draws
+} LauncherRowKind;
+
+//! One row of the launcher list
 typedef struct LauncherRow {
-  bool is_folder;
-  //! Folder index when is_folder, otherwise the index in the data source's list
+  LauncherRowKind kind;
+  //! The index of a folder, or of an app in the data source's list
   uint16_t index;
 } LauncherRow;
 
@@ -28,6 +34,11 @@ typedef struct LauncherMenuRows {
                       uint16_t folder_index, void *context);
   //! Open a folder when its row is selected
   void (*open_folder)(uint16_t folder_index, void *context);
+  //! Draw a button row
+  void (*draw_button)(GContext *ctx, const GRect *frame, bool is_highlighted, int16_t round_inset,
+                      void *context);
+  //! A button row was selected
+  void (*press_button)(void *context);
   //! Optional. What to launch for an app row, if not the app itself
   AppInstallId (*get_launch_id)(const AppMenuNode *node, void *context);
   //! Long press Select on an app row; list_index is the app's index in the data source's list
@@ -45,6 +56,8 @@ typedef struct LauncherMenuRows {
   void (*move_done)(void *context);
   //! How many rows at the top cannot be moved
   uint16_t num_fixed;
+  //! And at the bottom
+  uint16_t num_fixed_end;
   void *context;
 } LauncherMenuRows;
 
@@ -107,6 +120,9 @@ void launcher_menu_layer_set_click_config_onto_window(LauncherMenuLayer *launche
 void launcher_menu_layer_set_moving(LauncherMenuLayer *launcher_menu_layer, bool moving);
 
 void launcher_menu_layer_reload_data(LauncherMenuLayer *launcher_menu_layer);
+
+//! Select a row right away
+void launcher_menu_layer_select_row(LauncherMenuLayer *launcher_menu_layer, uint16_t row);
 
 //! Color of the selected row, or GColorClear for the accent color
 void launcher_menu_layer_set_highlight(LauncherMenuLayer *launcher_menu_layer, GColor color);

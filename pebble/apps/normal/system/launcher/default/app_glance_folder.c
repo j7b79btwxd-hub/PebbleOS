@@ -15,20 +15,20 @@
 
 #include <pebble/applib/app_malloc.h>
 
-typedef struct LauncherAppGlanceFolder {
+typedef struct LauncherAppGlanceLabel {
   char title[APP_NAME_SIZE_BYTES];
   char subtitle[APP_NAME_SIZE_BYTES];
   KinoReel *icon;
-} LauncherAppGlanceFolder;
+} LauncherAppGlanceLabel;
 
 static KinoReel *prv_get_icon(LauncherAppGlanceStructured *structured_glance) {
-  LauncherAppGlanceFolder *folder = launcher_app_glance_structured_get_data(structured_glance);
-  return PBL_NULL_SAFE_FIELD_ACCESS(folder, icon, nullptr);
+  LauncherAppGlanceLabel *label = launcher_app_glance_structured_get_data(structured_glance);
+  return PBL_NULL_SAFE_FIELD_ACCESS(label, icon, nullptr);
 }
 
 static const char *prv_get_title(LauncherAppGlanceStructured *structured_glance) {
-  LauncherAppGlanceFolder *folder = launcher_app_glance_structured_get_data(structured_glance);
-  return PBL_NULL_SAFE_FIELD_ACCESS(folder, title, nullptr);
+  LauncherAppGlanceLabel *label = launcher_app_glance_structured_get_data(structured_glance);
+  return PBL_NULL_SAFE_FIELD_ACCESS(label, title, nullptr);
 }
 
 static void prv_subtitle_update([[maybe_unused]] GContext *ctx, [[maybe_unused]] GTextNode *node,
@@ -37,9 +37,9 @@ static void prv_subtitle_update([[maybe_unused]] GContext *ctx, [[maybe_unused]]
                                 [[maybe_unused]] bool render, char *buffer, size_t buffer_size,
                                 void *user_data) {
   LauncherAppGlanceStructured *structured_glance = user_data;
-  LauncherAppGlanceFolder *folder = launcher_app_glance_structured_get_data(structured_glance);
-  if (folder) {
-    strncpy(buffer, folder->subtitle, buffer_size);
+  LauncherAppGlanceLabel *label = launcher_app_glance_structured_get_data(structured_glance);
+  if (label) {
+    strncpy(buffer, label->subtitle, buffer_size);
     buffer[buffer_size - 1] = '\0';
   }
 }
@@ -50,35 +50,40 @@ static GTextNode *prv_create_subtitle_node(LauncherAppGlanceStructured *structur
 }
 
 static void prv_destructor(LauncherAppGlanceStructured *structured_glance) {
-  LauncherAppGlanceFolder *folder = launcher_app_glance_structured_get_data(structured_glance);
-  if (folder) {
-    kino_reel_destroy(folder->icon);
+  LauncherAppGlanceLabel *label = launcher_app_glance_structured_get_data(structured_glance);
+  if (label) {
+    kino_reel_destroy(label->icon);
   }
-  app_free(folder);
+  app_free(label);
 }
 
-static const LauncherAppGlanceStructuredImpl s_folder_impl = {
+static const LauncherAppGlanceStructuredImpl s_label_impl = {
   .get_icon = prv_get_icon,
   .get_title = prv_get_title,
   .create_subtitle_node = prv_create_subtitle_node,
   .destructor = prv_destructor,
 };
 
-LauncherAppGlance *launcher_app_glance_folder_create(const char *name, uint16_t num_apps,
-                                                     int16_t round_inset) {
-  LauncherAppGlanceFolder *folder = app_zalloc_check(sizeof(*folder));
-  strncpy(folder->title, name, sizeof(folder->title) - 1);
-  snprintf(folder->subtitle, sizeof(folder->subtitle), "%u %s", (unsigned)num_apps,
-           num_apps == 1 ? "app" : "apps");
+LauncherAppGlance *launcher_app_glance_label_create(const char *title, const char *subtitle,
+                                                    KinoReel *icon, int16_t round_inset) {
+  LauncherAppGlanceLabel *label = app_zalloc_check(sizeof(*label));
+  strncpy(label->title, title, sizeof(label->title) - 1);
+  strncpy(label->subtitle, subtitle, sizeof(label->subtitle) - 1);
+  label->icon = icon;
 
-  folder->icon = folder_icon_create();
-
-  // Folders are not apps, so they have no uuid and no timeline slices
+  // Not an app, so it has no uuid and no timeline slices
   static Uuid s_no_uuid;
   const bool should_consider_slices = false;
   LauncherAppGlanceStructured *structured_glance = launcher_app_glance_structured_create(
-      &s_no_uuid, &s_folder_impl, should_consider_slices, folder);
+      &s_no_uuid, &s_label_impl, should_consider_slices, label);
   PBL_ASSERTN(structured_glance);
   structured_glance->glance.round_inset = round_inset;
   return &structured_glance->glance;
+}
+
+LauncherAppGlance *launcher_app_glance_folder_create(const char *name, uint16_t num_apps,
+                                                     int16_t round_inset) {
+  char subtitle[APP_NAME_SIZE_BYTES];
+  snprintf(subtitle, sizeof(subtitle), "%u %s", (unsigned)num_apps, num_apps == 1 ? "app" : "apps");
+  return launcher_app_glance_label_create(name, subtitle, folder_icon_create(), round_inset);
 }

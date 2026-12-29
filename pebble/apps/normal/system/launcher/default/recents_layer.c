@@ -432,7 +432,7 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   const RecentsLayer *recents = (const RecentsLayer *)layer;
   const int16_t width = layer->bounds.size.w;
   const int16_t menu_top = prv_menu_top(recents);
-  const int16_t bottom = PBL_MAX(menu_top, STICKY_H);
+  const int16_t bottom = recents->hidden ? STICKY_H : PBL_MAX(menu_top, STICKY_H);
   // Black, or white in dark mode
   const GColor line_color = system_theme_get_fg_color();
   const int32_t curve = prv_curve(bottom);
@@ -441,7 +441,7 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   const GRect saved_clip = ctx->draw_state.clip_box;
   const GRect header = GRect(0, 0, width, bottom);
   grect_clip(&ctx->draw_state.clip_box, &header);
-  if (menu_top >= STICKY_H) {
+  if (menu_top >= STICKY_H && !recents->hidden) {
     prv_draw_content(recents, ctx, bottom, curve);
   } else {
     prv_draw_sticky(recents, ctx);
@@ -467,7 +467,7 @@ static bool prv_can_preview(const RecentsLayer *recents) {
   // The first row, at half of the display, leaves enough for one app
   return recents->count > 1;
 #else
-  return true;
+  return !recents->hidden;
 #endif
 }
 
@@ -909,6 +909,9 @@ static KinoReel *prv_load_icon(const AppMenuNode *node) {
 }
 
 static void prv_load_cards(RecentsLayer *recents, AppMenuDataSource *data_source) {
+  if (recents->hidden) {
+    return;
+  }
   const uint16_t num_apps = app_menu_data_source_get_count(data_source);
   for (size_t i = 0; i < recent_apps_count(); i++) {
     RecentAppInfo info;
@@ -935,18 +938,24 @@ static void prv_load_cards(RecentsLayer *recents, AppMenuDataSource *data_source
   }
 }
 
+//! Share the touches between the cards, if there are any, and the menu
+static void prv_take_touch(RecentsLayer *recents) {
+  if (recents->count > 0) {
+    layer_set_contains_point_override(&recents->layer, prv_contains_point);
+    layer_set_contains_point_override(&recents->menu->container_layer, prv_menu_contains_point);
+    prv_set_touch(recents, true);
+  }
+}
+
 void recents_layer_attach_menu(RecentsLayer *recents) {
-  LauncherMenuLayer *menu = recents->menu;
 #if !PBL_ROUND
+  LauncherMenuLayer *menu = recents->menu;
   // The menu is below the time, so it has less room
   GRect menu_frame = menu->menu_layer.scroll_layer.layer.frame;
   menu_frame.size.h -= REST_MIN;
   scroll_layer_set_frame(&menu->menu_layer.scroll_layer, menu_frame);
 #endif
-  if (recents->count > 0) {
-    layer_set_contains_point_override(&menu->container_layer, prv_menu_contains_point);
-    prv_set_touch(recents, true);
-  }
+  prv_take_touch(recents);
   if (recents->open) {
     prv_hide_menu_highlight(recents, true);
   }
@@ -954,8 +963,8 @@ void recents_layer_attach_menu(RecentsLayer *recents) {
 }
 
 void recents_layer_init(RecentsLayer *recents, LauncherMenuLayer *menu,
-                        AppMenuDataSource *data_source) {
-  *recents = (RecentsLayer){.menu = menu};
+                        AppMenuDataSource *data_source, bool hidden) {
+  *recents = (RecentsLayer){.menu = menu, .hidden = hidden};
   layer_init(&recents->layer, &menu->container_layer.frame);
   layer_set_update_proc(&recents->layer, prv_update_proc);
   prv_load_cards(recents, data_source);
@@ -963,10 +972,35 @@ void recents_layer_init(RecentsLayer *recents, LauncherMenuLayer *menu,
   if (prv_wants_preview(recents)) {
     recents->preview_amount = HUNDRED;
   }
-  if (recents->count > 0) {
-    layer_set_contains_point_override(&recents->layer, prv_contains_point);
-  }
   recents_layer_attach_menu(recents);
+}
+
+//! Without cards the menu has all the touches
+static void prv_release_touch(RecentsLayer *recents) {
+  prv_set_touch(recents, false);
+  layer_set_contains_point_override(&recents->menu->container_layer, nullptr);
+  layer_set_contains_point_override(&recents->layer, prv_contains_no_point);
+}
+
+static void prv_free_cards(RecentsLayer *recents) {
+  for (size_t i = 0; i < recents->count; i++) {
+    kino_reel_destroy(recents->cards[i].icon);
+    app_free(recents->cards[i].thumb);
+  }
+  memset(recents->cards, 0, sizeof(recents->cards));
+  recents->count = 0;
+}
+
+void recents_layer_set_hidden(RecentsLayer *recents, AppMenuDataSource *data_source, bool hidden) {
+  if (recents->hidden == hidden) {
+    return;
+  }
+  recents->hidden = hidden;
+  prv_free_cards(recents);
+  prv_release_touch(recents);
+  prv_load_cards(recents, data_source);
+  prv_take_touch(recents);
+  prv_animate(recents);
 }
 
 void recents_layer_remove(RecentsLayer *recents, AppInstallId id) {
@@ -988,9 +1022,7 @@ void recents_layer_remove(RecentsLayer *recents, AppInstallId id) {
   recents->position = PBL_MIN(recents->position, recents->selected * HUNDRED);
   if (recents->count == 0) {
     prv_change_open(recents, false);
-    prv_set_touch(recents, false);
-    layer_set_contains_point_override(&recents->menu->container_layer, nullptr);
-    layer_set_contains_point_override(&recents->layer, prv_contains_no_point);
+    prv_release_touch(recents);
   }
   prv_animate(recents);
 }
@@ -1000,9 +1032,6 @@ void recents_layer_deinit(RecentsLayer *recents) {
     animation_unschedule(recents->animation);
   }
   prv_set_touch(recents, false);
-  for (size_t i = 0; i < recents->count; i++) {
-    kino_reel_destroy(recents->cards[i].icon);
-    app_free(recents->cards[i].thumb);
-  }
+  prv_free_cards(recents);
   layer_deinit(&recents->layer);
 }
