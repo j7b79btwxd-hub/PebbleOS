@@ -229,10 +229,9 @@ static void prv_draw_back(Layer *layer, GContext *ctx) {
 //! Middle of the Back button: half of the way down on Round 2, near the top on Time 2
 #define BACK_BUTTON_Y PBL_IF_ROUND_ELSE(130, 40)
 
-#define BACK_CIRCLE_X      PBL_IF_ROUND_ELSE(11, 8)
-#define BACK_CIRCLE_R      15
-#define BACK_CIRCLE_BORDER 2
-//! A finger needs more than the circle
+//! Middle of the x or the arrow
+#define BACK_ACTION_X PBL_IF_ROUND_ELSE(8, 5)
+//! A finger needs more than what is drawn
 #define BACK_TOUCH_R 26
 
 static GColor prv_accent(const PopupFrame *frame) {
@@ -245,38 +244,51 @@ static GPoint prv_back_center([[maybe_unused]] const PopupFrame *frame) {
   const GRect *bounds = &frame->front.bounds;
   if (display_orientation_is_left()) {
     // The display is upside down, so the button is on the other side
-    return GPoint(bounds->size.w - 1 - BACK_CIRCLE_X, bounds->size.h - 1 - BACK_BUTTON_Y);
+    return GPoint(bounds->size.w - 1 - BACK_ACTION_X, bounds->size.h - 1 - BACK_BUTTON_Y);
   }
 #endif
-  return GPoint(BACK_CIRCLE_X, BACK_BUTTON_Y);
+  return GPoint(BACK_ACTION_X, BACK_BUTTON_Y);
 }
 
-//! In a circle next to the Back button, cut by the edge of the display
+//! On a part of the frame next to the Back button, in the accent color
 static void prv_draw_back_action(const PopupFrame *frame, GContext *ctx) {
   const GPoint center = prv_back_center(frame);
   const int16_t x = center.x;
   const int16_t y = center.y;
+  const GRect box = popup_frame_get_box(frame);
+  const bool on_right = x > grect_center_point(&box).x;
+  const GColor color = PBL_IF_COLOR_ELSE(prv_accent(frame), GColorWhite);
+#if PBL_ROUND
+  const GPoint middle = grect_center_point(&box);
+  const uint16_t radius = box.size.w / 2;
+  const int32_t angle = on_right ? PBL_DEG_TO_TRIGANGLE(90) : PBL_DEG_TO_TRIGANGLE(270);
+  const int32_t half = PBL_DEG_TO_TRIGANGLE(13);
+  const int32_t line = PBL_DEG_TO_TRIGANGLE(1);
   graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_circle(ctx, GPoint(x, y), BACK_CIRCLE_R);
-  GColor glyph_color = GColorWhite;
-#if PBL_COLOR
-  if (system_theme_is_dark_mode()) {
-    // Black alone is lost there
-    const GColor accent = prv_accent(frame);
-    graphics_context_set_fill_color(ctx, accent);
-    graphics_fill_circle(ctx, GPoint(x, y), BACK_CIRCLE_R - BACK_CIRCLE_BORDER);
-    glyph_color = gcolor_legible_over(accent);
-  }
+  graphics_fill_radial_internal(ctx, middle, radius, radius + 2 * MARGIN, angle - half - line,
+                                angle + half + line);
+  graphics_context_set_fill_color(ctx, color);
+  graphics_fill_radial_internal(ctx, middle, radius + 2, radius + 2 * MARGIN, angle - half,
+                                angle + half);
+#else
+  const int16_t w = MARGIN - 1;
+  const GRect edge = GRect(on_right ? frame->front.bounds.size.w - w : 0, y - 18, w, 36);
+  const GRect outline = grect_inset(edge, GEdgeInsets(-2, 0));
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, &outline);
+  graphics_context_set_fill_color(ctx, color);
+  graphics_fill_rect(ctx, &edge);
 #endif
-  graphics_context_set_stroke_color(ctx, glyph_color);
+  graphics_context_set_stroke_color(ctx, gcolor_legible_over(color));
   graphics_context_set_stroke_width(ctx, 3);
+  const int16_t r = PBL_IF_ROUND_ELSE(4, 3);
   if (frame->back_action == PopupBackDelete) {
-    graphics_draw_line(ctx, GPoint(x - 6, y), GPoint(x + 6, y));
-    graphics_draw_line(ctx, GPoint(x - 6, y), GPoint(x - 1, y - 5));
-    graphics_draw_line(ctx, GPoint(x - 6, y), GPoint(x - 1, y + 5));
+    graphics_draw_line(ctx, GPoint(x - r, y), GPoint(x + r, y));
+    graphics_draw_line(ctx, GPoint(x - r, y), GPoint(x, y - r));
+    graphics_draw_line(ctx, GPoint(x - r, y), GPoint(x, y + r));
   } else {
-    graphics_draw_line(ctx, GPoint(x - 5, y - 5), GPoint(x + 5, y + 5));
-    graphics_draw_line(ctx, GPoint(x - 5, y + 5), GPoint(x + 5, y - 5));
+    graphics_draw_line(ctx, GPoint(x - r, y - r), GPoint(x + r, y + r));
+    graphics_draw_line(ctx, GPoint(x - r, y + r), GPoint(x + r, y - r));
   }
 }
 
