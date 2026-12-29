@@ -24,6 +24,7 @@
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
+#include <pebble/services/touch/edge_swipe.h>
 #include <pebble/shell/accent_colors.h>
 #include <pebble/shell/normal/app_idle_timeout.h>
 #include <pebble/shell/normal/watchface.h>
@@ -810,6 +811,15 @@ static void prv_window_load(Window *window) {
   pbl_wire_subscribe(&data->pref_change_subscriber);
 }
 
+// Not over the popups and the keyboard, which would be lost
+static void prv_window_appear([[maybe_unused]] Window *window) {
+  edge_swipe_set_app_allowed(true);
+}
+
+static void prv_window_disappear([[maybe_unused]] Window *window) {
+  edge_swipe_set_app_allowed(false);
+}
+
 static void prv_window_unload(Window *window) {
   LauncherAppWindowData *data = window_get_user_data(window);
 
@@ -847,6 +857,8 @@ static void prv_launcher_menu_window_push(void) {
   window_set_user_data(window, data);
   window_set_window_handlers(window, &(WindowHandlers){
                                        .load = prv_window_load,
+                                       .appear = prv_window_appear,
+                                       .disappear = prv_window_disappear,
                                        .unload = prv_window_unload,
                                      });
 

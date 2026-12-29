@@ -3,7 +3,9 @@
 
 #include <pbl/kernel/malloc.h>
 
+#include <pebble/apps/system/control_center.h>
 #include <pebble/apps/system_app_ids.h>
+#include <pebble/graphics/ui/input.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_install_types.h>
 #include <pebble/process_management/app_manager.h>
@@ -143,3 +145,24 @@ done:
   pbl_free(app_entry);
   return res;
 }
+
+#ifdef CONFIG_TOUCH_EDGE_SWIPES
+void shell_open_from_edge(bool top) {
+  graphics_input_haptic(GraphicsHaptic_TouchTick);
+  // The app comes from where the finger does
+  const CompositorTransition *transition =
+      top ? PBL_IF_RECT_ELSE(
+                compositor_slide_transition_app_get(false /* slide_up */),
+                compositor_port_hole_transition_app_get(CompositorTransitionDirectionDown))
+          : PBL_IF_RECT_ELSE(
+                compositor_shutter_transition_get(CompositorTransitionDirectionRight,
+                                                  ACTION_SHUTTER_COLOR),
+                compositor_port_hole_transition_app_get(CompositorTransitionDirectionRight));
+  app_manager_put_launch_app_event(&(AppLaunchEventConfig){
+    .id = top ? APP_ID_NOTIFICATIONS : APP_ID_CONTROL_CENTER,
+    .common.reason = APP_LAUNCH_USER,
+    .common.args = top ? nullptr : CONTROL_CENTER_ARGS_BACK_CLOSES,
+    .common.transition = transition,
+  });
+}
+#endif

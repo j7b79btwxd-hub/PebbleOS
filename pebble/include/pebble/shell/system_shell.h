@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <stdbool.h>
+
 #include <pebble/process_management/app_install_types.h>
 
 typedef struct CompositorTransition CompositorTransition;
@@ -16,3 +18,7 @@ const CompositorTransition *shell_get_close_compositor_animation(AppInstallId cu
 const CompositorTransition *shell_get_open_compositor_animation(AppInstallId current_app_id,
                                                                 AppInstallId next_app_id,
                                                                 const LaunchConfigCommon *config);
+
+//! Open the app of a swipe from an edge of the display.
+//! @param top True for the notifications, false for the control center on the left.
+void shell_open_from_edge(bool top);
