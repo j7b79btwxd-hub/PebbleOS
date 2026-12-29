@@ -13,7 +13,7 @@
 
 #define FILE_NAME "/launches"
 
-//! Last opened first
+//! Last opened or installed first
 static Uuid s_apps[LAUNCH_HISTORY_MAX];
 static size_t s_count;
 PBL_T_STATIC bool s_loaded;
@@ -85,6 +85,27 @@ void launch_history_record(const Uuid *uuid) {
   s_apps[0] = *uuid;
   pbl_mutex_unlock(&s_lock);
   if (changed) {
+    pbl_work_submit(&pbl_sys_workq, &s_store_work);
+  }
+}
+
+void launch_history_record_install(const Uuid *uuid) {
+  if (launch_history_rank(uuid) < 0) {
+    launch_history_record(uuid);
+  }
+}
+
+void launch_history_forget(const Uuid *uuid) {
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  prv_load();
+  const size_t index = prv_find(uuid);
+  const bool found = index < s_count;
+  if (found) {
+    s_count--;
+    memmove(&s_apps[index], &s_apps[index + 1], (s_count - index) * sizeof(s_apps[0]));
+  }
+  pbl_mutex_unlock(&s_lock);
+  if (found) {
     pbl_work_submit(&pbl_sys_workq, &s_store_work);
   }
 }

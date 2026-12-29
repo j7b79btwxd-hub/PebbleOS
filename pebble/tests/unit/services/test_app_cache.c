@@ -277,6 +277,20 @@ PBL_TEST(app_cache, frequent_app_outlives_newer_idle_app) {
   pbl_test_assert_eq(app1.id, app_cache_get_next_eviction());
 }
 
+PBL_TEST(app_cache, last_used_is_the_later_of_launch_and_install) {
+  pbl_realtime_set(100);
+  pbl_test_assert_eq(app_cache_add_entry(1, 10), 0);
+  pbl_realtime_set(200);
+  pbl_test_assert_eq(app_cache_add_entry(2, 10), 0);
+  pbl_realtime_set(300);
+  pbl_test_assert_eq(app_cache_app_launched(1), 0);
+  uint32_t times[3];
+  app_cache_get_last_used((const AppInstallId[]){1, 2, -5}, times, 3);
+  pbl_test_assert_eq(times[0], 300);
+  pbl_test_assert_eq(times[1], 200);
+  pbl_test_assert_eq(times[2], 0);
+}
+
 PBL_TEST(app_cache, clear) {
   // add all three
   pbl_test_assert_eq(0, app_cache_add_entry(app1.id, app1.size));

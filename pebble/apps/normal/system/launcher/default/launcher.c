@@ -25,6 +25,7 @@
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/launch_history.h>
 #include <pebble/process_state/app_state/app_state.h>
+#include <pebble/services/app_cache.h>
 #include <pebble/services/touch/edge_swipe.h>
 #include <pebble/shell/accent_colors.h>
 #include <pebble/shell/normal/app_idle_timeout.h>
@@ -175,19 +176,43 @@ typedef struct LauncherAppList {
   int watchfaces_index;
 } LauncherAppList;
 
-//! @return The place of a folder or an app in the order on show, or -1
-static int16_t prv_rank(const FolderStore *store, const FolderStoreKey *key) {
+//! @return For each app of the data source, its place among the last opened or installed ones, or
+//! -1 if neither is known. NULL if the rows have another order. To free with app_free().
+static int16_t *prv_load_recent_ranks(AppMenuDataSource *data_source, const FolderStore *store) {
   if (store->menu_order != MenuOrderRecent) {
-    return (int16_t)folder_store_rank(store, key);
+    return nullptr;
   }
-  Uuid uuid;
-  memcpy(&uuid, key, sizeof(uuid));
-  return (int16_t)launch_history_rank(&uuid);
+  const uint16_t count = app_menu_data_source_get_count(data_source);
+  int16_t *ranks = app_malloc_check((count + 1) * sizeof(*ranks));
+  AppInstallId *ids = app_malloc_check((count + 1) * sizeof(*ids));
+  uint32_t *times = app_malloc_check((count + 1) * sizeof(*times));
+  uint16_t i = 0;
+  for (ListNode *node = (ListNode *)data_source->list; node && i < count;
+       node = list_get_next(node), i++) {
+    const AppMenuNode *app = (const AppMenuNode *)node;
+    ranks[i] = (int16_t)launch_history_rank(&app->uuid);
+    ids[i] = app->install_id;
+  }
+
+  // What the history does not have is from before it was kept, so it comes after
+  app_cache_get_last_used(ids, times, count);
+  for (i = 0; i < count; i++) {
+    if (ranks[i] >= 0 || times[i] == 0) {
+      continue;
+    }
+    ranks[i] = LAUNCH_HISTORY_MAX;
+    for (uint16_t other = 0; other < count; other++) {
+      ranks[i] += (times[other] > times[i]) ? 1 : 0;
+    }
+  }
+  app_free(times);
+  app_free(ids);
+  return ranks;
 }
 
 //! Collect all apps (only_folder -1) or the apps in one folder. Watchfaces is set aside.
 static void prv_collect_apps(AppMenuDataSource *data_source, const FolderStore *store,
-                             int only_folder, LauncherAppList *out) {
+                             const int16_t *recent_ranks, int only_folder, LauncherAppList *out) {
   out->num_apps = 0;
   out->watchfaces_index = -1;
   const uint16_t count = app_menu_data_source_get_count(data_source);
@@ -209,7 +234,9 @@ static void prv_collect_apps(AppMenuDataSource *data_source, const FolderStore *
     // Inside a folder the apps have no folder of their own
     app->folder = (only_folder >= 0) ? -1 : (int8_t)folder;
     app->leads = only_folder < 0 && uuid_equal(&node->uuid, &s_notifications_app_uuid);
-    app->rank = prv_rank(store, (const FolderStoreKey *)&node->uuid);
+    app->rank = recent_ranks
+                    ? recent_ranks[i]
+                    : (int16_t)folder_store_rank(store, (const FolderStoreKey *)&node->uuid);
     out->list_index[out->num_apps] = i;
     out->num_apps++;
   }
@@ -255,19 +282,20 @@ static uint16_t prv_folder_app_count(AppMenuDataSource *data_source, const Folde
 
 //! @return The place of a folder in the order on show, or -1
 static int16_t prv_folder_rank(AppMenuDataSource *data_source, const FolderStore *store,
-                               uint16_t folder_index) {
-  if (store->menu_order != MenuOrderRecent) {
+                               const int16_t *recent_ranks, uint16_t folder_index) {
+  if (!recent_ranks) {
     const FolderStoreKey key = folder_store_folder_key(folder_index);
-    return prv_rank(store, &key);
+    return (int16_t)folder_store_rank(store, &key);
   }
   // It was opened when the last of its apps was
   int16_t first = -1;
+  const int16_t *next_rank = recent_ranks;
   for (ListNode *node = (ListNode *)data_source->list; node; node = list_get_next(node)) {
+    const int16_t rank = *next_rank++;
     const AppMenuNode *app = (const AppMenuNode *)node;
     if (folder_store_app_folder(store, (const uint8_t *)&app->uuid) != (int)folder_index) {
       continue;
     }
-    const int16_t rank = prv_rank(store, (const FolderStoreKey *)&app->uuid);
     if (rank >= 0 && (first < 0 || rank < first)) {
       first = rank;
     }
@@ -278,16 +306,18 @@ static int16_t prv_folder_rank(AppMenuDataSource *data_source, const FolderStore
 static void prv_build_root_rows(LauncherAppWindowData *data) {
   LauncherAppList *list = app_malloc_check(sizeof(*list));
   MenuRow *menu_rows = app_malloc_check(sizeof(MenuRow) * MENU_MAX_ROWS);
+  int16_t *recent_ranks = prv_load_recent_ranks(&data->app_menu_data_source, &data->store);
   MenuFolder folders[MENU_MAX_FOLDERS];
   memcpy(folders, data->store.folders, sizeof(folders));
   for (uint16_t i = 0; i < MENU_MAX_FOLDERS; i++) {
     // Its apps may be uninstalled, or not be back yet from the phone
     folders[i].used =
         folders[i].used && prv_folder_app_count(&data->app_menu_data_source, &data->store, i) > 0;
-    folders[i].rank = prv_folder_rank(&data->app_menu_data_source, &data->store, i);
+    folders[i].rank = prv_folder_rank(&data->app_menu_data_source, &data->store, recent_ranks, i);
   }
 
-  prv_collect_apps(&data->app_menu_data_source, &data->store, -1, list);
+  prv_collect_apps(&data->app_menu_data_source, &data->store, recent_ranks, -1, list);
+  app_free(recent_ranks);
   // The last row is for the button
   const size_t n = menu_build_rows(data->store.menu_order, list->apps, list->num_apps, folders,
                                    MENU_MAX_FOLDERS, menu_rows, MENU_MAX_ROWS - 1);
@@ -305,7 +335,9 @@ static void prv_build_folder_rows(LauncherFolderWindowData *data) {
   MenuRow *menu_rows = app_malloc_check(sizeof(MenuRow) * MENU_MAX_ROWS);
 
   const LauncherRowsContext *rc = &data->rows_context;
-  prv_collect_apps(rc->data_source, rc->store, data->folder_index, list);
+  int16_t *recent_ranks = prv_load_recent_ranks(rc->data_source, rc->store);
+  prv_collect_apps(rc->data_source, rc->store, recent_ranks, data->folder_index, list);
+  app_free(recent_ranks);
   // Only at the top of the launcher
   list->watchfaces_index = -1;
   const size_t n = menu_build_rows(rc->store->menu_order, list->apps, list->num_apps, NULL, 0,

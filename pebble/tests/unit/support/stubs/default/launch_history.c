@@ -8,6 +8,12 @@
 void PBL_WEAK launch_history_record(const Uuid *uuid) {
 }
 
+void PBL_WEAK launch_history_record_install(const Uuid *uuid) {
+}
+
+void PBL_WEAK launch_history_forget(const Uuid *uuid) {
+}
+
 int PBL_WEAK launch_history_rank(const Uuid *uuid) {
   return -1;
 }
