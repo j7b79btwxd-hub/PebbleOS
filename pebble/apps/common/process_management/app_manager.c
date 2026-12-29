@@ -479,6 +479,11 @@ static void prv_app_cleanup(void) {
   // Back button may have been held down when this app quits.
   launcher_cancel_force_quit();
 
+  if (s_app_task_context.app_md == lock_app_get_app_info()) {
+    // A notification hides while the passcode is asked from it
+    modal_manager_set_hidden(ModalPriorityNotification, false);
+  }
+
   // Always notify the phone that the application is not running
   app_run_state_send_update(&s_app_task_context.app_md->uuid, NOT_RUNNING);
 
