@@ -59,3 +59,9 @@ pebble_unit_test(test_folder_store
     pebble/apps/normal/system/launcher/default/folder_store.c
     pebble/apps/normal/system/launcher/default/menu_model.c
 )
+
+pebble_unit_test(test_menu_order
+  SOURCES
+    pebble/apps/normal/system/launcher/default/folder_store.c
+    pebble/apps/normal/system/launcher/default/menu_model.c
+)

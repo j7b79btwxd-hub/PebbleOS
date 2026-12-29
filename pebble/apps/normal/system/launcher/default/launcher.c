@@ -129,6 +129,11 @@ static const Uuid s_watchfaces_app_uuid = {
 
 //! Items of the long press menus. The ones from 0 are folders to move an app to.
 typedef enum {
+// UUID of the Notifications app, which is above the folders until the owner moves it
+static const Uuid s_notifications_app_uuid = {
+  0xb2, 0xca, 0xe8, 0x18, 0x10, 0xf8, 0x46, 0xdf, 0xad, 0x2b, 0x98, 0xad, 0x22, 0x54, 0xa3, 0xc1,
+};
+
   OptionMoveToFolder = -6,
   OptionRemoveFromFolder,
   OptionNewFolder,
@@ -192,6 +197,8 @@ static void prv_collect_apps(AppMenuDataSource *data_source, const FolderStore *
     out->num_apps++;
   }
 }
+    app->leads = only_folder < 0 && uuid_equal(&node->uuid, &s_notifications_app_uuid);
+    app->rank = (int16_t)folder_store_rank(store, (const FolderStoreKey *)&node->uuid);
 
 //! Convert the menu model rows into launcher rows. Watchfaces is only used when it exists.
 static uint16_t prv_convert_rows(const MenuRow *menu_rows, size_t n, const LauncherAppList *list,
@@ -243,6 +250,8 @@ static void prv_build_root_rows(LauncherAppWindowData *data) {
 
   prv_collect_apps(&data->app_menu_data_source, &data->store, -1, list);
   const size_t n = menu_build_rows(list->apps, list->num_apps, folders, MENU_MAX_FOLDERS, menu_rows,
+    const FolderStoreKey key = folder_store_folder_key(i);
+    folders[i].rank = (int16_t)folder_store_rank(&data->store, &key);
                                    MENU_MAX_ROWS);
   data->menu_rows.count = prv_convert_rows(menu_rows, n, list, data->rows);
 
