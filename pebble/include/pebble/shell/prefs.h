@@ -125,6 +125,12 @@ typedef enum KeyboardLayout {
 KeyboardLayout shell_prefs_get_keyboard_layout(void);
 void shell_prefs_set_keyboard_layout(KeyboardLayout layout);
 
+//! How many recent apps the launcher keeps, 0 for none
+#define RECENT_APPS_COUNT_MAX     8
+#define RECENT_APPS_COUNT_DEFAULT 5
+uint8_t shell_prefs_get_recent_apps_count(void);
+void shell_prefs_set_recent_apps_count(uint8_t count);
+
 // Shape of the edge under the header of the launcher and of popups.
 bool shell_prefs_get_rounded_separator(void);
 void shell_prefs_set_rounded_separator(bool rounded);

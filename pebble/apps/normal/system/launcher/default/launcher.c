@@ -1137,7 +1137,8 @@ static void prv_window_load(Window *window) {
 
   // The launcher always opens on its first app, with the recent apps above it
   RecentsLayer *recents = &data->recents;
-  recents_layer_init(recents, launcher_menu_layer, data_source, false /* hidden */);
+  recents_layer_init(recents, launcher_menu_layer, data_source,
+                     shell_prefs_get_recent_apps_count() == 0);
   recents->open_changed = prv_recents_open_changed;
   recents->back = prv_open_control_center;
   recents->card_options = prv_open_card_options;
