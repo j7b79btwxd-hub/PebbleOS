@@ -146,13 +146,15 @@ void light_handle_motion(void);
 //! Light the display because the watch moved. The caller checks that the mode allows it.
 void light_motion_wake(void);
 
-//! Let the running app light the display, at the minimum brightness, in modes that keep it dark.
+//! Let the running app light the display, at the minimum brightness, in modes that keep it dark
+//! or with the backlight disabled.
 //! Ends with the app.
 void light_set_lit_in_dark_modes(bool lit);
 
 //! Show an intensity while the user chooses one, whatever the mode, the settings and the ambient
 //! light are. Ends with the app.
-//! @param intensity 1 to 100 percent, or 0 to go back to the normal brightness
+//! @param intensity 1 to 100 percent, LIGHT_PREVIEW_OFF, or 0 to go back to the normal brightness
+#define LIGHT_PREVIEW_OFF 255
 void light_set_preview(uint8_t intensity);
 
 //! Get the intensities that look different on this backlight, from the dimmest to the brightest.
@@ -161,11 +163,17 @@ void light_set_preview(uint8_t intensity);
 //! @return How many there are, at least 1
 uint8_t light_get_levels(uint8_t *levels, uint8_t max_levels);
 
-//! @return True if the backlight can show levels between the ones it has
+//! Same as light_get_levels(), but only the levels that the backlight has by itself
+uint8_t light_get_hardware_levels(uint8_t *levels, uint8_t max_levels);
+
+//! @return The light that an intensity gives, in percent of the brightest one
+uint8_t light_get_output_percent(uint8_t intensity);
+
+//! @return True if the backlight can show levels between and below the ones it has
 bool light_can_set_fine_levels(void);
 
-//! Show levels between the ones of the backlight, by switching quickly between two of them. It may
-//! flicker, and uses more battery.
+//! Show levels between and below the ones of the backlight, by switching quickly between two of
+//! them. It may flicker, and uses more battery.
 void light_set_fine_levels(bool enable);
 
 //! @internal

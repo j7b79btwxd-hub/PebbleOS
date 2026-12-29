@@ -14,7 +14,7 @@ static int s_ret;
 static int s_sets;
 static uint8_t s_brightness;
 static int s_refreshes;
-static bool s_dither;
+static uint16_t s_dithered;
 static uint32_t s_color;
 
 static int prv_init(const struct pbl_backlight *bl) {
@@ -46,10 +46,14 @@ static int prv_set_color(const struct pbl_backlight *bl, uint32_t rgb_color) {
   return s_ret;
 }
 
-static int prv_set_dither(const struct pbl_backlight *bl, bool enable) {
+static int prv_set_dithered(const struct pbl_backlight *bl, uint16_t brightness) {
   pbl_mutex_assert_held(&bl->state->lock, true);
-  s_dither = enable;
+  s_dithered = brightness;
   return s_ret;
+}
+
+static uint16_t prv_get_dithered_level(const struct pbl_backlight *bl, uint16_t brightness) {
+  return brightness / 2U;
 }
 
 static const struct pbl_backlight_ops s_ops = {
@@ -57,7 +61,8 @@ static const struct pbl_backlight_ops s_ops = {
   .set_brightness = prv_set_brightness,
   .get_level = prv_get_level,
   .refresh = prv_refresh,
-  .set_dither = prv_set_dither,
+  .set_dithered = prv_set_dithered,
+  .get_dithered_level = prv_get_dithered_level,
   .set_color = prv_set_color,
 };
 
@@ -83,7 +88,7 @@ PBL_TEST_SETUP(backlight) {
   s_sets = 0;
   s_brightness = 0;
   s_refreshes = 0;
-  s_dither = false;
+  s_dithered = 0;
   s_color = 0;
 }
 
@@ -170,14 +175,19 @@ PBL_TEST(backlight, color_unsupported) {
 
 PBL_TEST(backlight, dither) {
   pbl_test_assert(pbl_backlight_can_dither(&s_bl));
-  pbl_test_assert_eq(pbl_backlight_set_dither(&s_bl, true), -ENODEV);
+  pbl_test_assert_eq(pbl_backlight_set_dithered(&s_bl, 150), -ENODEV);
   pbl_test_assert_eq(pbl_device_init(&s_bl.dev), 0);
-  pbl_test_assert_eq(pbl_backlight_set_dither(&s_bl, true), 0);
-  pbl_test_assert(s_dither);
+  pbl_test_assert_eq(pbl_backlight_set_dithered(&s_bl, 150), 0);
+  pbl_test_assert_eq(s_dithered, 150);
+  pbl_test_assert_eq(s_bl_backlight_state.brightness, 2);
+  pbl_test_assert_eq(pbl_backlight_set_dithered(&s_bl, 20000), 0);
+  pbl_test_assert_eq(s_dithered, PBL_BACKLIGHT_DITHERED_MAX);
+  pbl_test_assert_eq(pbl_backlight_get_dithered_level(&s_bl, 20000),
+                     PBL_BACKLIGHT_DITHERED_MAX / 2U);
 
   pbl_test_assert(!pbl_backlight_can_dither(&s_min));
   pbl_test_assert_eq(pbl_device_init(&s_min.dev), 0);
-  pbl_test_assert_eq(pbl_backlight_set_dither(&s_min, true), -ENOTSUP);
+  pbl_test_assert_eq(pbl_backlight_set_dithered(&s_min, 150), -ENOTSUP);
 }
 
 PBL_TEST(backlight, not_ready) {

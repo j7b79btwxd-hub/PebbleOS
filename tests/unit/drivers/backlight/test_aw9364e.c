@@ -61,7 +61,8 @@ void pbl_timer_init(struct pbl_timer *timer, pbl_timer_fn_t fn) {
 
 void pbl_timer_start(struct pbl_timer *timer, pbl_timeout_t delay) {
   s_timer = timer;
-  s_timer_us = s_now_us + delay.ticks * 1000000U / PBL_TICK_HZ;
+  // In whole milliseconds, as on the watch
+  s_timer_us = s_now_us + (uint32_t)PBL_DIV_ROUND_CLOSEST(delay.ticks * 1000U, PBL_TICK_HZ) * 1000U;
 }
 
 void pbl_timer_stop(struct pbl_timer *timer) {
@@ -131,44 +132,45 @@ PBL_TEST(aw9364e, steps_without_dither) {
 }
 
 PBL_TEST(aw9364e, dither_keeps_the_steps) {
-  pbl_test_assert_eq(pbl_backlight_set_dither(BL, true), 0);
-  pbl_test_assert_eq(s_pulses, 0);
-  pbl_test_assert_eq(pbl_backlight_set_brightness(BL, 6), 0);
-  pbl_test_assert_eq(s_pulses, 16);
-  pbl_test_assert(!s_timer);
-  pbl_test_assert_eq(pbl_backlight_set_brightness(BL, 12), 0);
-  pbl_test_assert_eq(s_pulses, 15);
-  pbl_test_assert(!s_timer);
+  for (uint8_t step = 1; step <= 4; step++) {
+    pbl_test_assert_eq(pbl_backlight_set_dithered(BL, step * 625U), 0);
+    pbl_test_assert_eq(s_pulses, 17 - step);
+    pbl_test_assert(!s_timer);
+  }
 }
 
-PBL_TEST(aw9364e, dither_is_between_the_steps_and_never_dark) {
-  pbl_test_assert_eq(pbl_backlight_set_dither(BL, true), 0);
+PBL_TEST(aw9364e, dither_shows_the_slider_levels) {
+  // Intensities of light_get_levels(), with a ceiling of 25%
+  static const uint8_t s_curve[] = {7,  10, 13, 15, 18, 21, 24, 28, 31, 33,
+                                    39, 42, 48, 53, 58, 67, 72, 81, 89, 100};
   uint32_t last = 0;
-  uint8_t last_level = 0;
-  int num_levels = 0;
-  // What a ceiling of 25% leaves
-  for (uint8_t brightness = 1; brightness <= 25; brightness++) {
-    pbl_test_assert_eq(pbl_backlight_set_brightness(BL, brightness), 0);
-    const uint8_t level = pbl_backlight_get_level(BL, brightness);
+  uint16_t last_level = 0;
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_curve); i++) {
+    const uint16_t brightness = s_curve[i] * 25U;
+    const uint16_t level = pbl_backlight_get_dithered_level(BL, brightness);
+    pbl_test_assert(level > last_level);
+    pbl_test_assert_eq(pbl_backlight_set_dithered(BL, brightness), 0);
     const uint32_t average = prv_measure();
-    if (level != last_level) {
-      pbl_test_assert(average > last + 10);
-      num_levels++;
+    pbl_test_assert(average > last);
+    // Close to what the level says, in 18ths of a step
+    const uint32_t expected = level * 100U / 18U;
+    pbl_test_assert(average + 12U >= expected && average <= expected + 12U);
+    if (level > 18U) {
+      // Dark for the end of each shutdown only
+      pbl_test_assert(s_level_us[0] < 70000U);
     }
-    pbl_test_assert(average <= level * 100U / 3U + 1);
-    // The current stops for the end of each shutdown only, longer here as the ticks round up
-    pbl_test_assert(s_level_us[0] < 130000U);
     last = average;
     last_level = level;
   }
-  pbl_test_assert_eq(num_levels, 10);
   pbl_test_assert_eq(last, 400);
 }
 
 PBL_TEST(aw9364e, dither_can_stop_at_any_time) {
-  for (uint32_t ms = 0; ms < 20; ms++) {
-    pbl_test_assert_eq(pbl_backlight_set_dither(BL, true), 0);
-    pbl_test_assert_eq(pbl_backlight_set_brightness(BL, 8), 0);
+  // Between the steps, then below them with and without time on the step
+  static const uint16_t s_levels[] = {800, 375, 175};
+  for (uint32_t i = 0; i < 60; i++) {
+    const uint32_t ms = i / 3;
+    pbl_test_assert_eq(pbl_backlight_set_dithered(BL, s_levels[i % 3]), 0);
     pbl_test_assert(s_timer != nullptr);
     prv_run(ms * 1000U + 500U);
     switch (ms % 4) {
@@ -181,12 +183,11 @@ PBL_TEST(aw9364e, dither_can_stop_at_any_time) {
         pbl_test_assert_eq(s_pulses, 13);
         break;
       case 2:
-        // Back to the step it was made from
-        pbl_test_assert_eq(pbl_backlight_set_dither(BL, false), 0);
-        pbl_test_assert_eq(s_pulses, 15);
+        pbl_test_assert_eq(pbl_backlight_set_dithered(BL, 625), 0);
+        pbl_test_assert_eq(s_pulses, 16);
         break;
       default:
-        pbl_test_assert_eq(pbl_backlight_set_brightness(BL, 0), 0);
+        pbl_test_assert_eq(pbl_backlight_set_dithered(BL, 0), 0);
         prv_run(1000);
         pbl_test_assert_eq(s_pulses, 0);
         break;

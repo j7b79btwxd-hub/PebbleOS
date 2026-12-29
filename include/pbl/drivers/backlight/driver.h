@@ -35,8 +35,10 @@ struct pbl_backlight_ops {
   uint8_t (*get_level)(const struct pbl_backlight *bl, uint8_t brightness);
   /** Optional. Re-apply the state to the hardware. */
   int (*refresh)(const struct pbl_backlight *bl);
-  /** Optional. Turn dithering between hardware levels on or off, see pbl_backlight_set_dither(). */
-  int (*set_dither)(const struct pbl_backlight *bl, bool enable);
+  /** Optional, with get_dithered_level. See pbl_backlight_set_dithered(). */
+  int (*set_dithered)(const struct pbl_backlight *bl, uint16_t brightness);
+  /** Optional, with set_dithered. See pbl_backlight_get_dithered_level(). */
+  uint16_t (*get_dithered_level)(const struct pbl_backlight *bl, uint16_t brightness);
   /** Optional. Apply @p rgb_color; the state still holds the previous one. */
   int (*set_color)(const struct pbl_backlight *bl, uint32_t rgb_color);
 };

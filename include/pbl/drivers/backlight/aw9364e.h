@@ -27,9 +27,9 @@ enum pbl_backlight_aw9364e_phase {
   PBL_BACKLIGHT_AW9364E_STEADY,
   /** On the brighter step. */
   PBL_BACKLIGHT_AW9364E_HIGH,
-  /** On the dimmer step. */
+  /** On the dimmer step, for levels above the dimmest one. */
   PBL_BACKLIGHT_AW9364E_LOW,
-  /** Still on the dimmer step, shutting down to go back to the brighter one. */
+  /** Shutting down to go back to the brighter step. The LED still drives for 2.5 ms. */
   PBL_BACKLIGHT_AW9364E_RESTART,
 };
 
@@ -37,10 +37,8 @@ enum pbl_backlight_aw9364e_phase {
 struct pbl_backlight_aw9364e_state {
   /** Pulse count latched by the chip, 0 if shut down. */
   uint8_t pulse_count;
-  /** Level shown, see pbl_backlight_get_level(). */
-  uint8_t level;
-  /** Levels between the steps are used. */
-  bool dither;
+  /** Level shown, in 18ths of a step. */
+  uint16_t level;
   /** Phase of the cycle, changed by the timer. */
   enum pbl_backlight_aw9364e_phase phase;
   /** Ends the phase. */

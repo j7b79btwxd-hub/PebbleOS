@@ -79,11 +79,19 @@ uint8_t pbl_backlight_get_level(const struct pbl_backlight *bl, uint8_t brightne
 }
 
 bool pbl_backlight_can_dither(const struct pbl_backlight *bl) {
-  return false;
+  return true;
 }
 
-int pbl_backlight_set_dither(const struct pbl_backlight *bl, bool enable) {
+//! Last dithered brightness, 0 if none
+static uint16_t s_dithered;
+
+int pbl_backlight_set_dithered(const struct pbl_backlight *bl, uint16_t brightness) {
+  s_dithered = brightness;
   return 0;
+}
+
+uint16_t pbl_backlight_get_dithered_level(const struct pbl_backlight *bl, uint16_t brightness) {
+  return brightness;
 }
 
 int pbl_backlight_refresh(const struct pbl_backlight *bl) {
@@ -658,6 +666,35 @@ PBL_TEST(light, preview_lights_a_dark_mode_until_the_app_ends) {
   s_mode_brightness = ModeBrightnessAuto;
 }
 
+PBL_TEST(light, app_lights_a_disabled_backlight) {
+  backlight_set_enabled(false);
+  light_enable_interaction(true);
+  pbl_test_assert(!light_is_on());
+  light_set_lit_in_dark_modes(true);
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 1);
+  light_set_lit_in_dark_modes(false);
+  pbl_test_assert(!light_is_on());
+  backlight_set_enabled(true);
+}
+
+PBL_TEST(light, preview_off_is_dark_until_cleared) {
+  light_set_preview(48);
+  pbl_test_assert(light_is_on());
+  light_set_preview(LIGHT_PREVIEW_OFF);
+  pbl_test_assert(!light_is_on());
+  light_button_pressed();
+  light_button_released();
+  pbl_test_assert(!light_is_on());
+  light_set_preview(24);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 24);
+  light_set_preview(LIGHT_PREVIEW_OFF);
+  light_set_preview(0);
+  light_button_pressed();
+  pbl_test_assert(light_is_on());
+  light_button_released();
+}
+
 PBL_TEST(light, levels_are_the_ones_of_the_hardware) {
   uint8_t levels[20];
   // 16 levels, of which the ceiling of 25% leaves 4
@@ -673,4 +710,29 @@ PBL_TEST(light, levels_are_the_ones_of_the_hardware) {
   pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), 20);
   pbl_test_assert_eq(levels[0], 5);
   pbl_test_assert_eq(levels[19], 100);
+}
+
+PBL_TEST(light, fine_levels) {
+  uint8_t levels[20];
+  s_hw_levels = 16;
+  light_set_preview(100);
+  s_dithered = 0;
+  // Applied at once
+  light_set_fine_levels(true);
+  pbl_test_assert_eq(s_dithered, 2500);
+  light_set_preview(7);
+  pbl_test_assert_eq(s_dithered, 175);
+  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), 20);
+  pbl_test_assert_eq(levels[0], 7);
+  pbl_test_assert_eq(levels[19], 100);
+  pbl_test_assert_eq(light_get_output_percent(7), 7);
+  pbl_test_assert_eq(light_get_hardware_levels(levels, PBL_ARRAY_SIZE(levels)), 4);
+
+  light_set_fine_levels(false);
+  s_dithered = 0;
+  light_set_preview(48);
+  pbl_test_assert_eq(s_dithered, 0);
+  pbl_test_assert_eq(light_get_output_percent(48), 50);
+  light_set_preview(0);
+  s_hw_levels = 0;
 }
