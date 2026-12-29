@@ -33,6 +33,7 @@ typedef enum {
   ROW_DOUBLE_SELECT,
   ROW_DOUBLE_DOWN,
   ROW_DOUBLE_BACK,
+  ROW_DOUBLE_BACK_IN_APPS, //!< On or off
   ROW_HOLD_UP,
   ROW_HOLD_SELECT,
   ROW_HOLD_DOWN,
@@ -85,6 +86,8 @@ static const char *s_row_titles[NUM_ROWS] = {
   [ROW_DOUBLE_DOWN] = pbl_i18n_noop("Double Tap Down"),
   /// Shown in Quick Launch Settings as the title of the double tap back button option.
   [ROW_DOUBLE_BACK] = pbl_i18n_noop("Double Tap Back"),
+  /// Shown in Quick Launch Settings as the title of the option to double tap back in every app.
+  [ROW_DOUBLE_BACK_IN_APPS] = pbl_i18n_noop("Double Back in Apps"),
   /// Shown in Quick Launch Settings as the title of the hold up button quick launch option.
   [ROW_HOLD_UP] = pbl_i18n_noop("Hold Up"),
   /// Shown in Quick Launch Settings as the title of the hold center button quick launch option.
@@ -130,6 +133,11 @@ static void prv_deinit_cb(SettingsCallbacks *context) {
 
 static void prv_update_app_names(QuickLaunchData *data) {
   for (int row = 0; row < NUM_ROWS; row++) {
+    if (row == ROW_DOUBLE_BACK_IN_APPS) {
+      pbl_i18n_get_with_buffer(quick_launch_double_back_in_apps_is_enabled() ? "On" : "Off",
+                               data->app_names[row], APP_NAME_SIZE_BYTES);
+      continue;
+    }
     prv_get_subtitle_string(quick_launch_press_get_app(s_rows[row].button, s_rows[row].press), data,
                             data->app_names[row], APP_NAME_SIZE_BYTES);
   }
@@ -197,6 +205,12 @@ static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
   PBL_ASSERTN(row < NUM_ROWS);
 
   QuickLaunchData *data = (QuickLaunchData *)context;
+  if (row == ROW_DOUBLE_BACK_IN_APPS) {
+    quick_launch_double_back_in_apps_set_enabled(!quick_launch_double_back_in_apps_is_enabled());
+    prv_update_app_names(data);
+    settings_menu_mark_dirty(SettingsMenuItemQuickLaunch);
+    return;
+  }
   data->button = s_rows[row].button;
   data->press = s_rows[row].press;
   prv_category_menu_push(data);
