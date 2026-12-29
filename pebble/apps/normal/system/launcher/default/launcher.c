@@ -21,6 +21,7 @@
 #include <pebble/apps/system/launcher/default/app_glance.h>
 #include <pebble/apps/system/launcher/default/launcher.h>
 #include <pebble/apps/system/launcher/default/menu_layer.h>
+#include <pebble/graphics/ui/input.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
@@ -672,8 +673,8 @@ static void prv_recents_back([[maybe_unused]] ClickRecognizerRef recognizer, voi
 
 static void prv_recents_long_select([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
   RecentsLayer *recents = context;
-  hold_effect_stop(&recents->hold);
-  recents->card_options(recents->selected, recents->context);
+  graphics_input_haptic(GraphicsHaptic_TouchTick);
+  recents_layer_open_options(recents, recents->selected);
 }
 
 static void prv_recents_select_down([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
@@ -683,7 +684,7 @@ static void prv_recents_select_down([[maybe_unused]] ClickRecognizerRef recogniz
 }
 
 static void prv_recents_select_up([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
-  hold_effect_stop(&((RecentsLayer *)context)->hold);
+  hold_effect_release(&((RecentsLayer *)context)->hold);
 }
 
 static void prv_recents_click_config([[maybe_unused]] void *context) {

@@ -88,5 +88,8 @@ void recents_layer_step(RecentsLayer *recents, bool older);
 //! Leave more room above the menu while its first row is selected
 void recents_layer_set_menu_at_top(RecentsLayer *recents, bool at_top);
 
+//! A card was held for long enough: open its options, once it has its normal size again
+void recents_layer_open_options(RecentsLayer *recents, uint8_t card);
+
 //! Launch the app of the selected card
 void recents_layer_launch_selected(RecentsLayer *recents);

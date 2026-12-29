@@ -12,6 +12,7 @@
 #include <pebble/apps/system/launcher/default/app_glance_service.h>
 #include <pebble/apps/system/launcher/default/menu_layer.h>
 #include <pebble/graphics/ui/content_indicator.h>
+#include <pebble/graphics/ui/input.h>
 #include <pebble/graphics/ui/menu_layer_private.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/process_manager.h>
@@ -21,6 +22,8 @@
 #include <resource/resource_ids.auto.h>
 
 #define LAUNCHER_MENU_LAYER_CONTENT_INDICATOR_LAYER_HEIGHT (32)
+//! How far the highlight of a held row grows, on both sides
+#define HOLD_GROW                            10
 #define LAUNCHER_MENU_LAYER_GENERIC_APP_ICON (RESOURCE_ID_MENU_LAYER_GENERIC_WATCHAPP_ICON)
 
 ////////////////////////
@@ -89,32 +92,44 @@ static AppMenuNode *prv_node_for_row(LauncherMenuLayer *launcher_menu_layer, uin
   return (AppMenuNode *)list_get_at((ListNode *)data_source->list, rows->rows[row].index);
 }
 
-static void prv_menu_layer_select_long([[maybe_unused]] MenuLayer *menu_layer,
-                                       MenuIndex *cell_index, void *context) {
+static void prv_open_options(void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
-  hold_effect_stop(&launcher_menu_layer->hold);
+  const uint16_t row = launcher_menu_layer->held_row;
   const LauncherMenuRows *rows = launcher_menu_layer->rows;
   if (!rows) {
     return;
   }
-  if (prv_row_is_folder(launcher_menu_layer, cell_index->row)) {
+  if (prv_row_is_folder(launcher_menu_layer, row)) {
     if (rows->folder_options) {
-      rows->folder_options(rows->rows[cell_index->row].index, rows->context);
+      rows->folder_options(rows->rows[row].index, rows->context);
     }
     return;
   }
   if (!rows->app_options) {
     return;
   }
-  if (!prv_node_for_row(launcher_menu_layer, cell_index->row)) {
+  if (!prv_node_for_row(launcher_menu_layer, row)) {
     return;
   }
-  rows->app_options(rows->rows[cell_index->row].index, rows->context);
+  rows->app_options(rows->rows[row].index, rows->context);
+}
+
+static void prv_menu_layer_select_long(MenuLayer *menu_layer, MenuIndex *cell_index,
+                                       void *context) {
+  LauncherMenuLayer *launcher_menu_layer = context;
+  launcher_menu_layer->held_row = cell_index->row;
+  if (launcher_menu_layer->held_by_button) {
+    // A touch already did it
+    graphics_input_haptic(GraphicsHaptic_TouchTick);
+  }
+  hold_effect_fire(&launcher_menu_layer->hold, menu_layer_get_layer(menu_layer), prv_open_options,
+                   launcher_menu_layer);
 }
 
 static void prv_menu_layer_select([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_index,
                                   void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
+  hold_effect_stop(&launcher_menu_layer->hold);
   if (prv_row_is_folder(launcher_menu_layer, cell_index->row)) {
     const LauncherMenuRows *rows = launcher_menu_layer->rows;
     if (rows->open_folder) {
@@ -180,6 +195,38 @@ static int16_t prv_round_inset([[maybe_unused]] const LauncherMenuLayer *launche
 #endif
 }
 
+//! Highlight of a row that is held down without being selected
+static GColor prv_held_color(void) {
+  return system_theme_is_dark_mode() ? GColorDarkGray : GColorLightGray;
+}
+
+int16_t launcher_menu_layer_get_hold_growth(const LauncherMenuLayer *launcher_menu_layer,
+                                            uint16_t row) {
+  return (row == launcher_menu_layer->held_row) ? HOLD_GROW * launcher_menu_layer->hold.amount / 100
+                                                : 0;
+}
+
+//! Above and below the held row, over the rows next to it
+static void prv_draw_hold(Layer *layer, GContext *ctx) {
+  const LauncherMenuLayer *launcher_menu_layer =
+      PBL_CONTAINER_OF(layer, LauncherMenuLayer, hold_layer);
+  const int16_t grow =
+      launcher_menu_layer_get_hold_growth(launcher_menu_layer, launcher_menu_layer->held_row);
+  if (grow == 0) {
+    return;
+  }
+  const MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
+  const bool selected = menu_layer->selection.index.row == launcher_menu_layer->held_row;
+  const int16_t offset_y =
+      scroll_layer_get_content_offset((ScrollLayer *)&menu_layer->scroll_layer).y;
+  const int16_t w = layer->bounds.size.w;
+  const int16_t top = launcher_menu_layer->held_y + offset_y;
+  graphics_context_set_fill_color(
+      ctx, selected ? menu_layer->highlight_colors[MenuLayerColorBackground] : prv_held_color());
+  graphics_fill_rect(ctx, &GRect(0, top - grow, w, grow));
+  graphics_fill_rect(ctx, &GRect(0, top + launcher_menu_layer->held_h, w, grow));
+}
+
 static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index,
                                     void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
@@ -193,10 +240,13 @@ static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, Menu
       menu_cell_layer_is_highlighted(cell_layer) && !launcher_menu_layer->selection_hidden;
 
   if (cell_index->row == launcher_menu_layer->held_row) {
-    const MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
-    hold_effect_fill_row(&launcher_menu_layer->hold, ctx, cell_layer_bounds,
-                         is_highlighted ? menu_layer->highlight_colors[MenuLayerColorBackground]
-                                        : menu_layer->normal_colors[MenuLayerColorBackground]);
+    launcher_menu_layer->held_y = cell_layer->frame.origin.y;
+    launcher_menu_layer->held_h = cell_layer->frame.size.h;
+  }
+  if (cell_index->row == launcher_menu_layer->held_row && launcher_menu_layer->hold.amount > 0 &&
+      !is_highlighted) {
+    graphics_context_set_fill_color(ctx, prv_held_color());
+    graphics_fill_rect(ctx, cell_layer_bounds);
   }
 
   // Get global frame for continuous arc effect during scroll animations
@@ -298,6 +348,11 @@ PBL_T_STATIC void prv_launcher_menu_layer_set_selection_index(
 ////////////////////////
 // Public API
 
+static bool prv_contains_no_point([[maybe_unused]] const Layer *layer,
+                                  [[maybe_unused]] const GPoint *point) {
+  return false;
+}
+
 static void prv_init(LauncherMenuLayer *launcher_menu_layer, AppMenuDataSource *data_source,
                      const GRect *list_frame, const GRect *box) {
   const GRect frame = *list_frame;
@@ -391,6 +446,15 @@ static void prv_init(LauncherMenuLayer *launcher_menu_layer, AppMenuDataSource *
   // edges
   layer_add_child(container_layer, menu_layer_get_layer(menu_layer));
 
+  Layer *hold_layer = &launcher_menu_layer->hold_layer;
+  layer_init(hold_layer, &menu_layer_get_layer(menu_layer)->frame);
+  layer_set_update_proc(hold_layer, prv_draw_hold);
+  layer_set_contains_point_override(hold_layer, prv_contains_no_point);
+  // The first row can be at the top of the list
+  layer_set_clips(hold_layer, false);
+  layer_set_clips(container_layer, false);
+  layer_add_child(container_layer, hold_layer);
+
   launcher_app_glance_service_init(&launcher_menu_layer->glance_service,
                                    LAUNCHER_MENU_LAYER_GENERIC_APP_ICON);
   const LauncherAppGlanceServiceHandlers glance_handlers = (LauncherAppGlanceServiceHandlers){
@@ -434,18 +498,20 @@ Layer *launcher_menu_layer_get_layer(LauncherMenuLayer *launcher_menu_layer) {
   return &launcher_menu_layer->container_layer;
 }
 
-static void prv_start_hold(LauncherMenuLayer *launcher_menu_layer, uint16_t row) {
+static void prv_start_hold(LauncherMenuLayer *launcher_menu_layer, uint16_t row, bool by_button) {
   launcher_menu_layer->held_row = row;
+  launcher_menu_layer->held_by_button = by_button;
   hold_effect_start(&launcher_menu_layer->hold,
                     menu_layer_get_layer(&launcher_menu_layer->menu_layer));
 }
 
 #ifdef CONFIG_TOUCH
 void launcher_menu_layer_set_held(LauncherMenuLayer *launcher_menu_layer, GPoint point, bool held) {
-  hold_effect_stop(&launcher_menu_layer->hold);
   if (!held) {
+    hold_effect_release(&launcher_menu_layer->hold);
     return;
   }
+  hold_effect_stop(&launcher_menu_layer->hold);
   MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
   GRect frame;
   layer_get_global_frame(menu_layer_get_layer(menu_layer), &frame);
@@ -453,7 +519,7 @@ void launcher_menu_layer_set_held(LauncherMenuLayer *launcher_menu_layer, GPoint
   MenuIndex index;
   if (menu_layer_touch_find_row_at_content_y(menu_layer, point.y - frame.origin.y - offset_y,
                                              &index)) {
-    prv_start_hold(launcher_menu_layer, index.row);
+    prv_start_hold(launcher_menu_layer, index.row, false);
   }
 }
 
@@ -475,11 +541,11 @@ void launcher_menu_layer_take_touches(LauncherMenuLayer *launcher_menu_layer) {
 static void prv_select_down([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
   prv_start_hold(launcher_menu_layer,
-                 menu_layer_get_selected_index(&launcher_menu_layer->menu_layer).row);
+                 menu_layer_get_selected_index(&launcher_menu_layer->menu_layer).row, true);
 }
 
 static void prv_select_up([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
-  hold_effect_stop(&((LauncherMenuLayer *)context)->hold);
+  hold_effect_release(&((LauncherMenuLayer *)context)->hold);
 }
 
 static bool prv_up_at_top(LauncherMenuLayer *launcher_menu_layer) {
