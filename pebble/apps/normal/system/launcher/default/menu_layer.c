@@ -5,6 +5,7 @@
 
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/compiler.h>
+#include <pbl/util/misc.h>
 #include <pbl/util/size.h>
 #include <pbl/util/testing.h>
 
@@ -99,6 +100,7 @@ static AppMenuNode *prv_node_for_row(LauncherMenuLayer *launcher_menu_layer, uin
 static void prv_menu_layer_select_long([[maybe_unused]] MenuLayer *menu_layer,
                                        MenuIndex *cell_index, void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
+  hold_effect_stop(&launcher_menu_layer->hold);
   const LauncherMenuRows *rows = launcher_menu_layer->rows;
   if (!rows || launcher_menu_layer->moving) {
     return;
@@ -216,6 +218,13 @@ static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, Menu
   const GRect *cell_layer_bounds = &cell_layer->bounds;
   const bool is_highlighted =
       menu_cell_layer_is_highlighted(cell_layer) && !launcher_menu_layer->selection_hidden;
+
+  if (cell_index->row == launcher_menu_layer->held_row) {
+    const MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
+    hold_effect_fill_row(&launcher_menu_layer->hold, ctx, cell_layer_bounds,
+                         is_highlighted ? menu_layer->highlight_colors[MenuLayerColorBackground]
+                                        : menu_layer->normal_colors[MenuLayerColorBackground]);
+  }
 
   // Get global frame for continuous arc effect during scroll animations
   // Include the animation offset for smooth animation during center-focused scroll
@@ -463,6 +472,9 @@ void launcher_menu_layer_init(LauncherMenuLayer *launcher_menu_layer,
   // LAUNCHER_MENU_LAYER_NUM_VISIBLE_ROWS in launcher_menu_layer_private.h is valid
   const GRect frame = DISP_FRAME;
   prv_init(launcher_menu_layer, data_source, &frame, nullptr);
+#ifdef CONFIG_TOUCH
+  launcher_menu_layer_take_touches(launcher_menu_layer);
+#endif
 }
 
 void launcher_menu_layer_init_in_popup(LauncherMenuLayer *launcher_menu_layer,
@@ -477,6 +489,58 @@ Layer *launcher_menu_layer_get_layer(LauncherMenuLayer *launcher_menu_layer) {
   }
 
   return &launcher_menu_layer->container_layer;
+}
+
+static void prv_start_hold(LauncherMenuLayer *launcher_menu_layer, uint16_t row) {
+  // Only for the rows with a long press menu
+  if (launcher_menu_layer->moving || prv_row_is(launcher_menu_layer, row, LauncherRowButton)) {
+    return;
+  }
+  launcher_menu_layer->held_row = row;
+  hold_effect_start(&launcher_menu_layer->hold,
+                    menu_layer_get_layer(&launcher_menu_layer->menu_layer));
+}
+
+#ifdef CONFIG_TOUCH
+void launcher_menu_layer_set_held(LauncherMenuLayer *launcher_menu_layer, GPoint point, bool held) {
+  hold_effect_stop(&launcher_menu_layer->hold);
+  if (!held) {
+    return;
+  }
+  MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
+  GRect frame;
+  layer_get_global_frame(menu_layer_get_layer(menu_layer), &frame);
+  const int16_t offset_y = scroll_layer_get_content_offset(&menu_layer->scroll_layer).y;
+  MenuIndex index;
+  if (menu_layer_touch_find_row_at_content_y(menu_layer, point.y - frame.origin.y - offset_y,
+                                             &index)) {
+    prv_start_hold(launcher_menu_layer, index.row);
+  }
+}
+
+static void prv_touch_hold(void *widget, GPoint point, bool held) {
+  launcher_menu_layer_set_held(PBL_CONTAINER_OF(widget, LauncherMenuLayer, menu_layer), point,
+                               held);
+}
+
+void launcher_menu_layer_take_touches(LauncherMenuLayer *launcher_menu_layer) {
+  static TouchNavWidgetOps s_ops;
+  s_ops = *menu_layer_touch_get_default_ops();
+  s_ops.hold = prv_touch_hold;
+  MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
+  menu_layer->touch_nav_node.ops = &s_ops;
+  menu_layer->touch_nav_node.widget = menu_layer;
+}
+#endif
+
+static void prv_select_down([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  LauncherMenuLayer *launcher_menu_layer = context;
+  prv_start_hold(launcher_menu_layer,
+                 menu_layer_get_selected_index(&launcher_menu_layer->menu_layer).row);
+}
+
+static void prv_select_up([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  hold_effect_stop(&((LauncherMenuLayer *)context)->hold);
 }
 
 static bool prv_up_at_top(LauncherMenuLayer *launcher_menu_layer) {
@@ -503,6 +567,7 @@ static void prv_click_config_provider(void *context) {
   scroll_layer_click_config_provider(scroll_layer);
   window_set_click_context(BUTTON_ID_UP, launcher_menu_layer);
   window_single_repeating_click_subscribe(BUTTON_ID_UP, 100 /* ms */, prv_up_click_handler);
+  window_raw_click_subscribe(BUTTON_ID_SELECT, prv_select_down, prv_select_up, launcher_menu_layer);
 }
 
 void launcher_menu_layer_set_click_config_onto_window(LauncherMenuLayer *launcher_menu_layer,
@@ -511,12 +576,8 @@ void launcher_menu_layer_set_click_config_onto_window(LauncherMenuLayer *launche
     return;
   }
 
-  if (launcher_menu_layer->rows && launcher_menu_layer->rows->up_at_top) {
-    window_set_click_config_provider_with_context(window, prv_click_config_provider,
-                                                  launcher_menu_layer);
-    return;
-  }
-  menu_layer_set_click_config_onto_window(&launcher_menu_layer->menu_layer, window);
+  window_set_click_config_provider_with_context(window, prv_click_config_provider,
+                                                launcher_menu_layer);
 }
 
 void launcher_menu_layer_select_row(LauncherMenuLayer *launcher_menu_layer, uint16_t row) {
@@ -690,6 +751,7 @@ void launcher_menu_layer_deinit(LauncherMenuLayer *launcher_menu_layer) {
   }
 
   launcher_menu_layer_set_moving(launcher_menu_layer, false);
+  hold_effect_stop(&launcher_menu_layer->hold);
   launcher_app_glance_service_deinit(&launcher_menu_layer->glance_service);
   menu_layer_deinit(&launcher_menu_layer->menu_layer);
 

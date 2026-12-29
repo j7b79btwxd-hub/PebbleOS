@@ -1239,6 +1239,48 @@ PBL_TEST(touch_nav, widget_slide_or_swipe) {
   touch_nav_registry_remove(&s_state, TouchNavWidgetType_Menu, &node);
 }
 
+static int s_holds;
+static int s_hold_ends;
+
+static void prv_w_long_press(void *w, GPoint point) {
+}
+static void prv_w_hold(void *w, GPoint point, bool held) {
+  *(held ? &s_holds : &s_hold_ends) += 1;
+}
+
+GraphicsTimer *graphics_timer_register(uint32_t timeout_ms, GraphicsTimerCallback callback,
+                                       void *data) {
+  return (GraphicsTimer *)&s_holds;
+}
+
+// A widget is told when a press starts, and when it ends without a long press.
+PBL_TEST(touch_nav, widget_hold) {
+  static TouchNavWidgetNode node;
+  prv_register_fake_widget(&node);
+  TouchNavWidgetOps ops = s_fake_widget_ops;
+  ops.long_press = prv_w_long_press;
+  ops.hold = prv_w_hold;
+  node.ops = &ops;
+  s_holds = 0;
+  s_hold_ends = 0;
+
+  prv_dispatch(TouchEvent_Touchdown, 50, 90, false);
+  prv_dispatch(TouchEvent_PositionUpdate, 50, 88, false); // held still
+  pbl_test_assert_eq(s_holds, 1);
+  pbl_test_assert_eq(s_hold_ends, 0);
+  prv_dispatch(TouchEvent_Liftoff, 0, 0, false);
+  pbl_test_assert_eq(s_hold_ends, 1);
+
+  prv_dispatch(TouchEvent_Touchdown, 50, 90, false);
+  prv_dispatch(TouchEvent_PositionUpdate, 50, 60, false); // moves away
+  pbl_test_assert_eq(s_holds, 2);
+  pbl_test_assert_eq(s_hold_ends, 2);
+  prv_dispatch(TouchEvent_Liftoff, 0, 0, false);
+  pbl_test_assert_eq(s_hold_ends, 2);
+
+  touch_nav_registry_remove(&s_state, TouchNavWidgetType_Menu, &node);
+}
+
 // An on-screen Back does what the button does.
 PBL_TEST(touch_nav, press_back_pops) {
   const int pops = s_fake.pop_count;

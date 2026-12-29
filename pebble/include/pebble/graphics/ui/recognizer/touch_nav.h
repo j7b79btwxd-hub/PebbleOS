@@ -85,6 +85,9 @@ typedef struct TouchNavWidgetOps {
   //! Optional. The finger was held still on the widget for \ref TOUCH_NAV_LONG_PRESS_MS. The
   //! gesture ends there: no tap follows the liftoff.
   void (*long_press)(void *w, GPoint point_on_screen);
+  //! Optional. A press that may become a long press starts (\a held) at the Touchdown, and ends
+  //! once the finger moves or lifts, or with the long press.
+  void (*hold)(void *w, GPoint point_on_screen, bool held);
   //! A horizontal swipe completed. Called only for SwipeDirection_Left / SwipeDirection_Right.
   void (*swipe)(void *w, SwipeDirection dir);
   //! Optional. @return true to get the horizontal movement of a gesture that starts at \a
