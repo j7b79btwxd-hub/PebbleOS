@@ -865,3 +865,10 @@ pebble_unit_test(test_recent_apps
     pebble/apps/common/process_management/recent_apps.c
     tests/unit/support/fakes/fake_pfs.c
 )
+
+pebble_unit_test(test_launch_history
+  MODULES graphics png pfs rand
+  SOURCES
+    pebble/apps/common/process_management/launch_history.c
+    tests/unit/support/fakes/fake_pfs.c
+)

@@ -28,6 +28,7 @@
 #include <pebble/popups/timeline/peek.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_run_state.h>
+#include <pebble/process_management/launch_history.h>
 #include <pebble/process_management/pebble_process_md.h>
 #include <pebble/process_management/recent_apps.h>
 #include <pebble/process_state/app_state/app_state.h>
@@ -817,6 +818,7 @@ static void prv_record_recent_launch(const PebbleProcessMd *app_md, AppLaunchRea
   if (id == INSTALL_ID_INVALID || app_install_is_watchface(id)) {
     return;
   }
+  launch_history_record(&app_md->uuid);
   recent_apps_record_launch(&app_md->uuid);
 #endif
 }
