@@ -289,10 +289,10 @@ static void prv_draw_battery(GContext *ctx, const GRect *bounds) {
   const uint8_t percent = battery_get_charge_state().charge_percent;
   char label[8];
   snprintf(label, sizeof(label), "%u%%", percent);
-  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
-  const GSize text = graphics_text_layout_get_max_used_size(ctx, label, font, GRect(0, 0, 60, 18),
-                                                            GTextOverflowModeTrailingEllipsis,
-                                                            GTextAlignmentLeft, nullptr);
+  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  const GSize text = graphics_text_layout_get_max_used_size(
+      ctx, label, font, GRect(0, 0, 60, TIME_H), GTextOverflowModeTrailingEllipsis,
+      GTextAlignmentLeft, nullptr);
   // The battery and its level, centered together
   const int16_t icon_w = 22;
   const int16_t x = (bounds->size.w - icon_w - 5 - text.w) / 2;
@@ -303,7 +303,7 @@ static void prv_draw_battery(GContext *ctx, const GRect *bounds) {
   graphics_fill_rect(ctx, &GRect(x + icon_w - 2, y + 7, 2, 5));
   graphics_fill_rect(ctx, &GRect(x + 2, y + 6, (int16_t)((icon_w - 6) * percent / 100), 7));
   graphics_context_set_text_color(ctx, GColorWhite);
-  graphics_draw_text(ctx, label, font, GRect(x + icon_w + 5, y - 1, text.w + 1, 18),
+  graphics_draw_text(ctx, label, font, GRect(x + icon_w + 5, y - 3, text.w + 1, TIME_H),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
 }
 
@@ -734,7 +734,7 @@ static void prv_window_disappear([[maybe_unused]] Window *window) {
 static void prv_init(void) {
   ControlCenterData *data = app_zalloc_check(sizeof(*data));
   app_state_set_user_data(data);
-  data->focus = TileModes;
+  data->focus = TileLock;
 
   Window *window = &data->window;
   window_init(window, WINDOW_NAME("Control Center"));
