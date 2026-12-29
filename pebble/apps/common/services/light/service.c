@@ -840,8 +840,14 @@ bool light_set_raised(bool raised) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
   const bool lit = (s_light_state != LIGHT_STATE_OFF);
   s_raised = raised && lit;
-  if (!raised && !s_user_lit && s_light_state == LIGHT_STATE_ON_TIMED) {
-    prv_change_state(LIGHT_STATE_ON_FADING);
+  if (!raised && s_light_state == LIGHT_STATE_ON_TIMED) {
+    if (!s_user_lit) {
+      prv_change_state(LIGHT_STATE_ON_FADING);
+    } else if (pbl_ticks_to_ms(pbl_delayed_work_remaining(&s_timer)) > backlight_get_timeout_ms()) {
+      // No longer looked at: a button or touch only gets the automatic time from here on
+      pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_timer,
+                                  PBL_MSEC(backlight_get_timeout_ms()));
+    }
   }
   pbl_mutex_unlock(&s_mutex);
   return lit;

@@ -104,13 +104,13 @@ uint32_t s_backlight_timeout_ms;
 uint32_t backlight_get_timeout_ms(void) {
   return s_backlight_timeout_ms;
 }
-// Buttons and touches light the screen for as long as the rest
 static ModeBrightness s_mode_brightness;
 ModeBrightness device_mode_get_brightness(void) {
   return s_mode_brightness;
 }
+static uint32_t s_backlight_manual_timeout_ms;
 uint32_t backlight_get_manual_timeout_ms(void) {
-  return s_backlight_timeout_ms;
+  return s_backlight_manual_timeout_ms;
 }
 void backlight_set_timeout_ms(uint32_t timeout_ms) {
   PBL_ASSERTN(timeout_ms > 0);
@@ -223,6 +223,8 @@ PBL_TEST_SETUP(light) {
   light_allow(true);
   s_light_timer = light_test_get_timer();
   backlight_set_intensity(100);
+  s_backlight_timeout_ms = 5000;
+  s_backlight_manual_timeout_ms = 15000;
   s_backlight_enabled = true;
   s_backlight_color = 0;
   s_ambient_sensor_enabled = false;
@@ -390,6 +392,40 @@ PBL_TEST(light, interaction_during_fading) {
 
   light_enable_interaction(true);
   check_on_timed_and_consume();
+}
+
+static uint32_t prv_time_left_ms(void) {
+  return pbl_ticks_to_ms(pbl_delayed_work_remaining(s_light_timer));
+}
+
+PBL_TEST(light, lowering_ends_the_light_of_a_raise) {
+  light_set_raised(true);
+  check_on_timed();
+  light_set_raised(false);
+  pbl_test_assert(s_backlight_brightness < get_expected_brightness());
+}
+
+PBL_TEST(light, lowering_shortens_the_light_of_a_button) {
+  light_set_raised(true);
+  light_button_pressed();
+  light_button_released();
+  pbl_test_assert_eq(prv_time_left_ms(), 15000);
+
+  light_set_raised(false);
+  pbl_test_assert_eq(prv_time_left_ms(), 5000);
+  check_on_timed();
+
+  // The next button gets all of its time again
+  light_button_pressed();
+  light_button_released();
+  pbl_test_assert_eq(prv_time_left_ms(), 15000);
+}
+
+PBL_TEST(light, lowering_keeps_the_light_of_a_held_button) {
+  light_set_raised(true);
+  light_button_pressed();
+  light_set_raised(false);
+  check_on();
 }
 
 PBL_TEST(light, touch_down_and_up) {
