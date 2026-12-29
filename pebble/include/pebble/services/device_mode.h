@@ -43,7 +43,7 @@ bool device_mode_allows_alert_vibration(void);
 
 //! What the user can change for each mode
 typedef enum {
-  ModeSettingBrightness, //!< a ModeBrightness
+  ModeSettingBrightness, //!< a ModeBrightness, or ModeBrightnessFixed + 1 to 100 percent
   ModeSettingWake,       //!< bool: moving the watch lights the display
   ModeSettingVibration,  //!< level, 0 to 100 percent
   ModeSettingAlarms,     //!< bool: false shows alarms without sound or vibration
@@ -57,6 +57,7 @@ typedef enum {
   ModeBrightnessMin,
   ModeBrightnessOff, //!< nothing lights the display
   ModeBrightnessCount,
+  ModeBrightnessFixed = 100, //!< added to an intensity of 1 to 100 percent
 } ModeBrightness;
 
 uint8_t device_mode_get_setting(DeviceMode mode, ModeSetting setting);

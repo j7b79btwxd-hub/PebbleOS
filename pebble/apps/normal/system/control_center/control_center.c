@@ -16,6 +16,7 @@
 #include <pebble/applib/tick_timer_service.h>
 #include <pebble/applib/touch_service.h>
 #include <pebble/applib/ui/vibes.h>
+#include <pebble/apps/system/brightness_slider.h>
 #include <pebble/apps/system/control_center.h>
 #include <pebble/apps/system/lock_app.h>
 #include <pebble/apps/system_app_ids.h>
@@ -369,26 +370,58 @@ static void prv_set(ModeSetting setting, uint8_t value) {
   device_mode_set_setting(s_edited_mode, setting, value);
 }
 
+static bool prv_brightness_is_auto(void) {
+  return backlight_is_enabled() && prv_get(ModeSettingBrightness) == ModeBrightnessAuto;
+}
+
+//! @return The intensity, in percent, or 0 for a dark display
+static uint8_t prv_brightness_intensity(void) {
+  const uint8_t value = backlight_is_enabled() ? prv_get(ModeSettingBrightness) : ModeBrightnessOff;
+  switch (value) {
+    case ModeBrightnessAuto:
+      return backlight_get_intensity();
+    case ModeBrightnessMax:
+      return 100;
+    case ModeBrightnessMin:
+      return 1;
+    case ModeBrightnessOff:
+      return 0;
+    default:
+      return value - ModeBrightnessFixed;
+  }
+}
+
 static const char *prv_brightness_value(void) {
-  static const char *const s_names[ModeBrightnessCount] = {
-    [ModeBrightnessAuto] = "Auto",
-    [ModeBrightnessMax] = "Max",
-    [ModeBrightnessMin] = "Min",
-    [ModeBrightnessOff] = "Off",
-  };
-  return s_names[backlight_is_enabled() ? prv_get(ModeSettingBrightness) : ModeBrightnessOff];
+  static char s_value[8];
+  const uint8_t intensity = prv_brightness_intensity();
+  if (prv_brightness_is_auto()) {
+    return "Auto";
+  }
+  if (intensity == 0) {
+    return "Off";
+  }
+  snprintf(s_value, sizeof(s_value), "%u%%", brightness_slider_get_percent(intensity));
+  return s_value;
+}
+
+static void prv_brightness_save(uint8_t intensity, bool is_auto) {
+  if (!backlight_is_enabled() && (is_auto || intensity > 0)) {
+    // It was off for every mode, from the settings
+    backlight_set_enabled(true);
+  }
+  prv_set(ModeSettingBrightness, is_auto          ? ModeBrightnessAuto
+                                 : intensity == 0 ? ModeBrightnessOff
+                                                  : ModeBrightnessFixed + intensity);
 }
 
 static void prv_brightness_change(void) {
-  if (!backlight_is_enabled()) {
-    // Off for every mode, from the settings
-    backlight_set_enabled(true);
-    prv_set(ModeSettingBrightness, ModeBrightnessAuto);
-  } else {
-    prv_set(ModeSettingBrightness, (prv_get(ModeSettingBrightness) + 1) % ModeBrightnessCount);
-  }
-  // Show the new brightness
-  light_enable_interaction(true);
+  static const BrightnessSliderConfig s_config = {
+    .save = prv_brightness_save,
+    .has_auto = true,
+    .has_off = true,
+  };
+  brightness_slider_push("Brightness", nullptr, prv_brightness_intensity(),
+                         prv_brightness_is_auto(), &s_config);
 }
 
 #ifdef CONFIG_SENSOR_ACCEL

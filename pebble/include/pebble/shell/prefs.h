@@ -168,6 +168,10 @@ typedef enum BacklightWakeGesture {
 BacklightWakeGesture backlight_get_wake_gesture(void);
 void backlight_set_wake_gesture(BacklightWakeGesture gesture);
 
+//! Levels between the ones of the backlight, see light_set_fine_levels()
+bool backlight_has_fine_levels(void);
+void backlight_set_fine_levels(bool enable);
+
 bool backlight_is_motion_enabled(void);
 void backlight_set_motion_enabled(bool enable);
 

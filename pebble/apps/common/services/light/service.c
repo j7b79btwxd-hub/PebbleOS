@@ -87,6 +87,9 @@ static bool s_user_lit;
 static bool s_raised;
 //! The app may light the display even in a mode that keeps it dark
 static bool s_lit_in_dark_modes;
+
+//! Intensity to show whatever the settings are, 0 for none
+static uint8_t s_preview;
 static PebbleTask s_user_controlled_task;
 
 //! True while a touch is holding the backlight on. Lets app teardown release a
@@ -293,6 +296,22 @@ uint32_t light_get_ambient_gate_lux(void) {
   return prv_get_als_gate_level();
 }
 
+bool light_can_set_fine_levels(void) {
+#ifdef CONFIG_BACKLIGHT
+  return pbl_backlight_can_dither(BACKLIGHT);
+#else
+  return false;
+#endif
+}
+
+void light_set_fine_levels(bool enable) {
+#ifdef CONFIG_BACKLIGHT
+  if (light_can_set_fine_levels()) {
+    (void)pbl_backlight_set_dither(BACKLIGHT, enable);
+  }
+#endif
+}
+
 void light_set_dark_threshold(uint32_t threshold) {
 #ifdef CONFIG_ALS
   s_dark_threshold = threshold;
@@ -382,7 +401,15 @@ static uint8_t prv_get_user_intensity(void) {
 }
 
 static uint8_t prv_backlight_get_intensity(void) {
-  switch (device_mode_get_brightness()) {
+  const ModeBrightness brightness = device_mode_get_brightness();
+  uint8_t fixed = s_preview;
+  if (fixed == 0U && brightness > ModeBrightnessFixed) {
+    fixed = (uint8_t)(brightness - ModeBrightnessFixed);
+  }
+  if (fixed != 0U) {
+    return low_power_is_active() ? PBL_MIN(fixed, prv_get_user_intensity()) : fixed;
+  }
+  switch (brightness) {
     case ModeBrightnessMax:
       return low_power_is_active() ? prv_get_user_intensity() : 100;
     case ModeBrightnessMin:
@@ -395,7 +422,8 @@ static uint8_t prv_backlight_get_intensity(void) {
 
 //! The mode keeps the display dark, whatever asks for light
 static bool prv_mode_is_dark(void) {
-  return !s_lit_in_dark_modes && device_mode_get_brightness() == ModeBrightnessOff;
+  return !s_lit_in_dark_modes && s_preview == 0U &&
+         device_mode_get_brightness() == ModeBrightnessOff;
 }
 
 static void prv_update_intensity_analytics(uint8_t new_intensity_pct) {
@@ -696,6 +724,7 @@ void light_init(void) {
   s_user_controlled_state = false;
   s_touch_holding = false;
   s_touch_lit = false;
+  s_preview = 0;
   s_fade_level_count = 0;
   s_fade_level_idx = 0;
 
@@ -833,6 +862,41 @@ void light_set_lit_in_dark_modes(bool lit) {
   pbl_mutex_unlock(&s_mutex);
 }
 
+void light_set_preview(uint8_t intensity) {
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  const bool changed = (s_preview != intensity);
+  s_preview = intensity;
+  if (intensity != 0U) {
+    if (s_backlight_allowed && !s_user_controlled_state) {
+      s_touch_lit = false;
+      s_user_lit = true;
+      prv_change_state((s_num_buttons_down > 0) ? LIGHT_STATE_ON : LIGHT_STATE_ON_TIMED);
+    }
+  } else if (changed &&
+             (s_light_state == LIGHT_STATE_ON || s_light_state == LIGHT_STATE_ON_TIMED)) {
+    prv_change_state(s_light_state);
+  }
+  pbl_mutex_unlock(&s_mutex);
+}
+
+uint8_t light_get_levels(uint8_t *levels, uint8_t max_levels) {
+  uint8_t count = 0;
+  for (uint8_t intensity = 1; intensity <= 100U; intensity++) {
+    // The last intensity of each hardware level
+    if (intensity == 100U || prv_hw_level(intensity) != prv_hw_level(intensity + 1U)) {
+      if (count == max_levels) {
+        // More than asked for: spread them evenly
+        for (uint8_t i = 0; i < max_levels; i++) {
+          levels[i] = (uint8_t)((i + 1U) * 100U / max_levels);
+        }
+        return max_levels;
+      }
+      levels[count++] = intensity;
+    }
+  }
+  return count;
+}
+
 bool light_set_raised(bool raised) {
   if (raised) {
     prv_light_up(false /* user_initiated */);
@@ -893,6 +957,7 @@ void light_enable_respect_settings(bool enable) {
 
 void light_reset_user_controlled_by_task(PebbleTask task) {
   if (task == PebbleTask_App) {
+    light_set_preview(0);
     light_set_lit_in_dark_modes(false);
   }
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);

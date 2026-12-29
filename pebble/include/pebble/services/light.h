@@ -150,6 +150,24 @@ void light_motion_wake(void);
 //! Ends with the app.
 void light_set_lit_in_dark_modes(bool lit);
 
+//! Show an intensity while the user chooses one, whatever the mode, the settings and the ambient
+//! light are. Ends with the app.
+//! @param intensity 1 to 100 percent, or 0 to go back to the normal brightness
+void light_set_preview(uint8_t intensity);
+
+//! Get the intensities that look different on this backlight, from the dimmest to the brightest.
+//! @param levels Set to the intensities, in percent
+//! @param max_levels Size of levels. They are spread evenly if the backlight has more.
+//! @return How many there are, at least 1
+uint8_t light_get_levels(uint8_t *levels, uint8_t max_levels);
+
+//! @return True if the backlight can show levels between the ones it has
+bool light_can_set_fine_levels(void);
+
+//! Show levels between the ones of the backlight, by switching quickly between two of them. It may
+//! flicker, and uses more battery.
+void light_set_fine_levels(bool enable);
+
 //! @internal
 //! Light the screen as the watch is held up, and keep it on until it is lowered. Lowering it turns
 //! the light off, unless a button or touch lit the screen: then that runs out first.

@@ -71,8 +71,19 @@ int pbl_backlight_set_brightness(const struct pbl_backlight *bl, uint8_t brightn
   return 0;
 }
 
+//! How many levels the hardware has, 0 for one per percent
+static uint8_t s_hw_levels;
+
 uint8_t pbl_backlight_get_level(const struct pbl_backlight *bl, uint8_t brightness) {
-  return brightness;
+  return s_hw_levels ? PBL_DIV_ROUND_UP(brightness * s_hw_levels, 100U) : brightness;
+}
+
+bool pbl_backlight_can_dither(const struct pbl_backlight *bl) {
+  return false;
+}
+
+int pbl_backlight_set_dither(const struct pbl_backlight *bl, bool enable) {
+  return 0;
 }
 
 int pbl_backlight_refresh(const struct pbl_backlight *bl) {
@@ -618,4 +629,48 @@ PBL_TEST(light, mode_brightness_max_and_min) {
   light_enable_interaction(true);
   pbl_test_assert_eq(light_get_current_brightness_percent(), 1);
   s_mode_brightness = ModeBrightnessAuto;
+}
+
+PBL_TEST(light, mode_brightness_fixed) {
+  s_mode_brightness = ModeBrightnessFixed + 40;
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 40);
+  s_mode_brightness = ModeBrightnessAuto;
+}
+
+PBL_TEST(light, preview_shows_until_cleared) {
+  light_enable_interaction(true);
+  light_set_preview(48);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 48);
+  light_set_preview(72);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 72);
+  light_set_preview(0);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), backlight_get_intensity());
+  pbl_test_assert(fake_work_is_scheduled(s_light_timer));
+}
+
+PBL_TEST(light, preview_lights_a_dark_mode_until_the_app_ends) {
+  s_mode_brightness = ModeBrightnessOff;
+  light_set_preview(24);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 24);
+  light_reset_user_controlled_by_task(PebbleTask_App);
+  pbl_test_assert(!light_is_on());
+  s_mode_brightness = ModeBrightnessAuto;
+}
+
+PBL_TEST(light, levels_are_the_ones_of_the_hardware) {
+  uint8_t levels[20];
+  // 16 levels, of which the ceiling of 25% leaves 4
+  s_hw_levels = 16;
+  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), 4);
+  pbl_test_assert_eq(levels[0], 24);
+  pbl_test_assert_eq(levels[1], 48);
+  pbl_test_assert_eq(levels[2], 72);
+  pbl_test_assert_eq(levels[3], 100);
+
+  // 25 levels, more than asked for
+  s_hw_levels = 0;
+  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), 20);
+  pbl_test_assert_eq(levels[0], 5);
+  pbl_test_assert_eq(levels[19], 100);
 }
