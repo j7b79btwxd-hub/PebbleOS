@@ -230,14 +230,12 @@ static void prv_draw_back(Layer *layer, GContext *ctx) {
 #define BACK_BUTTON_Y PBL_IF_ROUND_ELSE(130, 40)
 
 //! Middle of the x or the arrow
-#define BACK_ACTION_X PBL_IF_ROUND_ELSE(8, 5)
+#define BACK_ACTION_X PBL_IF_ROUND_ELSE(13, 10)
+#define BACK_CURVE_R  PBL_IF_ROUND_ELSE(46, 36)
+//! How much of the curve is on the screen
+#define BACK_CURVE_W PBL_IF_ROUND_ELSE(27, 21)
 //! A finger needs more than what is drawn
 #define BACK_TOUCH_R 26
-
-static GColor prv_accent(const PopupFrame *frame) {
-  return gcolor_is_transparent(frame->accent) ? shell_prefs_get_theme_highlight_color()
-                                              : frame->accent;
-}
 
 static GPoint prv_back_center([[maybe_unused]] const PopupFrame *frame) {
 #ifdef CONFIG_ORIENTATION_MANAGER
@@ -250,45 +248,25 @@ static GPoint prv_back_center([[maybe_unused]] const PopupFrame *frame) {
   return GPoint(BACK_ACTION_X, BACK_BUTTON_Y);
 }
 
-//! On a part of the frame next to the Back button, in the accent color
+//! On a black curve next to the Back button, like the action bar of the apps
 static void prv_draw_back_action(const PopupFrame *frame, GContext *ctx) {
   const GPoint center = prv_back_center(frame);
   const int16_t x = center.x;
   const int16_t y = center.y;
-  const GRect box = popup_frame_get_box(frame);
-  const bool on_right = x > grect_center_point(&box).x;
-  const GColor color = PBL_IF_COLOR_ELSE(prv_accent(frame), GColorWhite);
-#if PBL_ROUND
-  const GPoint middle = grect_center_point(&box);
-  const uint16_t radius = box.size.w / 2;
-  const int32_t angle = on_right ? PBL_DEG_TO_TRIGANGLE(90) : PBL_DEG_TO_TRIGANGLE(270);
-  const int32_t half = PBL_DEG_TO_TRIGANGLE(13);
-  const int32_t line = PBL_DEG_TO_TRIGANGLE(1);
+  const int16_t inset = BACK_CURVE_R - BACK_CURVE_W;
+  const bool on_right = x > frame->front.bounds.size.w / 2;
   graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_radial_internal(ctx, middle, radius, radius + 2 * MARGIN, angle - half - line,
-                                angle + half + line);
-  graphics_context_set_fill_color(ctx, color);
-  graphics_fill_radial_internal(ctx, middle, radius + 2, radius + 2 * MARGIN, angle - half,
-                                angle + half);
-#else
-  const int16_t w = MARGIN - 1;
-  const GRect edge = GRect(on_right ? frame->front.bounds.size.w - w : 0, y - 18, w, 36);
-  const GRect outline = grect_inset(edge, GEdgeInsets(-2, 0));
-  graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_rect(ctx, &outline);
-  graphics_context_set_fill_color(ctx, color);
-  graphics_fill_rect(ctx, &edge);
-#endif
-  graphics_context_set_stroke_color(ctx, gcolor_legible_over(color));
+  graphics_fill_circle(ctx, GPoint(on_right ? frame->front.bounds.size.w - 1 + inset : -inset, y),
+                       BACK_CURVE_R);
+  graphics_context_set_stroke_color(ctx, GColorWhite);
   graphics_context_set_stroke_width(ctx, 3);
-  const int16_t r = PBL_IF_ROUND_ELSE(4, 3);
   if (frame->back_action == PopupBackDelete) {
-    graphics_draw_line(ctx, GPoint(x - r, y), GPoint(x + r, y));
-    graphics_draw_line(ctx, GPoint(x - r, y), GPoint(x, y - r));
-    graphics_draw_line(ctx, GPoint(x - r, y), GPoint(x, y + r));
+    graphics_draw_line(ctx, GPoint(x - 6, y), GPoint(x + 6, y));
+    graphics_draw_line(ctx, GPoint(x - 6, y), GPoint(x - 1, y - 5));
+    graphics_draw_line(ctx, GPoint(x - 6, y), GPoint(x - 1, y + 5));
   } else {
-    graphics_draw_line(ctx, GPoint(x - r, y - r), GPoint(x + r, y + r));
-    graphics_draw_line(ctx, GPoint(x - r, y + r), GPoint(x + r, y - r));
+    graphics_draw_line(ctx, GPoint(x - 5, y - 5), GPoint(x + 5, y + 5));
+    graphics_draw_line(ctx, GPoint(x - 5, y + 5), GPoint(x + 5, y - 5));
   }
 }
 
