@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <pebble/applib/app_timer.h>
 #include <pebble/applib/preferred_content_size.h>
 #include <pebble/apps/system/launcher/default/app_glance_service.h>
 #include <pebble/graphics/ui/window.h>
@@ -38,6 +39,12 @@ typedef struct LauncherMenuRows {
   bool (*up_at_top)(void *context);
   //! Optional. Another row gets selected
   void (*selection_changed)(uint16_t row, void *context);
+  //! The row being moved goes to another place, and the ones in between shift
+  void (*move_row)(uint16_t from, uint16_t to, void *context);
+  //! Select, or a tap on the row, while it is being moved
+  void (*move_done)(void *context);
+  //! How many rows at the top cannot be moved
+  uint16_t num_fixed;
   void *context;
 } LauncherMenuRows;
 
@@ -62,6 +69,13 @@ typedef struct LauncherMenuLayer {
   //! What the rows are cut to: the display, or the box of a popup
   GRect box;
   bool in_popup;
+  //! The selected row follows the selection, and all the rows jiggle
+  bool moving;
+  uint16_t moving_row;
+  uint8_t jiggle_step;
+  AppTimer *jiggle_timer;
+  //! Of the menu layer, for after the move
+  bool tap_select_only;
 } LauncherMenuLayer;
 
 typedef struct LauncherMenuLayerSelectionState {
@@ -88,6 +102,9 @@ Layer *launcher_menu_layer_get_layer(LauncherMenuLayer *launcher_menu_layer);
 
 void launcher_menu_layer_set_click_config_onto_window(LauncherMenuLayer *launcher_menu_layer,
                                                       Window *window);
+
+//! Move the selected row with the selection, or stop doing so
+void launcher_menu_layer_set_moving(LauncherMenuLayer *launcher_menu_layer, bool moving);
 
 void launcher_menu_layer_reload_data(LauncherMenuLayer *launcher_menu_layer);
 

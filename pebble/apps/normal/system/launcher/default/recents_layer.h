@@ -31,6 +31,7 @@ typedef struct RecentsLayer {
   uint8_t selected; //!< 0 is the most recent app
   bool open;
   bool menu_at_top;
+  bool locked; //!< leave all the touches to the menu, as it is being reordered
   //! The menu's highlight, put away while the stack is open
   GColor menu_highlight[MenuLayerColor_Count];
   bool menu_highlight_follows_theme;

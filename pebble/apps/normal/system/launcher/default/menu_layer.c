@@ -5,8 +5,10 @@
 
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/compiler.h>
+#include <pbl/util/size.h>
 #include <pbl/util/testing.h>
 
+#include <pebble/applib/app_timer.h>
 #include <pebble/applib/graphics/gtypes.h>
 #include <pebble/apps/system/launcher/default/app_glance_service.h>
 #include <pebble/apps/system/launcher/default/menu_layer.h>
@@ -21,6 +23,7 @@
 
 #define LAUNCHER_MENU_LAYER_CONTENT_INDICATOR_LAYER_HEIGHT (32)
 #define LAUNCHER_MENU_LAYER_GENERIC_APP_ICON (RESOURCE_ID_MENU_LAYER_GENERIC_WATCHAPP_ICON)
+#define JIGGLE_INTERVAL_MS                   70
 
 ////////////////////////
 // Styles
@@ -92,7 +95,7 @@ static void prv_menu_layer_select_long([[maybe_unused]] MenuLayer *menu_layer,
                                        MenuIndex *cell_index, void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
   const LauncherMenuRows *rows = launcher_menu_layer->rows;
-  if (!rows) {
+  if (!rows || launcher_menu_layer->moving) {
     return;
   }
   if (prv_row_is_folder(launcher_menu_layer, cell_index->row)) {
@@ -113,6 +116,10 @@ static void prv_menu_layer_select_long([[maybe_unused]] MenuLayer *menu_layer,
 static void prv_menu_layer_select([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_index,
                                   void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
+  if (launcher_menu_layer->moving) {
+    launcher_menu_layer->rows->move_done(launcher_menu_layer->rows->context);
+    return;
+  }
   if (prv_row_is_folder(launcher_menu_layer, cell_index->row)) {
     const LauncherMenuRows *rows = launcher_menu_layer->rows;
     if (rows->open_folder) {
@@ -178,6 +185,17 @@ static int16_t prv_round_inset([[maybe_unused]] const LauncherMenuLayer *launche
 #endif
 }
 
+//! Shake the content of a row. Neighbors are out of step, and a row keeps its step when it moves.
+static void prv_jiggle(const LauncherMenuLayer *launcher_menu_layer, GContext *ctx, uint16_t row) {
+  static const GPoint s_steps[] = {{-1, 0}, {0, -1}, {1, 0}, {0, 1}};
+  const uint16_t index = launcher_menu_layer->rows->rows[row].index;
+  const GPoint step =
+      s_steps[(launcher_menu_layer->jiggle_step + index * 3) % PBL_ARRAY_SIZE(s_steps)];
+  const int16_t size = (row == launcher_menu_layer->moving_row) ? 2 : 1;
+  ctx->draw_state.drawing_box.origin.x += step.x * size;
+  ctx->draw_state.drawing_box.origin.y += step.y;
+}
+
 static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index,
                                     void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
@@ -202,6 +220,11 @@ static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, Menu
   const int16_t screen_center_y =
       global_frame.origin.y - list_offset + animation_offset + (global_frame.size.h / 2);
   const int16_t inset = prv_round_inset(launcher_menu_layer, screen_center_y);
+
+  if (launcher_menu_layer->moving && cell_index->row >= launcher_menu_layer->rows->num_fixed) {
+    // The menu layer resets the drawing state after each row
+    prv_jiggle(launcher_menu_layer, ctx, cell_index->row);
+  }
 
   if (prv_row_is_folder(launcher_menu_layer, cell_index->row)) {
     const LauncherMenuRows *rows = launcher_menu_layer->rows;
@@ -270,10 +293,28 @@ static void prv_menu_layer_selection_will_change([[maybe_unused]] MenuLayer *men
                                                  [[maybe_unused]] MenuIndex old_index,
                                                  void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
-  prv_play_glance_for_row(launcher_menu_layer, new_index->row);
   const LauncherMenuRows *rows = launcher_menu_layer->rows;
+  if (launcher_menu_layer->moving) {
+    new_index->row = PBL_MAX(new_index->row, rows->num_fixed);
+    return;
+  }
+  prv_play_glance_for_row(launcher_menu_layer, new_index->row);
   if (rows && rows->selection_changed) {
     rows->selection_changed(new_index->row, rows->context);
+  }
+}
+
+//! When the highlight is on the new row, as opposed to when it leaves the old one
+static void prv_menu_layer_selection_changed([[maybe_unused]] MenuLayer *menu_layer,
+                                             MenuIndex new_index,
+                                             [[maybe_unused]] MenuIndex old_index, void *context) {
+  LauncherMenuLayer *launcher_menu_layer = context;
+  // A reload also ends up here, without another row
+  if (launcher_menu_layer->moving && new_index.row != launcher_menu_layer->moving_row) {
+    const uint16_t from = launcher_menu_layer->moving_row;
+    launcher_menu_layer->moving_row = new_index.row;
+    const LauncherMenuRows *rows = launcher_menu_layer->rows;
+    rows->move_row(from, new_index.row, rows->context);
   }
 }
 
@@ -355,6 +396,7 @@ static void prv_init(LauncherMenuLayer *launcher_menu_layer, AppMenuDataSource *
     .select_long_click = prv_menu_layer_select_long,
     .get_cell_height = prv_menu_layer_get_cell_height,
     .selection_will_change = prv_menu_layer_selection_will_change,
+    .selection_changed = prv_menu_layer_selection_changed,
   };
 #if PBL_ROUND
   if (launcher_menu_layer->in_popup) {
@@ -514,6 +556,41 @@ void launcher_menu_layer_set_rows(LauncherMenuLayer *launcher_menu_layer,
   launcher_menu_layer_reload_data(launcher_menu_layer);
 }
 
+static void prv_jiggle_timer(void *data) {
+  LauncherMenuLayer *launcher_menu_layer = data;
+  launcher_menu_layer->jiggle_step++;
+  prv_launcher_menu_layer_mark_dirty(launcher_menu_layer);
+}
+
+void launcher_menu_layer_set_moving(LauncherMenuLayer *launcher_menu_layer, bool moving) {
+  if (!launcher_menu_layer || launcher_menu_layer->moving == moving) {
+    return;
+  }
+  MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
+  if (!moving && menu_layer->center_focused) {
+    // End the scrolling, so the row gets where it was going
+    const MenuIndex index = animation_is_scheduled(menu_layer->animation.animation)
+                                ? menu_layer->animation.new_selection.index
+                                : menu_layer_get_selected_index(menu_layer);
+    menu_layer_set_selected_index(menu_layer, index, MenuRowAlignCenter, false /* animated */);
+  }
+  launcher_menu_layer->moving = moving;
+  if (moving) {
+    launcher_menu_layer->moving_row = menu_layer_get_selected_index(menu_layer).row;
+    launcher_menu_layer->tap_select_only = menu_layer->tap_select_only;
+    launcher_menu_layer->jiggle_timer = app_timer_register_repeatable(
+        JIGGLE_INTERVAL_MS, prv_jiggle_timer, launcher_menu_layer, true /* repeating */);
+  } else {
+    app_timer_cancel(launcher_menu_layer->jiggle_timer);
+    launcher_menu_layer->jiggle_timer = nullptr;
+  }
+  // A tap on another row only moves there, and the ends are not next to each other
+  menu_layer_set_tap_select_only(menu_layer, moving || launcher_menu_layer->tap_select_only);
+  menu_layer_set_scroll_wrap_around(menu_layer,
+                                    !moving && shell_prefs_get_menu_scroll_wrap_around_enable());
+  prv_launcher_menu_layer_mark_dirty(launcher_menu_layer);
+}
+
 void launcher_menu_layer_reload_data(LauncherMenuLayer *launcher_menu_layer) {
   if (!launcher_menu_layer) {
     return;
@@ -625,6 +702,7 @@ void launcher_menu_layer_deinit(LauncherMenuLayer *launcher_menu_layer) {
     return;
   }
 
+  launcher_menu_layer_set_moving(launcher_menu_layer, false);
   launcher_app_glance_service_deinit(&launcher_menu_layer->glance_service);
   menu_layer_deinit(&launcher_menu_layer->menu_layer);
 

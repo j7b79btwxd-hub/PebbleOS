@@ -649,6 +649,9 @@ static int prv_find_card(const RecentsLayer *recents, GPoint point) {
 #ifdef CONFIG_TOUCH
 static void prv_tap(void *widget, GPoint point) {
   RecentsLayer *recents = widget;
+  if (recents->locked) {
+    return;
+  }
   if (point.y >= prv_menu_top(recents)) {
     recents_layer_set_open(recents, false);
     return;
@@ -661,7 +664,7 @@ static void prv_tap(void *widget, GPoint point) {
 
 static void prv_long_press(void *widget, GPoint point) {
   RecentsLayer *recents = widget;
-  const int card = prv_find_card(recents, point);
+  const int card = recents->locked ? -1 : prv_find_card(recents, point);
   if (card >= 0) {
     graphics_input_haptic(GraphicsHaptic_TouchTick);
     recents->card_options((uint8_t)card, recents->context);
@@ -755,7 +758,8 @@ static GPoint prv_menu_delta(const RecentsLayer *recents, GPoint delta) {
 
 //! @return What is left of the movement for the cards
 static int32_t prv_cards_px(const RecentsLayer *recents, GPoint delta) {
-  return recents->drag_from + delta.y - recents->menu_room;
+  const int32_t px = recents->drag_from + delta.y - recents->menu_room;
+  return recents->locked ? PBL_MIN(px, 0) : px;
 }
 
 static void prv_pan_update(void *widget, GPoint base, GPoint delta) {

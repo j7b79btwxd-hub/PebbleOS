@@ -78,9 +78,11 @@ static void prv_will_focus(bool in_focus) {
 }
 
 static void prv_set_click_config(LauncherAppWindowData *data);
+static bool prv_end_move(LauncherAppWindowData *data);
 
 static void prv_pref_change_handler([[maybe_unused]] void *key, void *context) {
   LauncherAppWindowData *data = context;
+  prv_end_move(data);
   const PreferredContentSize size = data->launcher_menu_layer.content_size;
   launcher_menu_layer_update_content_size(&data->launcher_menu_layer);
   if (data->launcher_menu_layer.content_size != size) {
@@ -127,14 +129,15 @@ static const Uuid s_watchfaces_app_uuid = {
   0x18, 0xe4, 0x43, 0xce, 0x38, 0xfd, 0x47, 0xc8, 0x84, 0xd5, 0x6d, 0x0c, 0x77, 0x5f, 0xbe, 0x55,
 };
 
-//! Items of the long press menus. The ones from 0 are folders to move an app to.
-typedef enum {
 // UUID of the Notifications app, which is above the folders until the owner moves it
 static const Uuid s_notifications_app_uuid = {
   0xb2, 0xca, 0xe8, 0x18, 0x10, 0xf8, 0x46, 0xdf, 0xad, 0x2b, 0x98, 0xad, 0x22, 0x54, 0xa3, 0xc1,
 };
 
-  OptionMoveToFolder = -6,
+//! Items of the long press menus. The ones from 0 are folders to move an app to.
+typedef enum {
+  OptionMove = -7,
+  OptionMoveToFolder,
   OptionRemoveFromFolder,
   OptionNewFolder,
   OptionRenameFolder,
@@ -150,6 +153,7 @@ typedef struct LauncherFolderWindowData {
   uint16_t folder_index;
   LauncherRow rows[MENU_MAX_ROWS];
   LauncherMenuRows menu_rows;
+  ClickConfigProvider list_click_config; //!< the buttons of the list
 } LauncherFolderWindowData;
 
 //! What the long press menu is for, and its items
@@ -158,7 +162,7 @@ typedef struct LauncherOptions {
   int8_t folder;    //!< the folder the options are for, or -1 for the app
   uint8_t uuid[16]; //!< the app
   AppInstallId app_id;
-  int8_t items[MENU_MAX_FOLDERS + 2];
+  int8_t items[MENU_MAX_FOLDERS + 3];
   uint8_t num_items;
 } LauncherOptions;
 
@@ -193,12 +197,12 @@ static void prv_collect_apps(AppMenuDataSource *data_source, const FolderStore *
     app->name = node->name;
     // Inside a folder the apps have no folder of their own
     app->folder = (only_folder >= 0) ? -1 : (int8_t)folder;
+    app->leads = only_folder < 0 && uuid_equal(&node->uuid, &s_notifications_app_uuid);
+    app->rank = (int16_t)folder_store_rank(store, (const FolderStoreKey *)&node->uuid);
     out->list_index[out->num_apps] = i;
     out->num_apps++;
   }
 }
-    app->leads = only_folder < 0 && uuid_equal(&node->uuid, &s_notifications_app_uuid);
-    app->rank = (int16_t)folder_store_rank(store, (const FolderStoreKey *)&node->uuid);
 
 //! Convert the menu model rows into launcher rows. Watchfaces is only used when it exists.
 static uint16_t prv_convert_rows(const MenuRow *menu_rows, size_t n, const LauncherAppList *list,
@@ -246,14 +250,15 @@ static void prv_build_root_rows(LauncherAppWindowData *data) {
     // Its apps may be uninstalled, or not be back yet from the phone
     folders[i].used =
         folders[i].used && prv_folder_app_count(&data->app_menu_data_source, &data->store, i) > 0;
+    const FolderStoreKey key = folder_store_folder_key(i);
+    folders[i].rank = (int16_t)folder_store_rank(&data->store, &key);
   }
 
   prv_collect_apps(&data->app_menu_data_source, &data->store, -1, list);
   const size_t n = menu_build_rows(list->apps, list->num_apps, folders, MENU_MAX_FOLDERS, menu_rows,
-    const FolderStoreKey key = folder_store_folder_key(i);
-    folders[i].rank = (int16_t)folder_store_rank(&data->store, &key);
                                    MENU_MAX_ROWS);
   data->menu_rows.count = prv_convert_rows(menu_rows, n, list, data->rows);
+  data->menu_rows.num_fixed = (list->watchfaces_index >= 0) ? 1 : 0;
 
   app_free(menu_rows);
   app_free(list);
@@ -296,8 +301,85 @@ static uint16_t prv_selected_row(const LauncherAppWindowData *data) {
   return menu_layer_get_selected_index(&data->launcher_menu_layer.menu_layer).row;
 }
 
+/////////////////////
+// Moving a row
+
+static void prv_move_row(LauncherRow *rows, uint16_t from, uint16_t to) {
+  const LauncherRow row = rows[from];
+  if (from < to) {
+    memmove(&rows[from], &rows[from + 1], (to - from) * sizeof(*rows));
+  } else {
+    memmove(&rows[to + 1], &rows[to], (from - to) * sizeof(*rows));
+  }
+  rows[to] = row;
+}
+
+//! Put the rows in the store as they are on show. The rows are only good until the apps change.
+static void prv_store_order(LauncherAppWindowData *data, const LauncherMenuRows *rows) {
+  FolderStoreKey *keys = app_malloc_check(sizeof(*keys) * MENU_MAX_ROWS);
+  size_t count = 0;
+  for (uint16_t i = rows->num_fixed; i < rows->count; i++) {
+    const LauncherRow *row = &rows->rows[i];
+    if (row->is_folder) {
+      keys[count++] = folder_store_folder_key(row->index);
+      continue;
+    }
+    const AppMenuNode *node =
+        (const AppMenuNode *)list_get_at((ListNode *)data->app_menu_data_source.list, row->index);
+    if (node) {
+      memcpy(&keys[count++], &node->uuid, sizeof(*keys));
+    }
+  }
+  folder_store_set_order(&data->store, keys, count);
+  app_free(keys);
+}
+
+static void prv_root_move_row(uint16_t from, uint16_t to, [[maybe_unused]] void *context) {
+  LauncherAppWindowData *data = app_state_get_user_data();
+  prv_move_row(data->rows, from, to);
+  prv_store_order(data, &data->menu_rows);
+}
+
+static void prv_folder_move_row(uint16_t from, uint16_t to, [[maybe_unused]] void *context) {
+  LauncherAppWindowData *data = app_state_get_user_data();
+  prv_move_row(data->folder_window->rows, from, to);
+  prv_store_order(data, &data->folder_window->menu_rows);
+}
+
+//! The list on show
+static LauncherMenuLayer *prv_top_menu(LauncherAppWindowData *data) {
+  return data->folder_window ? &data->folder_window->launcher_menu_layer
+                             : &data->launcher_menu_layer;
+}
+
+static void prv_start_move(LauncherAppWindowData *data) {
+  data->recents.locked = true;
+  // The slides from the edges would leave the launcher
+  edge_swipe_set_app_allowed(false);
+  launcher_menu_layer_set_moving(prv_top_menu(data), true);
+}
+
+//! Leave the row where it is now
+//! @return False if no row was being moved
+static bool prv_end_move(LauncherAppWindowData *data) {
+  LauncherMenuLayer *menu = prv_top_menu(data);
+  if (!menu->moving) {
+    return false;
+  }
+  launcher_menu_layer_set_moving(menu, false);
+  data->recents.locked = false;
+  edge_swipe_set_app_allowed(app_window_stack_get_top_window() == &data->window);
+  folder_store_service_save(&data->store);
+  return true;
+}
+
+static void prv_move_done([[maybe_unused]] void *context) {
+  prv_end_move(app_state_get_user_data());
+}
+
 //! Rebuild every list on show, after the apps or the folders changed
 static void prv_refresh(LauncherAppWindowData *data) {
+  prv_end_move(data);
   prv_build_root_rows(data);
   launcher_menu_layer_reload_data(&data->launcher_menu_layer);
   if (!data->recents.open) {
@@ -401,6 +483,8 @@ static const char *prv_options_label(uint16_t index, void *context) {
   const LauncherOptions *options = context;
   const int8_t item = options->items[index];
   switch (item) {
+    case OptionMove:
+      return (options->folder >= 0) ? "Move folder" : "Move app";
     case OptionMoveToFolder:
       return "Move to folder";
     case OptionRemoveFromFolder:
@@ -442,6 +526,9 @@ static bool prv_options_select(uint16_t index, void *context) {
   LauncherOptions *options = context;
   const int8_t item = options->items[index];
   switch (item) {
+    case OptionMove:
+      prv_start_move(app_state_get_user_data());
+      break;
     case OptionMoveToFolder:
       prv_push_picker(options);
       break;
@@ -494,6 +581,14 @@ static void prv_add_option(LauncherOptions *options, int8_t item) {
   options->items[options->num_items++] = item;
 }
 
+//! Offer to move the selected row, if there is another place for it
+static void prv_add_move_option(LauncherOptions *options) {
+  const LauncherMenuRows *rows = prv_top_menu(app_state_get_user_data())->rows;
+  if (rows->count - rows->num_fixed > 1) {
+    prv_add_option(options, OptionMove);
+  }
+}
+
 //! The folders to move an app to
 static void prv_push_picker(const LauncherOptions *app) {
   LauncherOptions *options = app_zalloc_check(sizeof(*options));
@@ -532,6 +627,7 @@ static void prv_push_app_options(FolderStore *store, const AppMenuNode *app) {
   if (uuid_equal(&app->uuid, &s_watchfaces_app_uuid)) {
     prv_add_option(options, OptionChangeWatchface);
   } else {
+    prv_add_move_option(options);
     prv_add_option(options, OptionMoveToFolder);
     if (folder_store_app_folder(store, options->uuid) >= 0) {
       prv_add_option(options, OptionRemoveFromFolder);
@@ -545,6 +641,7 @@ static void prv_push_folder_options(FolderStore *store, int8_t folder) {
   LauncherOptions *options = app_zalloc_check(sizeof(*options));
   options->store = store;
   options->folder = folder;
+  prv_add_move_option(options);
   prv_add_option(options, OptionRenameFolder);
   if (PBL_IF_COLOR_ELSE(true, false)) {
     prv_add_option(options, OptionFolderColor);
@@ -570,6 +667,20 @@ static void prv_open_folder_options(uint16_t folder_index, void *context) {
 /////////////////////
 // Folder windows
 
+static void prv_folder_back([[maybe_unused]] ClickRecognizerRef recognizer,
+                            [[maybe_unused]] void *context) {
+  LauncherAppWindowData *data = app_state_get_user_data();
+  if (!prv_end_move(data)) {
+    app_window_stack_remove(&data->folder_window->window, true /* animated */);
+  }
+}
+
+static void prv_folder_click_config(void *context) {
+  LauncherAppWindowData *data = app_state_get_user_data();
+  data->folder_window->list_click_config(context);
+  window_single_click_subscribe(BUTTON_ID_BACK, prv_folder_back);
+}
+
 static void prv_folder_window_load(Window *window) {
   LauncherFolderWindowData *data = window_get_user_data(window);
   prv_build_folder_rows(data);
@@ -590,6 +701,9 @@ static void prv_folder_window_load(Window *window) {
   launcher_menu_layer_set_rows(menu, &data->menu_rows);
   launcher_menu_layer_set_highlight(menu, color);
   launcher_menu_layer_set_click_config_onto_window(menu, window);
+  data->list_click_config = window_get_click_config_provider(window);
+  window_set_click_config_provider_with_context(window, prv_folder_click_config,
+                                                window_get_click_config_context(window));
   layer_add_child(root, launcher_menu_layer_get_layer(menu));
 
   layer_add_child(root, &popup->front);
@@ -597,6 +711,7 @@ static void prv_folder_window_load(Window *window) {
 
 static void prv_folder_window_unload(Window *window) {
   LauncherFolderWindowData *data = window_get_user_data(window);
+  prv_end_move(app_state_get_user_data());
   launcher_menu_layer_deinit(&data->launcher_menu_layer);
   popup_frame_deinit(&data->frame);
   ((LauncherAppWindowData *)app_state_get_user_data())->folder_window = nullptr;
@@ -613,6 +728,8 @@ static void prv_open_folder(uint16_t folder_index, void *context) {
     .count = 0,
     .draw_folder = prv_draw_folder,
     .app_options = prv_open_app_options,
+    .move_row = prv_folder_move_row,
+    .move_done = prv_move_done,
     .context = &data->rows_context,
   };
   ((LauncherAppWindowData *)app_state_get_user_data())->folder_window = data;
@@ -630,7 +747,11 @@ static void prv_open_folder(uint16_t folder_index, void *context) {
 /////////////////////
 // Buttons
 
+//! Back, which first ends the move of a row
 static void prv_open_control_center([[maybe_unused]] void *context) {
+  if (prv_end_move(app_state_get_user_data())) {
+    return;
+  }
   app_manager_put_launch_system_app(control_center_app_get_info());
 }
 
@@ -762,6 +883,8 @@ static void prv_init_menu_rows(LauncherAppWindowData *data) {
     .get_launch_id = prv_get_launch_id,
     .up_at_top = prv_open_recents,
     .selection_changed = prv_selection_changed,
+    .move_row = prv_root_move_row,
+    .move_done = prv_move_done,
     .context = &data->rows_context,
   };
 }
@@ -821,8 +944,9 @@ static void prv_window_load(Window *window) {
 }
 
 // Not over the popups and the keyboard, which would be lost
-static void prv_window_appear([[maybe_unused]] Window *window) {
-  edge_swipe_set_app_allowed(true);
+static void prv_window_appear(Window *window) {
+  const LauncherAppWindowData *data = window_get_user_data(window);
+  edge_swipe_set_app_allowed(!data->launcher_menu_layer.moving);
 }
 
 static void prv_window_disappear([[maybe_unused]] Window *window) {
@@ -831,6 +955,7 @@ static void prv_window_disappear([[maybe_unused]] Window *window) {
 
 static void prv_window_unload(Window *window) {
   LauncherAppWindowData *data = window_get_user_data(window);
+  prv_end_move(data);
 
   // Capture the vertical range of the selection rectangle for compositor transition animations
   GRangeVertical launcher_selection_vertical_range;
