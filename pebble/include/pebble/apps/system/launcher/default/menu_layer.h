@@ -6,6 +6,7 @@
 #include <pebble/applib/app_timer.h>
 #include <pebble/applib/preferred_content_size.h>
 #include <pebble/apps/system/launcher/default/app_glance_service.h>
+#include <pebble/graphics/animation/animation.h>
 #include <pebble/graphics/ui/window.h>
 #include <pebble/process_management/app_menu_data_source.h>
 #include <pebble/shell/system_theme_style.h>
@@ -22,9 +23,12 @@ typedef enum LauncherRowKind {
 //! One row of the launcher list
 typedef struct LauncherRow {
   LauncherRowKind kind;
-  //! The index of a folder, or of an app in the data source's list
+  //! The index of a folder, or of an app in the data source's list. The owner's for a button.
   uint16_t index;
 } LauncherRow;
+
+//! Height of a button row, selected or not
+#define LAUNCHER_BUTTON_ROW_H 30
 
 //! Rows that replace the plain app list, so the launcher can show folders
 typedef struct LauncherMenuRows {
@@ -36,10 +40,14 @@ typedef struct LauncherMenuRows {
   //! Open a folder when its row is selected
   void (*open_folder)(uint16_t folder_index, void *context);
   //! Draw a button row
-  void (*draw_button)(GContext *ctx, const GRect *frame, bool is_highlighted, int16_t round_inset,
-                      void *context);
-  //! A button row was selected
+  void (*draw_button)(GContext *ctx, const GRect *frame, uint16_t index, void *context);
+  //! A button row was selected, or tapped
   void (*press_button)(void *context);
+  //! Optional. The rows on the next page, or the previous one. There are as many as on this one,
+  //! and they stay valid until the page changes.
+  const LauncherRow *(*get_page)(bool next, void *context);
+  //! The rows of that page are on show now
+  void (*change_page)(bool next, void *context);
   //! Optional. What to launch for an app row, if not the app itself
   AppInstallId (*get_launch_id)(const AppMenuNode *node, void *context);
   //! Long press Select on an app row; list_index is the app's index in the data source's list
@@ -57,8 +65,6 @@ typedef struct LauncherMenuRows {
   void (*move_done)(void *context);
   //! How many rows at the top cannot be moved
   uint16_t num_fixed;
-  //! And at the bottom
-  uint16_t num_fixed_end;
   void *context;
 } LauncherMenuRows;
 
@@ -97,6 +103,13 @@ typedef struct LauncherMenuLayer {
   bool held_by_button;
   int16_t held_y;
   int16_t held_h;
+  //! How far the rows are slid to the side, with the ones of another page next to them
+  int16_t page_x;
+  int16_t page_from;
+  int16_t page_to; //!< not 0 once the page is about to change
+  const LauncherRow *page_rows;
+  bool page_is_next;
+  Animation *page_animation;
 } LauncherMenuLayer;
 
 typedef struct LauncherMenuLayerSelectionState {
@@ -118,6 +131,20 @@ void launcher_menu_layer_init(LauncherMenuLayer *launcher_menu_layer,
 void launcher_menu_layer_init_in_popup(LauncherMenuLayer *launcher_menu_layer,
                                        AppMenuDataSource *data_source, const GRect *frame,
                                        const GRect *box);
+
+//! Slide to the next page
+void launcher_menu_layer_next_page(LauncherMenuLayer *launcher_menu_layer);
+
+//! Get to the end of a slide at once
+void launcher_menu_layer_end_slide(LauncherMenuLayer *launcher_menu_layer);
+
+// What the menu does with touches, for what takes them in its place
+void launcher_menu_layer_touch_tap(LauncherMenuLayer *launcher_menu_layer, GPoint point);
+void launcher_menu_layer_touch_long_press(LauncherMenuLayer *launcher_menu_layer, GPoint point);
+bool launcher_menu_layer_slide_can_start(LauncherMenuLayer *launcher_menu_layer, GPoint point);
+void launcher_menu_layer_slide_update(LauncherMenuLayer *launcher_menu_layer, int16_t delta_x);
+void launcher_menu_layer_slide_end(LauncherMenuLayer *launcher_menu_layer, int16_t delta_x,
+                                   int16_t velocity_x);
 
 //! Have the menu handle the touches on it, instead of what took them
 void launcher_menu_layer_take_touches(LauncherMenuLayer *launcher_menu_layer);

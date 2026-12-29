@@ -55,7 +55,7 @@
 #define CARD_ROUNDED_BAND_H 50
 #define CARD_ARC_RADIUS     97
 //! How far the menu moves down when the stack opens
-#define MENU_SHIFT 150
+#define MENU_SHIFT 138
 //! Where the menu rests, while its first row is selected and otherwise
 #define REST_TOP 27
 #define REST_MIN 0
@@ -92,6 +92,7 @@
 
 #define HUNDRED      100
 #define ANIMATION_MS 180
+#define TITLE_MS     1500
 
 //! Position of the finger's movement, in hundredths: closed, then 0 for the first card
 #define TRAVEL_CLOSED (-HUNDRED)
@@ -115,16 +116,22 @@ static int16_t prv_menu_top(const RecentsLayer *recents) {
   return prv_menu_layer_top(recents->menu);
 }
 
-//! How far the menu is scrolled away from its first row; the cards scroll with it
+//! @param rest_top Where the top of the menu is when it is not scrolled
+static int16_t prv_scrolled_from(const RecentsLayer *recents, int16_t rest_top) {
+  return rest_top + recents->menu->container_layer.frame.origin.y - prv_menu_top(recents);
+}
+
+//! How far the menu is scrolled away from its start; the cards scroll with it
 static int16_t prv_scrolled(const RecentsLayer *recents) {
 #if PBL_ROUND
-  // The first row rests at the center
+  // The first app rests at the center, below the button
   const LauncherMenuLayerStyle *style = launcher_menu_layer_get_style();
-  const int16_t rest_top = (recents->layer.bounds.size.h - style->focused_cell_height) / 2;
+  const int16_t rest_top =
+      (recents->layer.bounds.size.h - style->focused_cell_height) / 2 - LAUNCHER_BUTTON_ROW_H;
 #else
   const int16_t rest_top = 0;
 #endif
-  return rest_top + recents->menu->container_layer.frame.origin.y - prv_menu_top(recents);
+  return PBL_MAX(prv_scrolled_from(recents, rest_top), 0);
 }
 
 //! How much of a card shows above the next one, by how far behind the front one it is. The title of
@@ -133,11 +140,11 @@ static int16_t prv_gap(int behind, bool open) {
   switch (behind) {
     case 1:
       // The ring around the selected card takes some
-      return open ? PBL_IF_ROUND_ELSE(38, 31) : PBL_IF_ROUND_ELSE(33, 22);
+      return open ? PBL_IF_ROUND_ELSE(38, 31) : PBL_IF_ROUND_ELSE(27, 22);
     case 2:
-      return open ? PBL_IF_ROUND_ELSE(20, 13) : PBL_IF_ROUND_ELSE(16, 4);
+      return open ? PBL_IF_ROUND_ELSE(20, 13) : PBL_IF_ROUND_ELSE(5, 4);
     default:
-      return open ? PBL_IF_ROUND_ELSE(5, 4) : PBL_IF_ROUND_ELSE(5, 2);
+      return open ? PBL_IF_ROUND_ELSE(5, 4) : PBL_IF_ROUND_ELSE(3, 2);
   }
 }
 
@@ -358,10 +365,16 @@ static void prv_fill_background(const RecentsLayer *recents, GContext *ctx, cons
   graphics_fill_rect(ctx, rect);
 }
 
-static void prv_draw_time(GContext *ctx, int16_t width) {
+static void prv_draw_time(const RecentsLayer *recents, GContext *ctx, int16_t width) {
+  graphics_context_set_text_color(ctx, system_theme_get_fg_color());
+  if (recents->title && prv_menu_top(recents) < STICKY_H) {
+    graphics_draw_text(ctx, recents->title, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                       GRect(0, 4, width, TIME_H), GTextOverflowModeTrailingEllipsis,
+                       GTextAlignmentCenter, nullptr);
+    return;
+  }
   char time[10];
   clock_copy_time_string(time, sizeof(time));
-  graphics_context_set_text_color(ctx, system_theme_get_fg_color());
   graphics_draw_text(ctx, time, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
                      GRect(0, 0, width, TIME_H), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, nullptr);
@@ -495,7 +508,7 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
     graphics_context_set_fill_color(ctx, line_color);
     graphics_fill_rect(ctx, &GRect(0, bottom - BORDER_H, width, BORDER_H));
   }
-  prv_draw_time(ctx, width);
+  prv_draw_time(recents, ctx, width);
   ctx->draw_state.clip_box = saved_clip;
 }
 
@@ -504,12 +517,7 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
 
 //! @return The menu makes more room while its first row is selected
 static bool prv_can_preview(const RecentsLayer *recents) {
-#if PBL_ROUND
-  // The first row, at half of the display, leaves enough for one app
-  return recents->count > 1;
-#else
   return !recents->hidden;
-#endif
 }
 
 static bool prv_wants_preview(const RecentsLayer *recents) {
@@ -635,6 +643,22 @@ void recents_layer_set_menu_at_top(RecentsLayer *recents, bool at_top) {
   if (prv_can_preview(recents)) {
     prv_animate(recents);
   }
+}
+
+static void prv_title_done(void *context) {
+  RecentsLayer *recents = context;
+  recents->title_timer = nullptr;
+  recents->title = nullptr;
+  layer_mark_dirty(&recents->layer);
+}
+
+void recents_layer_show_title(RecentsLayer *recents, const char *title) {
+  if (recents->title_timer) {
+    app_timer_cancel(recents->title_timer);
+  }
+  recents->title = title;
+  recents->title_timer = app_timer_register(TITLE_MS, prv_title_done, recents);
+  layer_mark_dirty(&recents->layer);
 }
 
 void recents_layer_step(RecentsLayer *recents, bool older) {
@@ -875,7 +899,7 @@ static int32_t prv_px_to_travel(const RecentsLayer *recents, int32_t px, int32_t
 //! @return How far down the finger can pull the menu before its first row is in place
 static int32_t prv_menu_room(const RecentsLayer *recents) {
 #if PBL_ROUND
-  return prv_scrolled(recents);
+  return prv_scrolled_from(recents, (recents->layer.bounds.size.h - LAUNCHER_BUTTON_ROW_H) / 2);
 #else
   // The selection follows the finger, and the list only scrolls when it has to
   return recents->menu->menu_layer.selection.y;
@@ -974,12 +998,11 @@ static void prv_menu_touchdown(void *widget) {
 }
 
 static void prv_menu_tap(void *widget, GPoint point) {
-  menu_layer_touch_get_default_ops()->tap(&((RecentsLayer *)widget)->menu->menu_layer, point);
+  launcher_menu_layer_touch_tap(((RecentsLayer *)widget)->menu, point);
 }
 
 static void prv_menu_long_press(void *widget, GPoint point) {
-  menu_layer_touch_get_default_ops()->long_press(&((RecentsLayer *)widget)->menu->menu_layer,
-                                                 point);
+  launcher_menu_layer_touch_long_press(((RecentsLayer *)widget)->menu, point);
 }
 
 static void prv_menu_hold(void *widget, GPoint point, bool held) {
@@ -998,6 +1021,18 @@ static void prv_card_hold(void *widget, GPoint point, bool held) {
 
 static void prv_menu_swipe(void *widget, SwipeDirection direction) {
   menu_layer_touch_get_default_ops()->swipe(&((RecentsLayer *)widget)->menu->menu_layer, direction);
+}
+
+static bool prv_menu_slide_can_start(void *widget, GPoint point) {
+  return launcher_menu_layer_slide_can_start(((RecentsLayer *)widget)->menu, point);
+}
+
+static void prv_menu_slide_update(void *widget, int16_t delta_x) {
+  launcher_menu_layer_slide_update(((RecentsLayer *)widget)->menu, delta_x);
+}
+
+static void prv_menu_slide_end(void *widget, int16_t delta_x, int16_t velocity_x) {
+  launcher_menu_layer_slide_end(((RecentsLayer *)widget)->menu, delta_x, velocity_x);
 }
 
 static const TouchNavWidgetOps s_card_ops = {
@@ -1027,6 +1062,9 @@ static const TouchNavWidgetOps s_menu_ops = {
   .long_press = prv_menu_long_press,
   .hold = prv_menu_hold,
   .swipe = prv_menu_swipe,
+  .slide_can_start = prv_menu_slide_can_start,
+  .slide_update = prv_menu_slide_update,
+  .slide_end = prv_menu_slide_end,
 };
 
 //! Take the touches on the cards and the menu, or give the menu its own back
@@ -1202,18 +1240,6 @@ static void prv_free_cards(RecentsLayer *recents) {
   recents->count = 0;
 }
 
-void recents_layer_set_hidden(RecentsLayer *recents, AppMenuDataSource *data_source, bool hidden) {
-  if (recents->hidden == hidden) {
-    return;
-  }
-  recents->hidden = hidden;
-  prv_free_cards(recents);
-  prv_release_touch(recents);
-  prv_load_cards(recents, data_source);
-  prv_take_touch(recents);
-  prv_animate(recents);
-}
-
 void recents_layer_remove(RecentsLayer *recents, AppInstallId id) {
   int index = 0;
   while (index < recents->count && recents->cards[index].id != id) {
@@ -1239,6 +1265,9 @@ void recents_layer_remove(RecentsLayer *recents, AppInstallId id) {
 }
 
 void recents_layer_deinit(RecentsLayer *recents) {
+  if (recents->title_timer) {
+    app_timer_cancel(recents->title_timer);
+  }
   hold_effect_stop(&recents->hold);
   if (recents->slide_animation) {
     if (recents->slide_to != 0) {

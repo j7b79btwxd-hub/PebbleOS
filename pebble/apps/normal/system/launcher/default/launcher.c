@@ -16,6 +16,7 @@
 #include <pebble/applib/app.h>
 #include <pebble/applib/app_focus_service.h>
 #include <pebble/applib/app_malloc.h>
+#include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/tick_timer_service.h>
 #include <pebble/apps/system/launcher/default/app_glance.h>
 #include <pebble/apps/system/launcher/default/launcher.h>
@@ -51,6 +52,7 @@ typedef struct LauncherAppWindowData {
   FolderStore store;
   LauncherRowsContext rows_context;
   LauncherRow rows[MENU_MAX_ROWS];
+  LauncherRow page_rows[MENU_MAX_ROWS]; //!< in the order that slides in
   LauncherMenuRows menu_rows;
   RecentsLayer recents;
   struct LauncherFolderWindowData *folder_window; //!< the open folder, or NULL
@@ -180,8 +182,8 @@ typedef struct LauncherAppList {
 
 //! @return For each app of the data source, its place among the last opened or installed ones, or
 //! -1 if neither is known. NULL if the rows have another order. To free with app_free().
-static int16_t *prv_load_recent_ranks(AppMenuDataSource *data_source, const FolderStore *store) {
-  if (store->menu_order != MenuOrderRecent) {
+static int16_t *prv_load_recent_ranks(AppMenuDataSource *data_source, MenuOrder order) {
+  if (order != MenuOrderRecent) {
     return nullptr;
   }
   const uint16_t count = app_menu_data_source_get_count(data_source);
@@ -314,10 +316,12 @@ static int16_t prv_folder_rank(AppMenuDataSource *data_source, const FolderStore
   return first;
 }
 
-static void prv_build_root_rows(LauncherAppWindowData *data) {
+//! @return The number of rows, which is the same in every order
+static uint16_t prv_build_rows_in_order(LauncherAppWindowData *data, MenuOrder order,
+                                        LauncherRow *out) {
   LauncherAppList *list = app_malloc_check(sizeof(*list));
   MenuRow *menu_rows = app_malloc_check(sizeof(MenuRow) * MENU_MAX_ROWS);
-  int16_t *recent_ranks = prv_load_recent_ranks(&data->app_menu_data_source, &data->store);
+  int16_t *recent_ranks = prv_load_recent_ranks(&data->app_menu_data_source, order);
   MenuFolder folders[MENU_MAX_FOLDERS];
   memcpy(folders, data->store.folders, sizeof(folders));
   for (uint16_t i = 0; i < MENU_MAX_FOLDERS; i++) {
@@ -329,16 +333,20 @@ static void prv_build_root_rows(LauncherAppWindowData *data) {
 
   prv_collect_apps(&data->app_menu_data_source, &data->store, recent_ranks, -1, list);
   app_free(recent_ranks);
-  // The last row is for the button
-  const size_t n = menu_build_rows(data->store.menu_order, list->apps, list->num_apps, folders,
-                                   MENU_MAX_FOLDERS, menu_rows, MENU_MAX_ROWS - 1);
-  data->menu_rows.count = prv_convert_rows(menu_rows, n, list, data->rows);
-  data->menu_rows.num_fixed = (list->watchfaces_index >= 0) ? 1 : 0;
-  data->rows[data->menu_rows.count++] = (LauncherRow){.kind = LauncherRowButton};
-  data->menu_rows.num_fixed_end = 1;
+  // The first row is for the order
+  const size_t n = menu_build_rows(order, list->apps, list->num_apps, folders, MENU_MAX_FOLDERS,
+                                   menu_rows, MENU_MAX_ROWS - 1);
+  out[0] = (LauncherRow){.kind = LauncherRowButton, .index = order};
+  const uint16_t count = 1 + prv_convert_rows(menu_rows, n, list, &out[1]);
+  data->menu_rows.num_fixed = (list->watchfaces_index >= 0) ? 2 : 1;
 
   app_free(menu_rows);
   app_free(list);
+  return count;
+}
+
+static void prv_build_root_rows(LauncherAppWindowData *data) {
+  data->menu_rows.count = prv_build_rows_in_order(data, data->store.menu_order, data->rows);
 }
 
 static void prv_build_folder_rows(LauncherFolderWindowData *data) {
@@ -346,7 +354,7 @@ static void prv_build_folder_rows(LauncherFolderWindowData *data) {
   MenuRow *menu_rows = app_malloc_check(sizeof(MenuRow) * MENU_MAX_ROWS);
 
   const LauncherRowsContext *rc = &data->rows_context;
-  int16_t *recent_ranks = prv_load_recent_ranks(rc->data_source, rc->store);
+  int16_t *recent_ranks = prv_load_recent_ranks(rc->data_source, rc->store->menu_order);
   prv_collect_apps(rc->data_source, rc->store, recent_ranks, data->folder_index, list);
   app_free(recent_ranks);
   // Only at the top of the launcher
@@ -398,7 +406,7 @@ static void prv_move_row(LauncherRow *rows, uint16_t from, uint16_t to) {
 static void prv_store_order(LauncherAppWindowData *data, const LauncherMenuRows *rows) {
   FolderStoreKey *keys = app_malloc_check(sizeof(*keys) * MENU_MAX_ROWS);
   size_t count = 0;
-  for (uint16_t i = rows->num_fixed; i < rows->count - rows->num_fixed_end; i++) {
+  for (uint16_t i = rows->num_fixed; i < rows->count; i++) {
     const LauncherRow *row = &rows->rows[i];
     if (row->kind == LauncherRowFolder) {
       keys[count++] = folder_store_folder_key(row->index);
@@ -460,6 +468,7 @@ static void prv_move_done([[maybe_unused]] void *context) {
 //! Rebuild every list on show, after the apps or the folders changed
 static void prv_refresh(LauncherAppWindowData *data) {
   prv_end_move(data);
+  launcher_menu_layer_end_slide(&data->launcher_menu_layer);
   prv_build_root_rows(data);
   launcher_menu_layer_reload_data(&data->launcher_menu_layer);
   if (!data->recents.open) {
@@ -480,8 +489,9 @@ static void prv_refresh(LauncherAppWindowData *data) {
 /////////////////////
 // Order of the rows
 
-//! Items of the order menu, after one for each MenuOrder
-#define ORDER_ITEM_RECENT_APPS (MenuOrderRecent + 1)
+#define NUM_ORDERS (MenuOrderRecent + 1)
+//! Below the order
+#define FIRST_APP_ROW 1
 
 static LauncherRow prv_get_selected(const LauncherMenuLayer *menu) {
   return menu->rows->rows[menu_layer_get_selected_index(&menu->menu_layer).row];
@@ -489,7 +499,8 @@ static LauncherRow prv_get_selected(const LauncherMenuLayer *menu) {
 
 static void prv_select(LauncherMenuLayer *menu, LauncherRow row) {
   for (uint16_t i = 0; i < menu->rows->count; i++) {
-    if (menu->rows->rows[i].kind == row.kind && menu->rows->rows[i].index == row.index) {
+    const LauncherRow *other = &menu->rows->rows[i];
+    if (other->kind == row.kind && (row.kind == LauncherRowButton || other->index == row.index)) {
       launcher_menu_layer_select_row(menu, i);
       return;
     }
@@ -511,59 +522,50 @@ static void prv_set_order(LauncherAppWindowData *data, MenuOrder order) {
   prv_select(top, top_row);
 }
 
-static const char *prv_order_label(uint16_t index, [[maybe_unused]] void *context) {
+static const char *prv_order_name(MenuOrder order) {
   static const char *const s_labels[] = {
     [MenuOrderCustom] = "Custom",
     [MenuOrderAlphabetical] = "Alphabetical",
     [MenuOrderRecent] = "Recently opened",
-    [ORDER_ITEM_RECENT_APPS] = "Recent apps",
   };
-  return s_labels[index];
+  return s_labels[order];
 }
 
-static const char *prv_order_value(uint16_t index, void *context) {
-  const LauncherAppWindowData *data = context;
-  if (index != ORDER_ITEM_RECENT_APPS) {
-    return "";
-  }
-  return data->store.hide_recent_apps ? "Off" : "On";
-}
-
-static bool prv_order_select(uint16_t index, void *context) {
-  LauncherAppWindowData *data = context;
-  if (index == ORDER_ITEM_RECENT_APPS) {
-    data->store.hide_recent_apps = !data->store.hide_recent_apps;
-    folder_store_service_save(&data->store);
-    recents_layer_set_hidden(&data->recents, &data->app_menu_data_source,
-                             data->store.hide_recent_apps);
-    return false;
-  }
-  if (data->store.menu_order != index) {
-    prv_set_order(data, index);
-    // Where the new order shows
-    launcher_menu_layer_select_row(&data->launcher_menu_layer, 0);
-  }
-  return true;
-}
-
-static void prv_open_order([[maybe_unused]] void *context) {
-  static const PopupMenuConfig s_config = {
-    .get_label = prv_order_label,
-    .get_value = prv_order_value,
-    .select = prv_order_select,
+static void prv_draw_order(GContext *ctx, const GRect *frame, uint16_t index,
+                           [[maybe_unused]] void *context) {
+  static const char *const s_labels[] = {
+    [MenuOrderCustom] = "<  Custom order  >",
+    [MenuOrderAlphabetical] = "<  Alphabetical order  >",
+    [MenuOrderRecent] = "<  Recently opened  >",
   };
+  // The menu has set the color
+  graphics_draw_text(ctx, s_labels[index], fonts_get_system_font(FONT_KEY_GOTHIC_18),
+                     GRect(0, (frame->size.h - 18) / 2 - 3, frame->size.w, 22),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+}
+
+static MenuOrder prv_get_order(const LauncherAppWindowData *data, bool next) {
+  return (data->store.menu_order + (next ? 1 : NUM_ORDERS - 1)) % NUM_ORDERS;
+}
+
+static const LauncherRow *prv_get_page(bool next, [[maybe_unused]] void *context) {
   LauncherAppWindowData *data = app_state_get_user_data();
-  popup_menu_push_selected("Order", order_icon_create(), ORDER_ITEM_RECENT_APPS + 1,
-                           data->store.menu_order, &s_config, data);
+  prv_build_rows_in_order(data, prv_get_order(data, next), data->page_rows);
+  return data->page_rows;
 }
 
-static void prv_draw_order(GContext *ctx, const GRect *frame, bool is_highlighted,
-                           int16_t round_inset, void *context) {
-  const LauncherRowsContext *rc = context;
-  LauncherAppGlance *glance = launcher_app_glance_label_create(
-      "Order", prv_order_label(rc->store->menu_order, nullptr), order_icon_create(), round_inset);
-  launcher_app_glance_draw(ctx, frame, glance, is_highlighted);
-  launcher_app_glance_destroy(glance);
+//! The list stays where it is, with the rows of the other order
+static void prv_change_page(bool next, [[maybe_unused]] void *context) {
+  LauncherAppWindowData *data = app_state_get_user_data();
+  data->store.menu_order = prv_get_order(data, next);
+  folder_store_service_save(&data->store);
+  prv_refresh(data);
+  recents_layer_show_title(&data->recents, prv_order_name(data->store.menu_order));
+}
+
+static void prv_next_order([[maybe_unused]] void *context) {
+  LauncherAppWindowData *data = app_state_get_user_data();
+  launcher_menu_layer_next_page(&data->launcher_menu_layer);
 }
 
 /////////////////////
@@ -758,7 +760,7 @@ static void prv_add_option(LauncherOptions *options, int8_t item) {
 //! Offer to move the selected row, if there is another place for it
 static void prv_add_move_option(LauncherOptions *options) {
   const LauncherMenuRows *rows = prv_top_menu(app_state_get_user_data())->rows;
-  if (rows->count - rows->num_fixed - rows->num_fixed_end > 1) {
+  if (rows->count - rows->num_fixed > 1) {
     prv_add_option(options, OptionMove);
   }
 }
@@ -1053,7 +1055,7 @@ static void prv_open_card_options(uint8_t card_index, void *context) {
 static void prv_selection_changed(uint16_t row, [[maybe_unused]] void *context) {
   LauncherAppWindowData *data = app_state_get_user_data();
   launcher_menu_layer_set_highlight(&data->launcher_menu_layer, prv_row_color(data, row));
-  recents_layer_set_menu_at_top(&data->recents, row == 0);
+  recents_layer_set_menu_at_top(&data->recents, row <= FIRST_APP_ROW);
 }
 
 static bool prv_open_recents([[maybe_unused]] void *context) {
@@ -1082,7 +1084,9 @@ static void prv_init_menu_rows(LauncherAppWindowData *data) {
     .app_options = prv_open_app_options,
     .folder_options = prv_open_folder_options,
     .draw_button = prv_draw_order,
-    .press_button = prv_open_order,
+    .press_button = prv_next_order,
+    .get_page = prv_get_page,
+    .change_page = prv_change_page,
     .get_launch_id = prv_get_launch_id,
     .up_at_top = prv_open_recents,
     .selection_changed = prv_selection_changed,
@@ -1123,14 +1127,15 @@ static void prv_window_load(Window *window) {
   prv_set_click_config(data);
   layer_add_child(window_root_layer, launcher_menu_layer_get_layer(launcher_menu_layer));
 
-  // The launcher always opens on its first row, with the recent apps above it
+  // The launcher always opens on its first app, with the recent apps above it
   RecentsLayer *recents = &data->recents;
-  recents_layer_init(recents, launcher_menu_layer, data_source, data->store.hide_recent_apps);
+  recents_layer_init(recents, launcher_menu_layer, data_source, false /* hidden */);
   recents->open_changed = prv_recents_open_changed;
   recents->back = prv_open_control_center;
   recents->card_options = prv_open_card_options;
   recents->context = data;
   layer_add_child(window_root_layer, &recents->layer);
+  launcher_menu_layer_select_row(launcher_menu_layer, FIRST_APP_ROW);
   tick_timer_service_subscribe(MINUTE_UNIT, prv_minute_tick);
 
   app_focus_service_subscribe_handlers((AppFocusHandlers){
@@ -1167,6 +1172,7 @@ static void prv_window_disappear([[maybe_unused]] Window *window) {
 static void prv_window_unload(Window *window) {
   LauncherAppWindowData *data = window_get_user_data(window);
   prv_end_move(data);
+  launcher_menu_layer_end_slide(&data->launcher_menu_layer);
 
   // Capture the vertical range of the selection rectangle for compositor transition animations
   GRangeVertical launcher_selection_vertical_range;

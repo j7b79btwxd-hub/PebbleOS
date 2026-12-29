@@ -30,7 +30,8 @@
 #include <pebble/ui/kino/reel.h>
 
 //! Cache twice the number of glances we'll show simultaneously in the launcher
-#define LAUNCHER_APP_GLANCE_SERVICE_CACHE_NUM_ENTRIES (2 * LAUNCHER_MENU_LAYER_NUM_VISIBLE_ROWS)
+// Two pages of rows are on show while they slide
+#define LAUNCHER_APP_GLANCE_SERVICE_CACHE_NUM_ENTRIES (3 * LAUNCHER_MENU_LAYER_NUM_VISIBLE_ROWS)
 
 typedef struct LauncherAppGlanceCacheEntry {
   ListNode node;

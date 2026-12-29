@@ -64,8 +64,8 @@ static const LauncherAppGlanceStructuredImpl s_label_impl = {
   .destructor = prv_destructor,
 };
 
-LauncherAppGlance *launcher_app_glance_label_create(const char *title, const char *subtitle,
-                                                    KinoReel *icon, int16_t round_inset) {
+static LauncherAppGlance *prv_label_create(const char *title, const char *subtitle, KinoReel *icon,
+                                           int16_t round_inset) {
   LauncherAppGlanceLabel *label = app_zalloc_check(sizeof(*label));
   strncpy(label->title, title, sizeof(label->title) - 1);
   strncpy(label->subtitle, subtitle, sizeof(label->subtitle) - 1);
@@ -85,5 +85,5 @@ LauncherAppGlance *launcher_app_glance_folder_create(const char *name, uint16_t 
                                                      int16_t round_inset) {
   char subtitle[APP_NAME_SIZE_BYTES];
   snprintf(subtitle, sizeof(subtitle), "%u %s", (unsigned)num_apps, num_apps == 1 ? "app" : "apps");
-  return launcher_app_glance_label_create(name, subtitle, folder_icon_create(), round_inset);
+  return prv_label_create(name, subtitle, folder_icon_create(), round_inset);
 }

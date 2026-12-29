@@ -27,7 +27,6 @@ typedef struct {
 //! The folders, and how the launcher shows its rows
 typedef struct {
   uint8_t menu_order; //!< a MenuOrder
-  bool hide_recent_apps;
   MenuFolder folders[MENU_MAX_FOLDERS];
   uint8_t num_apps;
   FolderStoreApp apps[FOLDER_STORE_MAX_APPS];

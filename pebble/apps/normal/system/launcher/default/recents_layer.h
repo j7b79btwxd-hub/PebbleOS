@@ -2,6 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #pragma once
 
+#include <pebble/applib/app_timer.h>
 #include <pebble/apps/system/launcher/default/menu_layer.h>
 #include <pebble/graphics/animation/animation.h>
 #include <pebble/graphics/ui/layer.h>
@@ -62,6 +63,8 @@ typedef struct RecentsLayer {
   TouchNavWidgetNode touch_node;
   HoldEffect hold;
   uint8_t held_card;
+  const char *title; //!< in place of the time for a moment, or NULL
+  AppTimer *title_timer;
   //! The stack opened or closed, so the window has to change its click configuration
   void (*open_changed)(bool open, void *context);
   //! Back, from a swipe over the closed recent apps
@@ -73,9 +76,6 @@ typedef struct RecentsLayer {
 
 void recents_layer_init(RecentsLayer *recents, LauncherMenuLayer *menu,
                         AppMenuDataSource *data_source, bool hidden);
-
-//! Show or hide the stack, while it is closed
-void recents_layer_set_hidden(RecentsLayer *recents, AppMenuDataSource *data_source, bool hidden);
 
 //! Set up the menu to work with the stack, once it was initialized again
 void recents_layer_attach_menu(RecentsLayer *recents);
@@ -91,6 +91,10 @@ bool recents_layer_set_open(RecentsLayer *recents, bool open);
 
 //! Select an older (true) or newer card. The oldest is the last; newer than the first closes.
 void recents_layer_step(RecentsLayer *recents, bool older);
+
+//! Show a title in place of the time for a moment, if the first row is out of sight
+//! @param title Has to stay valid
+void recents_layer_show_title(RecentsLayer *recents, const char *title);
 
 //! Leave more room above the menu while its first row is selected
 void recents_layer_set_menu_at_top(RecentsLayer *recents, bool at_top);

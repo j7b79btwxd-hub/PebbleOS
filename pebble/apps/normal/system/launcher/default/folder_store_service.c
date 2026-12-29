@@ -35,7 +35,7 @@ typedef struct {
 
 typedef struct {
   uint8_t menu_order;
-  bool hide_recent_apps;
+  uint8_t unused; //!< was about the recent apps
 } DisplayRecord;
 
 static size_t prv_order_part_size(const FolderStore *store, size_t from) {
@@ -68,15 +68,11 @@ static void prv_load_display(FolderStore *store) {
   DisplayRecord display;
   if (persist_service_get(&s_folder_store_uuid, KEY_DISPLAY, &display, sizeof(display)) == 0) {
     store->menu_order = PBL_MIN(display.menu_order, MenuOrderRecent);
-    store->hide_recent_apps = display.hide_recent_apps;
   }
 }
 
 static void prv_save_display(const FolderStore *store) {
-  const DisplayRecord display = {
-    .menu_order = store->menu_order,
-    .hide_recent_apps = store->hide_recent_apps,
-  };
+  const DisplayRecord display = {.menu_order = store->menu_order};
   persist_service_set(&s_folder_store_uuid, KEY_DISPLAY, &display, sizeof(display));
 }
 

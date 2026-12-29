@@ -29,6 +29,9 @@
 #define HOLD_GROW                            10
 #define LAUNCHER_MENU_LAYER_GENERIC_APP_ICON (RESOURCE_ID_MENU_LAYER_GENERIC_WATCHAPP_ICON)
 #define JIGGLE_INTERVAL_MS                   70
+#define PAGE_ANIMATION_MS                    220
+//! Time that a slide goes on at the speed of the finger that let go
+#define PAGE_FLING_MS 120
 
 ////////////////////////
 // Styles
@@ -80,7 +83,17 @@ static bool prv_row_is(const LauncherMenuLayer *launcher_menu_layer, uint16_t ro
 
 //! @return The owner of the rows can move this one
 static bool prv_can_move(const LauncherMenuRows *rows, uint16_t row) {
-  return row >= rows->num_fixed && row < rows->count - rows->num_fixed_end;
+  return row >= rows->num_fixed && row < rows->count;
+}
+
+//! @return The app node of a row, or NULL if it is not an app
+static AppMenuNode *prv_get_node(AppMenuDataSource *data_source, const LauncherRow *row) {
+  if (row->kind != LauncherRowApp) {
+    return nullptr;
+  }
+  // Loads the list if needed; the rows index the list directly
+  app_menu_data_source_get_count(data_source);
+  return (AppMenuNode *)list_get_at((ListNode *)data_source->list, row->index);
 }
 
 //! @return The app node for a row, or NULL if it is not an app
@@ -93,12 +106,7 @@ static AppMenuNode *prv_node_for_row(LauncherMenuLayer *launcher_menu_layer, uin
   if (!rows) {
     return app_menu_data_source_get_node_at_index(data_source, row);
   }
-  if (row >= rows->count || rows->rows[row].kind != LauncherRowApp) {
-    return nullptr;
-  }
-  // Loads the list if needed; the rows index the list directly
-  app_menu_data_source_get_count(data_source);
-  return (AppMenuNode *)list_get_at((ListNode *)data_source->list, rows->rows[row].index);
+  return (row < rows->count) ? prv_get_node(data_source, &rows->rows[row]) : nullptr;
 }
 
 static void prv_open_options(void *context) {
@@ -123,13 +131,18 @@ static void prv_open_options(void *context) {
   rows->app_options(rows->rows[row].index, rows->context);
 }
 
+//! @return The row has a long press menu now
+static bool prv_can_hold(const LauncherMenuLayer *launcher_menu_layer, uint16_t row) {
+  return !launcher_menu_layer->moving && !prv_row_is(launcher_menu_layer, row, LauncherRowButton);
+}
+
 static void prv_menu_layer_select_long(MenuLayer *menu_layer, MenuIndex *cell_index,
                                        void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
-  if (launcher_menu_layer->moving ||
-      prv_row_is(launcher_menu_layer, cell_index->row, LauncherRowButton)) {
+  if (!prv_can_hold(launcher_menu_layer, cell_index->row)) {
     return;
   }
+  launcher_menu_layer_end_slide(launcher_menu_layer);
   launcher_menu_layer->held_row = cell_index->row;
   if (launcher_menu_layer->held_by_button) {
     // A touch already did it
@@ -143,6 +156,7 @@ static void prv_menu_layer_select([[maybe_unused]] MenuLayer *menu_layer, MenuIn
                                   void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
   hold_effect_stop(&launcher_menu_layer->hold);
+  launcher_menu_layer_end_slide(launcher_menu_layer);
   if (launcher_menu_layer->moving) {
     launcher_menu_layer->rows->move_done(launcher_menu_layer->rows->context);
     return;
@@ -277,6 +291,40 @@ static void prv_draw_hold(Layer *layer, GContext *ctx) {
   }
 }
 
+static void prv_draw_app(LauncherMenuLayer *launcher_menu_layer, GContext *ctx, const GRect *cell,
+                         bool is_highlighted, int16_t inset, AppMenuNode *node) {
+  if (node) {
+    launcher_app_glance_service_draw_glance_for_app_node(&launcher_menu_layer->glance_service, ctx,
+                                                         cell, is_highlighted, inset, node);
+  }
+}
+
+//! @param x How far to the side the page of the row is
+static void prv_draw_content(LauncherMenuLayer *launcher_menu_layer, GContext *ctx,
+                             const GRect *cell, bool is_highlighted, int16_t inset,
+                             const LauncherRow *row, int16_t x) {
+  if (PBL_ABS(x) >= cell->size.w) {
+    return;
+  }
+  const LauncherMenuRows *rows = launcher_menu_layer->rows;
+  ctx->draw_state.drawing_box.origin.x += x;
+  switch (row->kind) {
+    case LauncherRowApp:
+      prv_draw_app(launcher_menu_layer, ctx, cell, is_highlighted, inset,
+                   prv_get_node(launcher_menu_layer->data_source, row));
+      break;
+    case LauncherRowFolder:
+      if (rows->draw_folder) {
+        rows->draw_folder(ctx, cell, is_highlighted, inset, row->index, rows->context);
+      }
+      break;
+    case LauncherRowButton:
+      rows->draw_button(ctx, cell, row->index, rows->context);
+      break;
+  }
+  ctx->draw_state.drawing_box.origin.x -= x;
+}
+
 static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index,
                                     void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
@@ -318,26 +366,21 @@ static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, Menu
     prv_jiggle(launcher_menu_layer, ctx, cell_index->row);
   }
 
-  if (prv_row_is(launcher_menu_layer, cell_index->row, LauncherRowFolder)) {
-    const LauncherMenuRows *rows = launcher_menu_layer->rows;
-    if (rows->draw_folder) {
-      rows->draw_folder(ctx, cell_layer_bounds, is_highlighted, inset,
-                        rows->rows[cell_index->row].index, rows->context);
+  const LauncherMenuRows *rows = launcher_menu_layer->rows;
+  if (rows) {
+    const int16_t page_x = launcher_menu_layer->page_x;
+    prv_draw_content(launcher_menu_layer, ctx, cell_layer_bounds, is_highlighted, inset,
+                     &rows->rows[cell_index->row], page_x);
+    if (launcher_menu_layer->page_rows) {
+      const int16_t w = cell_layer_bounds->size.w;
+      prv_draw_content(launcher_menu_layer, ctx, cell_layer_bounds, is_highlighted, inset,
+                       &launcher_menu_layer->page_rows[cell_index->row],
+                       page_x + (launcher_menu_layer->page_is_next ? w : -w));
     }
-    return;
+  } else {
+    prv_draw_app(launcher_menu_layer, ctx, cell_layer_bounds, is_highlighted, inset,
+                 prv_node_for_row(launcher_menu_layer, cell_index->row));
   }
-  if (prv_row_is(launcher_menu_layer, cell_index->row, LauncherRowButton)) {
-    const LauncherMenuRows *rows = launcher_menu_layer->rows;
-    rows->draw_button(ctx, cell_layer_bounds, is_highlighted, inset, rows->context);
-    return;
-  }
-
-  AppMenuNode *node = prv_node_for_row(launcher_menu_layer, cell_index->row);
-  if (!node) {
-    return;
-  }
-  launcher_app_glance_service_draw_glance_for_app_node(
-      &launcher_menu_layer->glance_service, ctx, cell_layer_bounds, is_highlighted, inset, node);
 
   // If we should launch an app after this render, push a callback to do that on the app task
   if (launcher_menu_layer->app_to_launch_after_next_render != INSTALL_ID_INVALID) {
@@ -355,6 +398,9 @@ static int16_t prv_menu_layer_get_cell_height([[maybe_unused]] MenuLayer *menu_l
                                               [[maybe_unused]] MenuIndex *cell_index,
                                               void *context) {
   LauncherMenuLayer *launcher_menu_layer = context;
+  if (prv_row_is(launcher_menu_layer, cell_index->row, LauncherRowButton)) {
+    return LAUNCHER_BUTTON_ROW_H;
+  }
   const LauncherMenuLayerStyle *style =
       &system_theme_get_style_for_size(launcher_menu_layer->content_size)->launcher;
 #if PBL_RECT
@@ -389,8 +435,7 @@ static void prv_menu_layer_selection_will_change([[maybe_unused]] MenuLayer *men
   LauncherMenuLayer *launcher_menu_layer = context;
   const LauncherMenuRows *rows = launcher_menu_layer->rows;
   if (launcher_menu_layer->moving) {
-    new_index->row =
-        PBL_CLAMP(new_index->row, rows->num_fixed, rows->count - rows->num_fixed_end - 1);
+    new_index->row = PBL_CLAMP(new_index->row, rows->num_fixed, rows->count - 1);
     return;
   }
   prv_play_glance_for_row(launcher_menu_layer, new_index->row);
@@ -577,8 +622,7 @@ Layer *launcher_menu_layer_get_layer(LauncherMenuLayer *launcher_menu_layer) {
 }
 
 static void prv_start_hold(LauncherMenuLayer *launcher_menu_layer, uint16_t row, bool by_button) {
-  // Only for the rows with a long press menu
-  if (launcher_menu_layer->moving || prv_row_is(launcher_menu_layer, row, LauncherRowButton)) {
+  if (!prv_can_hold(launcher_menu_layer, row)) {
     return;
   }
   launcher_menu_layer->held_row = row;
@@ -587,21 +631,155 @@ static void prv_start_hold(LauncherMenuLayer *launcher_menu_layer, uint16_t row,
                     menu_layer_get_layer(&launcher_menu_layer->menu_layer));
 }
 
+/////////////////////
+// Pages
+
+static void prv_set_page_x(LauncherMenuLayer *launcher_menu_layer, int16_t x) {
+  const bool next = x < 0;
+  if (x == 0) {
+    launcher_menu_layer->page_rows = nullptr;
+  } else if (!launcher_menu_layer->page_rows || launcher_menu_layer->page_is_next != next) {
+    const LauncherMenuRows *rows = launcher_menu_layer->rows;
+    launcher_menu_layer->page_rows = rows->get_page(next, rows->context);
+    launcher_menu_layer->page_is_next = next;
+  }
+  launcher_menu_layer->page_x = x;
+  prv_launcher_menu_layer_mark_dirty(launcher_menu_layer);
+}
+
+static void prv_page_update(Animation *animation, const AnimationProgress progress) {
+  LauncherMenuLayer *launcher_menu_layer = animation_get_context(animation);
+  launcher_menu_layer->page_x =
+      interpolate_int16(progress, launcher_menu_layer->page_from, launcher_menu_layer->page_to);
+  prv_launcher_menu_layer_mark_dirty(launcher_menu_layer);
+}
+
+static void prv_page_stopped(Animation *animation, [[maybe_unused]] bool finished, void *context) {
+  LauncherMenuLayer *launcher_menu_layer = context;
+  if (launcher_menu_layer->page_animation != animation) {
+    return;
+  }
+  launcher_menu_layer->page_animation = nullptr;
+  prv_set_page_x(launcher_menu_layer, 0);
+  if (launcher_menu_layer->page_to != 0) {
+    const LauncherMenuRows *rows = launcher_menu_layer->rows;
+    rows->change_page(launcher_menu_layer->page_is_next, rows->context);
+  }
+}
+
+//! Go on from where the rows are
+static void prv_animate_page(LauncherMenuLayer *launcher_menu_layer, int16_t to) {
+  static const AnimationImplementation s_impl = {.update = prv_page_update};
+  launcher_menu_layer->page_from = launcher_menu_layer->page_x;
+  launcher_menu_layer->page_to = to;
+  Animation *animation = animation_create();
+  launcher_menu_layer->page_animation = animation;
+  animation_set_implementation(animation, &s_impl);
+  animation_set_duration(animation, PAGE_ANIMATION_MS);
+  animation_set_curve(animation, AnimationCurveEaseOut);
+  animation_set_handlers(animation, (AnimationHandlers){.stopped = prv_page_stopped},
+                         launcher_menu_layer);
+  animation_schedule(animation);
+}
+
+void launcher_menu_layer_next_page(LauncherMenuLayer *launcher_menu_layer) {
+  launcher_menu_layer_end_slide(launcher_menu_layer);
+  prv_set_page_x(launcher_menu_layer, -1);
+  prv_animate_page(launcher_menu_layer, -launcher_menu_layer->container_layer.bounds.size.w);
+}
+
+void launcher_menu_layer_end_slide(LauncherMenuLayer *launcher_menu_layer) {
+  if (launcher_menu_layer->page_animation) {
+    animation_unschedule(launcher_menu_layer->page_animation);
+  } else if (launcher_menu_layer->page_x != 0) {
+    prv_set_page_x(launcher_menu_layer, 0);
+  }
+}
+
 #ifdef CONFIG_TOUCH
+//! @return False if there is no row at a point of the display
+static bool prv_find_row(LauncherMenuLayer *launcher_menu_layer, GPoint point, uint16_t *row_out) {
+  MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
+  GRect frame;
+  layer_get_global_frame(menu_layer_get_layer(menu_layer), &frame);
+  const int16_t offset_y = scroll_layer_get_content_offset(&menu_layer->scroll_layer).y;
+  MenuIndex index;
+  if (!menu_layer_touch_find_row_at_content_y(menu_layer, point.y - frame.origin.y - offset_y,
+                                              &index)) {
+    return false;
+  }
+  *row_out = index.row;
+  return true;
+}
+
+bool launcher_menu_layer_slide_can_start(LauncherMenuLayer *launcher_menu_layer, GPoint point) {
+  const LauncherMenuRows *rows = launcher_menu_layer->rows;
+  uint16_t row;
+  if (!rows || !rows->get_page || launcher_menu_layer->moving ||
+      !prv_find_row(launcher_menu_layer, point, &row)) {
+    return false;
+  }
+  launcher_menu_layer_end_slide(launcher_menu_layer);
+  return true;
+}
+
+void launcher_menu_layer_slide_update(LauncherMenuLayer *launcher_menu_layer, int16_t delta_x) {
+  const int16_t w = launcher_menu_layer->container_layer.bounds.size.w;
+  prv_set_page_x(launcher_menu_layer, PBL_CLAMP(delta_x, -w, w));
+}
+
+void launcher_menu_layer_slide_end(LauncherMenuLayer *launcher_menu_layer, int16_t delta_x,
+                                   int16_t velocity_x) {
+  const int16_t w = launcher_menu_layer->container_layer.bounds.size.w;
+  if (delta_x != 0) {
+    launcher_menu_layer_slide_update(launcher_menu_layer, delta_x);
+  }
+  const int32_t to = delta_x + velocity_x * PAGE_FLING_MS / 1000;
+  // A movement back at the end keeps the page
+  const bool change = PBL_ABS(to) >= w / 3 && (to > 0) == (delta_x > 0);
+  if (change) {
+    graphics_input_haptic(GraphicsHaptic_TouchTick);
+  }
+  prv_animate_page(launcher_menu_layer, !change ? 0 : (delta_x > 0) ? w : -w);
+}
+
+//! A button row does not need to be selected first
+static bool prv_is_on_button(LauncherMenuLayer *launcher_menu_layer, GPoint point,
+                             uint16_t *row_out) {
+  return !launcher_menu_layer->moving && prv_find_row(launcher_menu_layer, point, row_out) &&
+         prv_row_is(launcher_menu_layer, *row_out, LauncherRowButton);
+}
+
+void launcher_menu_layer_touch_tap(LauncherMenuLayer *launcher_menu_layer, GPoint point) {
+  MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
+  uint16_t row;
+  // A tap that stopped the list only does that
+  if (!menu_layer->touch_tap_swallow && prv_is_on_button(launcher_menu_layer, point, &row)) {
+    graphics_input_haptic(GraphicsHaptic_TouchTick);
+    launcher_menu_layer->rows->press_button(launcher_menu_layer->rows->context);
+    return;
+  }
+  menu_layer_touch_get_default_ops()->tap(menu_layer, point);
+}
+
+void launcher_menu_layer_touch_long_press(LauncherMenuLayer *launcher_menu_layer, GPoint point) {
+  MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
+  uint16_t row;
+  if (prv_is_on_button(launcher_menu_layer, point, &row)) {
+    return;
+  }
+  menu_layer_touch_get_default_ops()->long_press(menu_layer, point);
+}
+
 void launcher_menu_layer_set_held(LauncherMenuLayer *launcher_menu_layer, GPoint point, bool held) {
   if (!held) {
     hold_effect_release(&launcher_menu_layer->hold);
     return;
   }
   hold_effect_stop(&launcher_menu_layer->hold);
-  MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
-  GRect frame;
-  layer_get_global_frame(menu_layer_get_layer(menu_layer), &frame);
-  const int16_t offset_y = scroll_layer_get_content_offset(&menu_layer->scroll_layer).y;
-  MenuIndex index;
-  if (menu_layer_touch_find_row_at_content_y(menu_layer, point.y - frame.origin.y - offset_y,
-                                             &index)) {
-    prv_start_hold(launcher_menu_layer, index.row, false);
+  uint16_t row;
+  if (prv_find_row(launcher_menu_layer, point, &row)) {
+    prv_start_hold(launcher_menu_layer, row, false);
   }
 }
 
@@ -610,10 +788,39 @@ static void prv_touch_hold(void *widget, GPoint point, bool held) {
                                held);
 }
 
+static void prv_touch_tap(void *widget, GPoint point) {
+  launcher_menu_layer_touch_tap(PBL_CONTAINER_OF(widget, LauncherMenuLayer, menu_layer), point);
+}
+
+static void prv_touch_long_press(void *widget, GPoint point) {
+  launcher_menu_layer_touch_long_press(PBL_CONTAINER_OF(widget, LauncherMenuLayer, menu_layer),
+                                       point);
+}
+
+static bool prv_touch_slide_can_start(void *widget, GPoint point) {
+  return launcher_menu_layer_slide_can_start(
+      PBL_CONTAINER_OF(widget, LauncherMenuLayer, menu_layer), point);
+}
+
+static void prv_touch_slide_update(void *widget, int16_t delta_x) {
+  launcher_menu_layer_slide_update(PBL_CONTAINER_OF(widget, LauncherMenuLayer, menu_layer),
+                                   delta_x);
+}
+
+static void prv_touch_slide_end(void *widget, int16_t delta_x, int16_t velocity_x) {
+  launcher_menu_layer_slide_end(PBL_CONTAINER_OF(widget, LauncherMenuLayer, menu_layer), delta_x,
+                                velocity_x);
+}
+
 void launcher_menu_layer_take_touches(LauncherMenuLayer *launcher_menu_layer) {
   static TouchNavWidgetOps s_ops;
   s_ops = *menu_layer_touch_get_default_ops();
   s_ops.hold = prv_touch_hold;
+  s_ops.tap = prv_touch_tap;
+  s_ops.long_press = prv_touch_long_press;
+  s_ops.slide_can_start = prv_touch_slide_can_start;
+  s_ops.slide_update = prv_touch_slide_update;
+  s_ops.slide_end = prv_touch_slide_end;
   MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
   menu_layer->touch_nav_node.ops = &s_ops;
   menu_layer->touch_nav_node.widget = menu_layer;
@@ -843,6 +1050,8 @@ void launcher_menu_layer_deinit(LauncherMenuLayer *launcher_menu_layer) {
 
   launcher_menu_layer_set_moving(launcher_menu_layer, false);
   hold_effect_stop(&launcher_menu_layer->hold);
+  launcher_menu_layer->page_to = 0;
+  launcher_menu_layer_end_slide(launcher_menu_layer);
   launcher_app_glance_service_deinit(&launcher_menu_layer->glance_service);
   menu_layer_deinit(&launcher_menu_layer->menu_layer);
 
