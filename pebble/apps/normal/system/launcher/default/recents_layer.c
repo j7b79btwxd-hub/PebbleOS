@@ -778,9 +778,17 @@ static void prv_tap(void *widget, GPoint point) {
     return;
   }
   const int card = prv_find_card(recents, point);
-  if (card >= 0) {
-    prv_launch(&recents->cards[card]);
+  if (card < 0) {
+    return;
   }
+  if (recents->open && card == recents->selected) {
+    prv_launch(&recents->cards[card]);
+    return;
+  }
+  // The first tap only selects it
+  prv_change_open(recents, true);
+  recents->selected = (uint8_t)card;
+  prv_animate(recents);
 }
 
 static void prv_long_press(void *widget, GPoint point) {
