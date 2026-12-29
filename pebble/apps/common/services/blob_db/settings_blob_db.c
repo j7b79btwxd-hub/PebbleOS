@@ -99,6 +99,10 @@ static const char *s_syncable_settings[] = {
   "qlSetupOpened",
   "qlSingleClickUp",
   "qlSingleClickDown",
+  "qlDoubleClickUp",
+  "qlDoubleClickDown",
+  "qlDoubleClickSelect",
+  "qlDoubleClickBack",
   "qlComboBackUp",
   "qlComboUpDown",
 

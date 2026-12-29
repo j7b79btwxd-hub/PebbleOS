@@ -683,6 +683,26 @@ PBL_TEST(shell_prefs, quick_launch_single_clicks_and_combos) {
   pbl_test_assert_eq(quick_launch_combo_up_down_get_app(), INSTALL_ID_INVALID);
 }
 
+PBL_TEST(shell_prefs, quick_launch_double_clicks) {
+  // Only Back has an action until the owner sets one
+  pbl_test_assert(quick_launch_double_click_is_enabled(BUTTON_ID_BACK));
+  static const ButtonId buttons[] = {
+    BUTTON_ID_UP, BUTTON_ID_DOWN, BUTTON_ID_SELECT, BUTTON_ID_BACK
+  };
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(buttons); i++) {
+    if (buttons[i] != BUTTON_ID_BACK) {
+      pbl_test_assert(!quick_launch_double_click_is_enabled(buttons[i]));
+    }
+    quick_launch_double_click_set_app(buttons[i], 10 + i);
+    pbl_test_assert(quick_launch_double_click_is_enabled(buttons[i]));
+  }
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(buttons); i++) {
+    pbl_test_assert_eq(quick_launch_double_click_get_app(buttons[i]), 10 + i);
+  }
+  quick_launch_double_click_set_app(BUTTON_ID_BACK, INSTALL_ID_INVALID);
+  pbl_test_assert(!quick_launch_double_click_is_enabled(BUTTON_ID_BACK));
+}
+
 PBL_TEST(shell_prefs, default_worker_and_watchface) {
   worker_preferences_set_default_worker(5);
   pbl_test_assert_eq(worker_preferences_get_default_worker(), 5);
