@@ -642,6 +642,11 @@ void recents_layer_set_menu_at_top(RecentsLayer *recents, bool at_top) {
   }
 }
 
+bool recents_layer_covers_button_row(const RecentsLayer *recents) {
+  // The text has some room above it
+  return prv_menu_top(recents) + LAUNCHER_BUTTON_ROW_H / 4 < STICKY_H;
+}
+
 void recents_layer_step(RecentsLayer *recents, bool older) {
   if (!older && recents->selected == 0) {
     recents_layer_set_open(recents, false);
