@@ -118,6 +118,15 @@ typedef struct {
 
 static NextApp s_next_app;
 
+//! The recovery firmware has no lock screen
+static bool prv_is_lock_app([[maybe_unused]] const PebbleProcessMd *md) {
+#ifdef CONFIG_SERVICE_LOCK
+  return md == lock_app_get_app_info();
+#else
+  return false;
+#endif
+}
+
 //! What the lock screen took the place of, to go on to once unlocked
 static struct {
   AppInstallId id;
@@ -479,7 +488,7 @@ static void prv_app_cleanup(void) {
   // Back button may have been held down when this app quits.
   launcher_cancel_force_quit();
 
-  if (s_app_task_context.app_md == lock_app_get_app_info()) {
+  if (prv_is_lock_app(s_app_task_context.app_md)) {
     // A notification hides while the passcode is asked from it
     modal_manager_set_hidden(ModalPriorityNotification, false);
   }
@@ -852,7 +861,7 @@ static void prv_remember_for_unlock(const AppLaunchConfig *config) {
 //! Go on to what the lock screen took the place of, once it closes
 //! @return False if there is nothing to go on to, or the watch is still locked
 static bool prv_launch_after_unlock(bool gracefully) {
-  if (s_app_task_context.app_md != lock_app_get_app_info()) {
+  if (!prv_is_lock_app(s_app_task_context.app_md)) {
     return false;
   }
   const AppInstallId id = s_after_unlock.id;
@@ -895,7 +904,7 @@ bool app_manager_launch_new_app(const AppLaunchConfig *config) {
   const PebbleProcessMd *app_md = config->md;
 
   // Opened by itself, the lock screen goes back to the watchface
-  if (app_md == lock_app_get_app_info()) {
+  if (prv_is_lock_app(app_md)) {
     s_after_unlock.id = INSTALL_ID_INVALID;
   }
 
