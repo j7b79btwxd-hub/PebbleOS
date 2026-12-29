@@ -129,6 +129,9 @@ static bool s_touch_navigation_menu_enabled = true;
 #define PREF_KEY_TOUCH_HAPTICS "touchHapticsEnabled"
 static bool s_touch_haptics_enabled = true;
 
+#define PREF_KEY_COVER_TO_WATCHFACE "coverToWatchface"
+static bool s_cover_to_watchface = false;
+
 #define PREF_KEY_MOTION_SENSITIVITY "motionSensitivity"
 static uint8_t s_motion_sensitivity = CONFIG_SERVICE_ACCEL_MANAGER_DEFAULT_SENSITIVITY;
 
@@ -606,6 +609,11 @@ static bool prv_set_s_touch_enabled(bool *enabled) {
 
 static bool prv_set_s_touch_haptics_enabled(bool *enabled) {
   s_touch_haptics_enabled = *enabled;
+  return true;
+}
+
+static bool prv_set_s_cover_to_watchface(bool *enabled) {
+  s_cover_to_watchface = *enabled;
   return true;
 }
 
@@ -1821,6 +1829,14 @@ bool touch_haptics_is_enabled(void) {
 
 void touch_set_haptics_enabled(bool enable) {
   prv_pref_set(PREF_KEY_TOUCH_HAPTICS, &enable, sizeof(enable));
+}
+
+bool shell_prefs_get_cover_to_watchface(void) {
+  return s_cover_to_watchface;
+}
+
+void shell_prefs_set_cover_to_watchface(bool enable) {
+  prv_pref_set(PREF_KEY_COVER_TO_WATCHFACE, &enable, sizeof(enable));
 }
 
 #ifdef CONFIG_DYNAMIC_BACKLIGHT

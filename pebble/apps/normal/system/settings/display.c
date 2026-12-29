@@ -747,6 +747,7 @@ enum SettingsDisplayItem {
 #ifdef CONFIG_HAPTICS
   SettingsDisplayTouchHaptics,
 #endif
+  SettingsDisplayCover,
 #endif
 #ifdef CONFIG_ORIENTATION_MANAGER
   SettingsDisplayOrientation,
@@ -777,7 +778,7 @@ static bool prv_display_item_is_visible(uint16_t item) {
 #ifdef CONFIG_TOUCH
   // The Touch Navigation row (native menu gestures) only has an effect while the master Touch
   // switch is on.
-  if (item == SettingsDisplayTouchNavMenus) {
+  if (item == SettingsDisplayTouchNavMenus || item == SettingsDisplayCover) {
     return touch_is_globally_enabled();
   }
 #ifdef CONFIG_HAPTICS
@@ -833,6 +834,9 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
       touch_set_haptics_enabled(!touch_haptics_is_enabled());
       break;
 #endif
+    case SettingsDisplayCover:
+      shell_prefs_set_cover_to_watchface(!shell_prefs_get_cover_to_watchface());
+      break;
 #endif
 #ifdef CONFIG_ORIENTATION_MANAGER
     case SettingsDisplayOrientation:
@@ -900,6 +904,11 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       subtitle = touch_haptics_is_enabled() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
       break;
 #endif
+    case SettingsDisplayCover:
+      title = pbl_i18n_noop("Hand Cover");
+      subtitle = shell_prefs_get_cover_to_watchface() ? pbl_i18n_noop("Go to Watchface")
+                                                      : pbl_i18n_noop("Light Off");
+      break;
 #endif
 #ifdef CONFIG_ORIENTATION_MANAGER
     case SettingsDisplayOrientation:

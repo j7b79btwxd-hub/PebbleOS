@@ -313,6 +313,12 @@ static void prv_handle_cover(const GestureEvent *gesture) {
     };
     touch_deliver(&cancel, compositor_is_animating() || is_modal_focused);
   }
+#ifdef CONFIG_SHELL_NORMAL
+  if (!is_modal_focused && !low_power_is_active() && !factory_reset_ongoing() &&
+      !app_manager_is_watchface_running()) {
+    shell_handle_cover();
+  }
+#endif
 }
 
 static void prv_touch_gesture(void *data, void *context) {
