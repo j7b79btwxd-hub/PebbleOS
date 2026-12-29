@@ -583,6 +583,10 @@ void launcher_menu_layer_set_click_config_onto_window(LauncherMenuLayer *launche
 void launcher_menu_layer_select_row(LauncherMenuLayer *launcher_menu_layer, uint16_t row) {
   prv_launcher_menu_layer_set_selection_index(launcher_menu_layer, row, MenuRowAlignCenter,
                                               false /* animated */);
+  const LauncherMenuRows *rows = launcher_menu_layer->rows;
+  if (rows && rows->selection_changed) {
+    rows->selection_changed(row, rows->context);
+  }
 }
 
 void launcher_menu_layer_set_highlight(LauncherMenuLayer *launcher_menu_layer, GColor color) {
