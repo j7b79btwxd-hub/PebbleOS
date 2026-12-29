@@ -947,11 +947,16 @@ static void prv_open_control_center([[maybe_unused]] void *context) {
   if (prv_end_move(app_state_get_user_data())) {
     return;
   }
+#ifdef CONFIG_SHELL_SDK
+  // It has no control center
+  app_window_stack_pop(true /* animated */);
+#else
   app_manager_put_launch_app_event(&(AppLaunchEventConfig){
     .id = APP_ID_CONTROL_CENTER,
     .common.reason = APP_LAUNCH_USER,
     .common.args = EDGE_SWIPE_LAUNCH_ARGS,
   });
+#endif
 }
 
 static void prv_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
