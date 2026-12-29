@@ -380,6 +380,8 @@ static GColor s_theme_highlight_color = GColorVividCerulean;
 static uint8_t s_dark_mode = DarkModeOff;
 #define PREF_KEY_KEYBOARD_LAYOUT "keyboardLayout"
 static uint8_t s_keyboard_layout = KeyboardLayoutAlphabetical;
+#define PREF_KEY_RECENT_APPS_COUNT "recentAppsCount"
+static uint8_t s_recent_apps_count = RECENT_APPS_COUNT_DEFAULT;
 #define PREF_KEY_ROUNDED_SEPARATOR "roundedSeparator"
 static bool s_rounded_separator = false;
 #define DEFAULT_DARK_MODE_SCHEDULE {.from_hour = 19, .from_minute = 0, .to_hour = 7, .to_minute = 0}
@@ -1085,6 +1087,12 @@ static bool prv_set_s_music_show_album_art(bool *enabled) {
 static bool prv_set_s_keyboard_layout(uint8_t *layout) {
   const bool valid = (*layout < KeyboardLayoutCount);
   s_keyboard_layout = valid ? *layout : KeyboardLayoutAlphabetical;
+  return valid;
+}
+
+static bool prv_set_s_recent_apps_count(uint8_t *count) {
+  const bool valid = (*count <= RECENT_APPS_COUNT_MAX);
+  s_recent_apps_count = valid ? *count : RECENT_APPS_COUNT_DEFAULT;
   return valid;
 }
 
@@ -2604,6 +2612,14 @@ KeyboardLayout shell_prefs_get_keyboard_layout(void) {
 void shell_prefs_set_keyboard_layout(KeyboardLayout layout) {
   const uint8_t value = (uint8_t)layout;
   prv_pref_set(PREF_KEY_KEYBOARD_LAYOUT, &value, sizeof(value));
+}
+
+uint8_t shell_prefs_get_recent_apps_count(void) {
+  return s_recent_apps_count;
+}
+
+void shell_prefs_set_recent_apps_count(uint8_t count) {
+  prv_pref_set(PREF_KEY_RECENT_APPS_COUNT, &count, sizeof(count));
 }
 
 bool shell_prefs_get_rounded_separator(void) {
