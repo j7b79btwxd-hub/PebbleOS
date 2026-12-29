@@ -869,6 +869,10 @@ PBL_TEST(window_stack, modal_hidden_priority) {
   modal_manager_event_loop_upkeep();
   pbl_test_assert(window->on_screen);
   pbl_test_assert(modal_manager_is_window_visible(window));
+
+  // The properties outlive a test
+  modal_manager_pop_all();
+  modal_manager_event_loop_upkeep();
 }
 
 // Description:
