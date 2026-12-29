@@ -29,7 +29,7 @@ enum pbl_backlight_aw9364e_phase {
   PBL_BACKLIGHT_AW9364E_HIGH,
   /** On the dimmer step, for levels above the dimmest one. */
   PBL_BACKLIGHT_AW9364E_LOW,
-  /** Shutting down to go back to the brighter step. The LED still drives for 2.5 ms. */
+  /** Shut down for the rest of the cycle, for levels below the dimmest step. */
   PBL_BACKLIGHT_AW9364E_RESTART,
 };
 

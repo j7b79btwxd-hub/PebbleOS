@@ -9,7 +9,8 @@
 
 // The chip, driven by its enable line. Time only moves in busy waits and between timers.
 
-#define OFF_US 2500U
+//! The chip shuts down 0.8 to 2.5 ms after its enable line goes low
+static uint32_t s_off_us;
 
 static uint32_t s_now_us;
 static bool s_en;
@@ -21,7 +22,7 @@ static uint32_t s_timer_us;
 
 static void prv_advance(uint32_t us) {
   while (us > 0U) {
-    if (!s_en && s_now_us - s_low_since_us >= OFF_US) {
+    if (!s_en && s_now_us - s_low_since_us >= s_off_us) {
       s_pulses = 0;
     }
     s_level_us[s_pulses]++;
@@ -36,8 +37,12 @@ int pbl_gpio_configure(const struct pbl_gpio *gpio, uint32_t flags) {
 
 int pbl_gpio_set(const struct pbl_gpio *gpio, bool active) {
   if (active && !s_en) {
-    s_pulses++;
-    pbl_test_assert(s_pulses <= 16);
+    // Undefined between the longest pulse and the longest shutdown
+    const uint32_t low_us = s_now_us - s_low_since_us;
+    pbl_test_assert(s_pulses == 0 || low_us <= 500U);
+    pbl_test_assert(s_pulses != 0 || s_low_since_us == 0 || low_us >= 2500U);
+    // Wraps around to the brightest step
+    s_pulses = s_pulses % 16U + 1U;
   } else if (!active && s_en) {
     s_low_since_us = s_now_us;
   }
@@ -102,6 +107,7 @@ static uint32_t prv_measure(void) {
 
 PBL_TEST_SETUP(aw9364e) {
   s_now_us = 0;
+  s_off_us = 2500U;
   s_low_since_us = 0;
   s_en = false;
   s_pulses = 0;
@@ -139,30 +145,35 @@ PBL_TEST(aw9364e, dither_keeps_the_steps) {
   }
 }
 
-PBL_TEST(aw9364e, dither_shows_the_slider_levels) {
+static void prv_check_slider_levels(void) {
   // Intensities of light_get_levels(), with a ceiling of 25%
   static const uint8_t s_curve[] = {7,  10, 13, 15, 18, 21, 24, 28, 31, 33,
                                     39, 42, 48, 53, 58, 67, 72, 81, 89, 100};
   uint32_t last = 0;
-  uint16_t last_level = 0;
   for (size_t i = 0; i < PBL_ARRAY_SIZE(s_curve); i++) {
     const uint16_t brightness = s_curve[i] * 25U;
     const uint16_t level = pbl_backlight_get_dithered_level(BL, brightness);
-    pbl_test_assert(level > last_level);
     pbl_test_assert_eq(pbl_backlight_set_dithered(BL, brightness), 0);
     const uint32_t average = prv_measure();
     pbl_test_assert(average > last);
-    // Close to what the level says, in 18ths of a step
-    const uint32_t expected = level * 100U / 18U;
-    pbl_test_assert(average + 12U >= expected && average <= expected + 12U);
     if (level > 18U) {
-      // Dark for the end of each shutdown only
-      pbl_test_assert(s_level_us[0] < 70000U);
+      // Never dark, and what the level says, in 18ths of a step
+      const uint32_t expected = level * 100U / 18U;
+      pbl_test_assert_eq(s_level_us[0], 0);
+      pbl_test_assert(average + 5U >= expected && average <= expected + 5U);
     }
     last = average;
-    last_level = level;
   }
   pbl_test_assert_eq(last, 400);
+}
+
+PBL_TEST(aw9364e, dither_levels_rise_with_a_slow_shutdown) {
+  prv_check_slider_levels();
+}
+
+PBL_TEST(aw9364e, dither_levels_rise_with_a_fast_shutdown) {
+  s_off_us = 800U;
+  prv_check_slider_levels();
 }
 
 PBL_TEST(aw9364e, dither_can_stop_at_any_time) {

@@ -18,8 +18,8 @@
 // Timing: THI > 0.5us, 0.5us < TLO < 500us
 // Shutdown: EN low for > 2.5ms
 // The protocol is asymmetric: extra pulses step the current further down
-// without a restart, but raising the current requires a full shutdown
-// followed by a fresh pulse train.
+// without a restart. Raising it takes a full shutdown followed by a fresh
+// pulse train, or enough pulses to wrap around, which dithering uses.
 
 #define AW9364E_TON_US      20U
 #define AW9364E_THI_US      1U
@@ -28,21 +28,19 @@
 #define AW9364E_OFF_TIME_US 2600U
 
 // Levels are in 18ths of a step. Dithering repeats a cycle of 9 ms (111 Hz): some time on a step,
-// the rest on the next dimmer one. The LED keeps driving for most of the shutdown that raises the
-// current again, so the shutdown takes the last 3 ms, on the dimmer step. Below the dimmest step,
-// the cycle is that step for a while, then a shutdown that lasts for the rest.
+// the rest on the next dimmer one. The pulse count wraps around after 16, so 15 pulses go back to
+// the brighter step without a shutdown. Below the dimmest step, the cycle is that step for a while,
+// then a shutdown that lasts for the rest. The LED stops 0.8 to 2.5 ms into it.
 #define UNITS_PER_STEP     18U
 #define UNITS_PER_MS       2U
 #define DITHER_CYCLE_MS    9U
-#define DITHER_RESTART_MS  3U
-#define DITHER_MAX_HIGH_MS (DITHER_CYCLE_MS - DITHER_RESTART_MS)
+#define DITHER_MAX_HIGH_MS 6U
 #define MAX_LEVEL          (AW9364E_MAX_PULSES * UNITS_PER_STEP)
-//! No time on the dimmest step but the 2.5 ms of the shutdown
+//! No time on the dimmest step but the end of the shutdown
 #define MIN_DITHERED_LEVEL 5U
 #define MAX_BELOW_STEP     15U
 
 static_assert(DITHER_CYCLE_MS * UNITS_PER_MS == UNITS_PER_STEP, "a full cycle is a step");
-static_assert(DITHER_RESTART_MS * 1000U >= AW9364E_OFF_TIME_US, "the chip has time to shut down");
 
 static const struct pbl_backlight_aw9364e *prv_get(const struct pbl_backlight *bl) {
   return PBL_CONTAINER_OF(bl, const struct pbl_backlight_aw9364e, backlight);
@@ -84,27 +82,18 @@ static uint8_t prv_high_pulses(uint16_t level) {
   return (uint8_t)(AW9364E_MAX_PULSES + 1U - PBL_DIV_ROUND_UP(level, UNITS_PER_STEP));
 }
 
-static void prv_dither_restart(const struct pbl_backlight_aw9364e *dev, uint32_t ms) {
-  (void)pbl_gpio_set(&dev->enable, false);
-  prv_start_phase(dev->state, PBL_BACKLIGHT_AW9364E_RESTART, ms);
-}
-
 // The brighter step is done
 static void prv_dither_end_high(const struct pbl_backlight_aw9364e *dev) {
   struct pbl_backlight_aw9364e_state *state = dev->state;
-  const uint32_t high_ms = prv_high_ms(state->level);
+  const uint32_t left_ms = DITHER_CYCLE_MS - prv_high_ms(state->level);
 
   if (prv_is_below_steps(state->level)) {
-    prv_dither_restart(dev, DITHER_CYCLE_MS - high_ms);
-    return;
-  }
-
-  prv_send_pulses(dev, 1U, false);
-  state->pulse_count++;
-  if (high_ms < DITHER_MAX_HIGH_MS) {
-    prv_start_phase(state, PBL_BACKLIGHT_AW9364E_LOW, DITHER_MAX_HIGH_MS - high_ms);
+    (void)pbl_gpio_set(&dev->enable, false);
+    prv_start_phase(state, PBL_BACKLIGHT_AW9364E_RESTART, left_ms);
   } else {
-    prv_dither_restart(dev, DITHER_RESTART_MS);
+    prv_send_pulses(dev, 1U, false);
+    state->pulse_count++;
+    prv_start_phase(state, PBL_BACKLIGHT_AW9364E_LOW, left_ms);
   }
 }
 
@@ -129,7 +118,9 @@ static void prv_dither_timer(struct pbl_timer *timer) {
       prv_dither_end_high(dev);
       break;
     case PBL_BACKLIGHT_AW9364E_LOW:
-      prv_dither_restart(dev, DITHER_RESTART_MS);
+      prv_send_pulses(dev, AW9364E_MAX_PULSES - 1U, false);
+      state->pulse_count--;
+      prv_dither_start_high(dev);
       break;
     case PBL_BACKLIGHT_AW9364E_RESTART:
       state->pulse_count = prv_high_pulses(state->level);
