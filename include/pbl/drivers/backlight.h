@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <pbl/device.h>
@@ -73,6 +74,27 @@ int pbl_backlight_set_brightness(const struct pbl_backlight *bl, uint8_t brightn
  * @return Hardware level identifier.
  */
 uint8_t pbl_backlight_get_level(const struct pbl_backlight *bl, uint8_t brightness);
+
+/**
+ * @brief Check whether the backlight can dither.
+ *
+ * @param bl Backlight.
+ * @return True if pbl_backlight_set_dither() is supported.
+ */
+bool pbl_backlight_can_dither(const struct pbl_backlight *bl);
+
+/**
+ * @brief Alternate between two hardware levels to show the ones in between.
+ *
+ * Adds levels to pbl_backlight_get_level(), for backlights with few of them. It costs power, as
+ * the CPU keeps waking up while such a level is shown. Off by default.
+ *
+ * @param bl Backlight.
+ * @param enable True to dither.
+ * @return 0, -ENOTSUP if the backlight cannot dither, -ENODEV if it is not ready, or a negative
+ *         errno.
+ */
+int pbl_backlight_set_dither(const struct pbl_backlight *bl, bool enable);
 
 /**
  * @brief Re-apply the brightness and color to the hardware.

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <pbl/device.h>
@@ -34,6 +35,8 @@ struct pbl_backlight_ops {
   uint8_t (*get_level)(const struct pbl_backlight *bl, uint8_t brightness);
   /** Optional. Re-apply the state to the hardware. */
   int (*refresh)(const struct pbl_backlight *bl);
+  /** Optional. Turn dithering between hardware levels on or off, see pbl_backlight_set_dither(). */
+  int (*set_dither)(const struct pbl_backlight *bl, bool enable);
   /** Optional. Apply @p rgb_color; the state still holds the previous one. */
   int (*set_color)(const struct pbl_backlight *bl, uint32_t rgb_color);
 };
