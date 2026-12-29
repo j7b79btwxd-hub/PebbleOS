@@ -53,6 +53,7 @@ typedef struct LauncherAppWindowData {
   LauncherMenuRows menu_rows;
   RecentsLayer recents;
   struct LauncherFolderWindowData *folder_window; //!< the open folder, or NULL
+  bool folder_was_opened;                         //!< the rows do not show it yet
   ClickConfigProvider list_click_config;          //!< the buttons of the list
 } LauncherAppWindowData;
 
@@ -280,6 +281,14 @@ static uint16_t prv_folder_app_count(AppMenuDataSource *data_source, const Folde
   return count;
 }
 
+//! What stands for a folder in the launch history
+static Uuid prv_folder_uuid(int folder) {
+  const FolderStoreKey key = folder_store_folder_key(folder);
+  Uuid uuid;
+  memcpy(&uuid, &key, sizeof(uuid));
+  return uuid;
+}
+
 //! @return The place of a folder in the order on show, or -1
 static int16_t prv_folder_rank(AppMenuDataSource *data_source, const FolderStore *store,
                                const int16_t *recent_ranks, uint16_t folder_index) {
@@ -287,8 +296,9 @@ static int16_t prv_folder_rank(AppMenuDataSource *data_source, const FolderStore
     const FolderStoreKey key = folder_store_folder_key(folder_index);
     return (int16_t)folder_store_rank(store, &key);
   }
-  // It was opened when the last of its apps was
-  int16_t first = -1;
+  // The last of its own opening and the ones of its apps
+  const Uuid uuid = prv_folder_uuid(folder_index);
+  int16_t first = (int16_t)launch_history_rank(&uuid);
   const int16_t *next_rank = recent_ranks;
   for (ListNode *node = (ListNode *)data_source->list; node; node = list_get_next(node)) {
     const int16_t rank = *next_rank++;
@@ -588,6 +598,9 @@ static int prv_create_new_folder(FolderStore *store) {
     snprintf(name, sizeof(name), "Folder %u", n);
     const int folder = folder_store_create(store, name);
     if (folder >= 0) {
+      // Not opened yet, unlike a deleted folder that it may take the number of
+      const Uuid uuid = prv_folder_uuid(folder);
+      launch_history_forget(&uuid);
       return folder;
     }
   }
@@ -897,7 +910,8 @@ static void prv_open_folder(uint16_t folder_index, void *context) {
     .move_done = prv_move_done,
     .context = &data->rows_context,
   };
-  ((LauncherAppWindowData *)app_state_get_user_data())->folder_window = data;
+  LauncherAppWindowData *launcher = app_state_get_user_data();
+  launcher->folder_window = data;
 
   Window *window = &data->window;
   window_init(window, WINDOW_NAME("Launcher Folder"));
@@ -907,6 +921,10 @@ static void prv_open_folder(uint16_t folder_index, void *context) {
                                        .unload = prv_folder_window_unload,
                                      });
   app_window_stack_push(window, true /* animated */);
+
+  const Uuid uuid = prv_folder_uuid(folder_index);
+  launch_history_record(&uuid);
+  launcher->folder_was_opened = true;
 }
 
 /////////////////////
@@ -1129,7 +1147,15 @@ static void prv_window_load(Window *window) {
 
 // Not over the popups and the keyboard, which would be lost
 static void prv_window_appear(Window *window) {
-  const LauncherAppWindowData *data = window_get_user_data(window);
+  LauncherAppWindowData *data = window_get_user_data(window);
+  if (data->folder_was_opened && data->store.menu_order == MenuOrderRecent) {
+    // Out of sight, so before the folder leaves the display
+    const LauncherRow selected = prv_get_selected(&data->launcher_menu_layer);
+    prv_build_root_rows(data);
+    launcher_menu_layer_reload_data(&data->launcher_menu_layer);
+    prv_select(&data->launcher_menu_layer, selected);
+  }
+  data->folder_was_opened = false;
   edge_swipe_set_app_allowed(!data->launcher_menu_layer.moving);
 }
 
