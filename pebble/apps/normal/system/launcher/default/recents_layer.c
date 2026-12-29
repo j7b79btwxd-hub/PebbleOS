@@ -13,6 +13,7 @@
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/graphics/animation/gdraw_command_transforms.h>
 #include <pebble/graphics/draw/gcontext.h>
+#include <pebble/graphics/draw/raw_image.h>
 #include <pebble/graphics/ui/input.h>
 #include <pebble/graphics/ui/menu_layer_private.h>
 #include <pebble/graphics/ui/window_manager.h>
@@ -21,6 +22,7 @@
 #include <pebble/services/clock.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
+#include <pebble/ui/kino/reel_gbitmap.h>
 #include <pebble/ui/kino/reel_pdci.h>
 #include <pebble/ui/kino/reel_tint.h>
 #include <pebble/ui/popup_frame.h>
@@ -28,7 +30,7 @@
 
 #define THUMB_W RECENT_APPS_THUMB_W
 #define THUMB_H RECENT_APPS_THUMB_H
-//! Icons that are drawings are made smaller, to fit in a title bar
+//! Icons are made smaller to fit in a title bar: drawings, and bitmaps above the maximum
 #define ICON_SIZE     21
 #define ICON_SIZE_MAX 25
 //! Line below the title bar of a card
@@ -308,16 +310,29 @@ static void prv_draw_card(GContext *ctx, const RecentCard *card, int16_t left, i
   const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
   const GSize icon = card->icon ? kino_reel_get_size(card->icon) : GSizeZero;
   const int16_t icon_w = card->icon ? icon.w + 4 : 0;
-  const int16_t max_band_w =
-      PBL_IF_ROUND_ELSE(2 * recent_apps_circle_half_width(CARD_W, 16), CARD_W);
-  const int16_t max_text_w = max_band_w - icon_w - 10;
+  // Room on both sides of the middle, inside of the border
+#if PBL_ROUND
+  const int16_t icon_y = middle_y - icon.h / 2 - top;
+  const int16_t right_w = recent_apps_circle_half_width(CARD_W, 16) - 5;
+  const int16_t left_w = card->icon ? recent_apps_circle_half_width(CARD_W, icon_y) - 4 : right_w;
+#else
+  const int16_t right_w = CARD_W / 2 - 5;
+  const int16_t left_w = right_w;
+#endif
+  const int16_t max_text_w = left_w + right_w - icon_w;
   const GSize text_size = graphics_text_layout_get_max_used_size(
       ctx, card->name, font, GRect(0, 0, max_text_w, 18), GTextOverflowModeTrailingEllipsis,
       GTextAlignmentLeft, nullptr);
-  const int16_t x = left + (CARD_W - icon_w - text_size.w) / 2;
+  const int16_t x = left + CARD_W / 2 - PBL_MIN((icon_w + text_size.w) / 2, left_w);
   if (card->icon) {
     const GPoint origin = GPoint(x, middle_y - icon.h / 2);
+    // Never over the border or the line
+    const GRect saved_clip = ctx->draw_state.clip_box;
+    GRect inside = GRect(left, top + 3, CARD_W, band_h - CARD_LINE_H - 3);
+    gpoint_add_eq(&inside.origin, ctx->draw_state.drawing_box.origin);
+    grect_clip(&ctx->draw_state.clip_box, &inside);
     kino_reel_draw_tinted(card->icon, ctx, origin, text_color);
+    ctx->draw_state.clip_box = saved_clip;
   }
   graphics_context_set_text_color(ctx, text_color);
   graphics_draw_text(ctx, card->name, font, GRect(x + icon_w, middle_y - 9, text_size.w + 1, 18),
@@ -982,12 +997,57 @@ static void prv_set_touch([[maybe_unused]] RecentsLayer *recents, [[maybe_unused
 /////////////////////
 // Setup
 
-//! Load an icon in a size that fits in a title bar. Only drawings can be resized, not bitmaps.
+static uint8_t prv_get_pixel(const GBitmap *bitmap, int16_t x, int16_t y) {
+  const GBitmapFormat format = gbitmap_get_format(bitmap);
+  const uint8_t *row = gbitmap_get_data_row_info(bitmap, (uint16_t)y).data;
+  switch (format) {
+    case GBitmapFormat1Bit:
+      return (row[x / 8] >> (x % 8)) & 1 ? GColorWhiteARGB8 : GColorBlackARGB8;
+    case GBitmapFormat1BitPalette:
+      return bitmap->palette[raw_image_get_value_for_bitdepth(row, x, 0, 0, 1)].argb;
+    case GBitmapFormat2BitPalette:
+      return bitmap->palette[raw_image_get_value_for_bitdepth(row, x, 0, 0, 2)].argb;
+    case GBitmapFormat4BitPalette:
+      return bitmap->palette[raw_image_get_value_for_bitdepth(row, x, 0, 0, 4)].argb;
+    default:
+      return row[x];
+  }
+}
+
+//! @return A copy of the bitmap, whose largest side is ICON_SIZE
+static KinoReel *prv_shrink_bitmap(const GBitmap *bitmap) {
+  const GRect *from = &bitmap->bounds;
+  const int16_t largest = PBL_MAX(from->size.w, from->size.h);
+  const GSize size = GSize(PBL_MAX(from->size.w * ICON_SIZE / largest, 1),
+                           PBL_MAX(from->size.h * ICON_SIZE / largest, 1));
+  GBitmap *copy = gbitmap_create_blank(size, GBitmapFormat8Bit);
+  if (!copy) {
+    return nullptr;
+  }
+  for (int16_t y = 0; y < size.h; y++) {
+    uint8_t *row = gbitmap_get_data_row_info(copy, (uint16_t)y).data;
+    for (int16_t x = 0; x < size.w; x++) {
+      row[x] = prv_get_pixel(bitmap, from->origin.x + x * from->size.w / size.w,
+                             from->origin.y + y * from->size.h / size.h);
+    }
+  }
+  return kino_reel_gbitmap_create(copy, true /* take_ownership */);
+}
+
+//! Load an icon in a size that fits in a title bar
 static KinoReel *prv_load_icon(const AppMenuNode *node) {
   KinoReel *icon = kino_reel_create_with_resource_system(node->app_num, node->icon_resource_id);
   GDrawCommandImage *image = icon ? kino_reel_get_gdraw_command_image(icon) : nullptr;
   if (!image) {
-    return icon;
+    const GSize icon_size = icon ? kino_reel_get_size(icon) : GSizeZero;
+    if (PBL_MAX(icon_size.w, icon_size.h) <= ICON_SIZE_MAX) {
+      return icon;
+    }
+    // Animated icons can't be resized, so they are left out
+    const GBitmap *bitmap = kino_reel_get_gbitmap(icon);
+    KinoReel *small = bitmap ? prv_shrink_bitmap(bitmap) : nullptr;
+    kino_reel_destroy(icon);
+    return small;
   }
   const GSize size = gdraw_command_image_get_bounds_size(image);
   const int16_t largest = PBL_MAX(size.w, size.h);
