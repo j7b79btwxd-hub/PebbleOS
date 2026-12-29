@@ -13,6 +13,7 @@
 #include <pebble/applib/voice/dictation_session.h>
 #include <pebble/graphics/ui/input.h>
 #include <pebble/graphics/ui/window_private.h>
+#include <pebble/process_management/app_manager.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/app_window_stack.h>
@@ -510,10 +511,12 @@ static void prv_load(Window *window) {
   layer_add_child(root, &data->frame.front);
   data->tap_area = (TapArea){.tap = prv_tap, .swipe = prv_swipe, .context = data};
   tap_area_init(&data->tap_area, &data->layer);
+  app_manager_get_task_context()->back_deletes = true;
 }
 
 static void prv_unload(Window *window) {
   TextEntryData *data = window_get_user_data(window);
+  app_manager_get_task_context()->back_deletes = false;
   tap_area_deinit(&data->tap_area);
   if (data->dictation) {
     dictation_session_destroy(data->dictation);

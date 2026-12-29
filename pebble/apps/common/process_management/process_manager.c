@@ -221,6 +221,7 @@ void process_manager_init_context(ProcessContext *context, const PebbleProcessMd
   context->closing_state = ProcessRunState_Running;
   context->kill_requested = false;
   context->exited = false;
+  context->back_deletes = false;
   context->generation = ++s_last_generation;
   context->args = args;
   context->user_data = 0;
