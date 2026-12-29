@@ -839,6 +839,11 @@ static void prv_record_recent_launch(const PebbleProcessMd *app_md, AppLaunchRea
   if (id == INSTALL_ID_INVALID || app_install_is_watchface(id)) {
     return;
   }
+  // The launcher and the control center, which are not listed anywhere
+  if (app_md->visibility == ProcessVisibilityHidden ||
+      app_md->visibility == ProcessVisibilityQuickLaunch) {
+    return;
+  }
   launch_history_record(&app_md->uuid);
   // Notifications is a panel of the system, like the control center
   if (id == APP_ID_NOTIFICATIONS) {
