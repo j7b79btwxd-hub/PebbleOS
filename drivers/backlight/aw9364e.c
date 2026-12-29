@@ -17,9 +17,8 @@
 // - 16 pulses = 1.25mA (dimmest)
 // Timing: THI > 0.5us, 0.5us < TLO < 500us
 // Shutdown: EN low for > 2.5ms
-// The protocol is asymmetric: extra pulses step the current further down
-// without a restart. Raising it takes a full shutdown followed by a fresh
-// pulse train, or enough pulses to wrap around, which dithering uses.
+// Each extra pulse steps the current down, and after the 16th it wraps around
+// to the highest one, so no change of a lit backlight needs a shutdown.
 
 #define AW9364E_TON_US      20U
 #define AW9364E_THI_US      1U
@@ -174,11 +173,12 @@ static void prv_set_pulse_count(const struct pbl_backlight_aw9364e *dev, uint8_t
     return;
   }
 
-  if (state->pulse_count != 0U && pulse_count > state->pulse_count) {
-    // Dimming: step down from the latched level, no blackout.
-    prv_send_pulses(dev, pulse_count - state->pulse_count, false);
+  if (state->pulse_count != 0U) {
+    // Step down from the latched level, past the dimmest one to brighten: no blackout.
+    const uint8_t wrap = (pulse_count < state->pulse_count) ? AW9364E_MAX_PULSES : 0U;
+    prv_send_pulses(dev, wrap + pulse_count - state->pulse_count, false);
   } else {
-    // Turning on or brightening: full shutdown, then re-train from scratch.
+    // Turning on: make sure that the chip is shut down, then train from scratch.
     (void)pbl_gpio_set(&dev->enable, false);
     pbl_busy_wait_us(AW9364E_OFF_TIME_US);
     prv_send_pulses(dev, pulse_count, true);

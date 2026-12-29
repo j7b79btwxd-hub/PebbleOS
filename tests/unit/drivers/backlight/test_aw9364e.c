@@ -128,7 +128,10 @@ PBL_TEST(aw9364e, steps_without_dither) {
     uint8_t pulses;
   } s_cases[] = {{6, 16}, {12, 15}, {25, 13}, {18, 14}, {100, 1}, {1, 16}};
   for (size_t i = 0; i < PBL_ARRAY_SIZE(s_cases); i++) {
+    const uint32_t dark_us = s_level_us[0];
     pbl_test_assert_eq(pbl_backlight_set_brightness(BL, s_cases[i].brightness), 0);
+    // Only turning on starts from a shutdown
+    pbl_test_assert(i == 0 || s_level_us[0] == dark_us);
     pbl_test_assert_eq(s_pulses, s_cases[i].pulses);
     pbl_test_assert(!s_timer);
   }
