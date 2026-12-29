@@ -49,6 +49,7 @@
   PREFS_MACRO(PREF_KEY_QUICK_LAUNCH_DOUBLE_CLICK_DOWN, s_quick_launch_double_click_down)
   PREFS_MACRO(PREF_KEY_QUICK_LAUNCH_DOUBLE_CLICK_SELECT, s_quick_launch_double_click_select)
   PREFS_MACRO(PREF_KEY_QUICK_LAUNCH_DOUBLE_CLICK_BACK, s_quick_launch_double_click_back)
+  PREFS_MACRO(PREF_KEY_QUICK_LAUNCH_DOUBLE_BACK_IN_APPS, s_quick_launch_double_back_in_apps)
   PREFS_MACRO(PREF_KEY_QUICK_LAUNCH_SETUP_OPENED, s_quick_launch_setup_opened)
   PREFS_MACRO(PREF_KEY_DEFAULT_WATCHFACE, s_default_watchface)
   PREFS_MACRO(PREF_KEY_WELCOME_VERSION, s_welcome_version)

@@ -699,6 +699,10 @@ PBL_TEST(shell_prefs, quick_launch_double_clicks) {
   for (size_t i = 0; i < PBL_ARRAY_SIZE(buttons); i++) {
     pbl_test_assert_eq(quick_launch_double_click_get_app(buttons[i]), 10 + i);
   }
+  pbl_test_assert(!quick_launch_double_back_in_apps_is_enabled());
+  quick_launch_double_back_in_apps_set_enabled(true);
+  pbl_test_assert(quick_launch_double_back_in_apps_is_enabled());
+
   quick_launch_double_click_set_app(BUTTON_ID_BACK, INSTALL_ID_INVALID);
   pbl_test_assert(!quick_launch_double_click_is_enabled(BUTTON_ID_BACK));
 }

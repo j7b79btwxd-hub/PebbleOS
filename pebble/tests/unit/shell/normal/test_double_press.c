@@ -24,6 +24,7 @@ FAKE_VALUE_FUNC(bool, watchface_launch_last_app, const Uuid *);
 
 static uint64_t s_now_ms;
 static bool s_peek;
+static bool s_in_apps;
 static AppInstallId s_double[NUM_BUTTONS];
 static PebbleProcessMd s_md;
 static ProcessContext s_context;
@@ -42,6 +43,10 @@ bool quick_launch_double_click_is_enabled(ButtonId button) {
 
 AppInstallId quick_launch_double_click_get_app(ButtonId button) {
   return s_double[button];
+}
+
+bool quick_launch_double_back_in_apps_is_enabled(void) {
+  return s_in_apps;
 }
 
 const PebbleProcessMd *app_manager_get_current_app_md(void) {
@@ -77,6 +82,7 @@ PBL_TEST_SETUP(double_press) {
   watchface_launch_last_app_fake.return_val = true;
   s_now_ms += 100000;
   s_peek = false;
+  s_in_apps = false;
   s_md = (PebbleProcessMd){.uuid = {.byte15 = 1}};
   s_context = (ProcessContext){.closing_state = ProcessRunState_Running};
   for (ButtonId button = 0; button < NUM_BUTTONS; button++) {
@@ -200,4 +206,37 @@ PBL_TEST(double_press, inside_an_app) {
   prv_run_app(3, ProcessVisibilityQuickLaunch);
   pbl_test_assert(!prv_press(BUTTON_ID_BACK, 100, 80));
   pbl_test_assert_eq(watchface_launch_last_app_fake.call_count, 0);
+}
+
+PBL_TEST(double_press, in_every_app) {
+  s_in_apps = true;
+  watchface_launch_last_app_fake.custom_fake = prv_capture_except;
+  // The app uses Back itself, so it stays open
+  prv_run_app(5, ProcessVisibilityShown);
+  pbl_test_assert(!prv_press(BUTTON_ID_BACK, 0, 80));
+  pbl_test_assert(prv_press(BUTTON_ID_BACK, 100, 80));
+  pbl_test_assert_eq(s_except.byte15, 5);
+
+  // From the launcher
+  prv_run_app(2, ProcessVisibilityHidden);
+  prv_press(BUTTON_ID_BACK, 1000, 80);
+  prv_run_app(3, ProcessVisibilityQuickLaunch);
+  pbl_test_assert(prv_press(BUTTON_ID_BACK, 100, 80));
+  pbl_test_assert_eq(watchface_launch_last_app_fake.call_count, 2);
+
+  // Another action
+  s_double[BUTTON_ID_BACK] = SOME_APP;
+  prv_press(BUTTON_ID_BACK, 1000, 80);
+  pbl_test_assert(prv_press(BUTTON_ID_BACK, 100, 80));
+  pbl_test_assert_eq(watchface_quick_launch_fake.arg0_val, SOME_APP);
+
+  // Other buttons stay with the app
+  s_double[BUTTON_ID_UP] = SOME_APP;
+  prv_press(BUTTON_ID_UP, 1000, 80);
+  pbl_test_assert(!prv_press(BUTTON_ID_UP, 100, 80));
+
+  // Back deletes what was entered
+  s_context.back_deletes = true;
+  prv_press(BUTTON_ID_BACK, 1000, 80);
+  pbl_test_assert(!prv_press(BUTTON_ID_BACK, 100, 80));
 }

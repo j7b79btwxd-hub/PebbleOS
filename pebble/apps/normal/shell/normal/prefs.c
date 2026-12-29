@@ -307,6 +307,9 @@ static QuickLaunchPreference s_quick_launch_double_click_back = {
   .uuid = QUICK_LAUNCH_LAST_APP_UUID,
 };
 
+#define PREF_KEY_QUICK_LAUNCH_DOUBLE_BACK_IN_APPS "qlDoubleBackInApps"
+static bool s_quick_launch_double_back_in_apps = false;
+
 #define PREF_KEY_QUICK_LAUNCH_SETUP_OPENED "qlSetupOpened"
 static uint8_t s_quick_launch_setup_opened = 0;
 
@@ -830,6 +833,11 @@ static bool prv_set_s_quick_launch_double_click_select(QuickLaunchPreference *pr
 static bool prv_set_s_quick_launch_double_click_back(QuickLaunchPreference *pref) {
   prv_normalize_quick_launch_pref(pref);
   s_quick_launch_double_click_back = *pref;
+  return true;
+}
+
+static bool prv_set_s_quick_launch_double_back_in_apps(bool *enabled) {
+  s_quick_launch_double_back_in_apps = *enabled;
   return true;
 }
 
@@ -2212,6 +2220,14 @@ void quick_launch_double_click_set_enabled(ButtonId button, bool enabled) {
   QuickLaunchPreference pref = *prv_get_double_click(button, &key);
   pref.enabled = enabled;
   prv_pref_set(key, &pref, sizeof(pref));
+}
+
+bool quick_launch_double_back_in_apps_is_enabled(void) {
+  return s_quick_launch_double_back_in_apps;
+}
+
+void quick_launch_double_back_in_apps_set_enabled(bool enabled) {
+  prv_pref_set(PREF_KEY_QUICK_LAUNCH_DOUBLE_BACK_IN_APPS, &enabled, sizeof(enabled));
 }
 
 bool quick_launch_combo_back_up_is_enabled(void) {

@@ -30,6 +30,10 @@ AppInstallId quick_launch_double_click_get_app(ButtonId button);
 void quick_launch_double_click_set_app(ButtonId button, AppInstallId app_id);
 void quick_launch_double_click_set_enabled(ButtonId button, bool enabled);
 
+//! Two quick presses of Back also work in every app, whatever the app does with Back
+bool quick_launch_double_back_in_apps_is_enabled(void);
+void quick_launch_double_back_in_apps_set_enabled(bool enabled);
+
 bool quick_launch_combo_back_up_is_enabled(void);
 AppInstallId quick_launch_combo_back_up_get_app(void);
 
