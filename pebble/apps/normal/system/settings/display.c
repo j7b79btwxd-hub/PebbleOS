@@ -596,8 +596,9 @@ static void prv_backlight_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
     default:
       pbl_panic();
   }
-  menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, data), pbl_i18n_get(subtitle, data),
-                       nullptr);
+  // Some rows have no subtitle
+  menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, data),
+                       subtitle ? pbl_i18n_get(subtitle, data) : nullptr, nullptr);
 }
 
 static uint16_t prv_backlight_num_rows_cb(SettingsCallbacks *context) {
@@ -935,8 +936,9 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
     default:
       pbl_panic();
   }
-  menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, data), pbl_i18n_get(subtitle, data),
-                       nullptr);
+  // Some rows have no subtitle
+  menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, data),
+                       subtitle ? pbl_i18n_get(subtitle, data) : nullptr, nullptr);
 }
 
 static uint16_t prv_display_num_rows_cb(SettingsCallbacks *context) {
