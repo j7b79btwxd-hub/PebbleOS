@@ -469,6 +469,7 @@ static bool prv_set_s_units_temperature(uint8_t *new_unit) {
 
 static bool prv_set_s_backlight_enabled(bool *enabled) {
   s_backlight_enabled = *enabled;
+  light_update_wake_gesture();
   return true;
 }
 

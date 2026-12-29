@@ -33,7 +33,8 @@ static RaiseLimits s_limits;
 static RaiseInfo s_info;
 
 static bool prv_is_enabled(void) {
-  return backlight_get_wake_gesture() == BacklightWakeGestureRaise && device_mode_wakes_on_motion();
+  return backlight_is_enabled() && backlight_get_wake_gesture() == BacklightWakeGestureRaise &&
+         device_mode_wakes_on_motion();
 }
 
 static int16_t prv_sin_mg(uint8_t degrees) {
@@ -122,7 +123,7 @@ void light_handle_movement(void) {
 void light_handle_motion(void) {
   s_info.shakes++;
   light_motion_wake();
-  if (backlight_get_wake_gesture() == BacklightWakeGestureRaise) {
+  if (prv_is_enabled()) {
     pbl_work_submit(&pbl_sys_workq, &s_start_work);
   }
 }
