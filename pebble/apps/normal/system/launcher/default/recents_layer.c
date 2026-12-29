@@ -430,6 +430,21 @@ static void prv_draw_sticky(const RecentsLayer *recents, GContext *ctx) {
   }
 }
 
+//! The highlight of the first row grows into the corners next to a rounded separator
+static void prv_draw_held_corners(const RecentsLayer *recents, GContext *ctx, int16_t bottom) {
+  GColor color;
+  const int16_t grow = launcher_menu_layer_get_hold_growth(recents->menu, &color);
+  if (grow == 0 || recents->menu->held_row != 0) {
+    return;
+  }
+  const int16_t width = recents->layer.bounds.size.w;
+  const GRect saved_clip = ctx->draw_state.clip_box;
+  const GRect corners = GRect(0, bottom - grow, width, grow);
+  grect_clip(&ctx->draw_state.clip_box, &corners);
+  separator_fill_outside(ctx, width / 2, bottom, color);
+  ctx->draw_state.clip_box = saved_clip;
+}
+
 //! What is between the top of the display and the separator
 static void prv_draw_content(const RecentsLayer *recents, GContext *ctx, int16_t bottom,
                              int32_t curve) {
@@ -450,6 +465,7 @@ static void prv_draw_content(const RecentsLayer *recents, GContext *ctx, int16_t
   }
   if (curve == HUNDRED) {
     separator_fill_outside(ctx, width / 2, bottom, system_theme_get_bg_color());
+    prv_draw_held_corners(recents, ctx, bottom);
   }
 }
 

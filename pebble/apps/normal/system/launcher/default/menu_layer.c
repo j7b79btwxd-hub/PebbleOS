@@ -5,6 +5,7 @@
 
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/compiler.h>
+#include <pbl/util/math.h>
 #include <pbl/util/misc.h>
 #include <pbl/util/size.h>
 #include <pbl/util/testing.h>
@@ -231,24 +232,49 @@ static GColor prv_held_color(void) {
   return system_theme_is_dark_mode() ? GColorDarkGray : GColorLightGray;
 }
 
-//! Above and below the held row, over the rows next to it
+int16_t launcher_menu_layer_get_hold_growth(const LauncherMenuLayer *launcher_menu_layer,
+                                            GColor *color_out) {
+  const MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
+  const bool selected = menu_layer->selection.index.row == launcher_menu_layer->held_row;
+  *color_out = selected ? menu_layer->highlight_colors[MenuLayerColorBackground] : prv_held_color();
+  return HOLD_GROW * launcher_menu_layer->hold.amount / 100;
+}
+
+//! The highlight of the held row grows below the content of the rows next to it
+static void prv_draw_hold_in_row(const LauncherMenuLayer *launcher_menu_layer, GContext *ctx,
+                                 const GRect *cell, uint16_t row) {
+  GColor color;
+  const int16_t grow = launcher_menu_layer_get_hold_growth(launcher_menu_layer, &color);
+  const int distance = row - launcher_menu_layer->held_row;
+  if (grow == 0 || PBL_ABS(distance) != 1) {
+    return;
+  }
+  const int16_t y = (distance < 0) ? cell->size.h - grow : 0;
+  graphics_context_set_fill_color(ctx, color);
+  graphics_fill_rect(ctx, &GRect(0, y, cell->size.w, grow));
+}
+
+//! Where the held row has no row next to it, at the ends of the list
 static void prv_draw_hold(Layer *layer, GContext *ctx) {
   const LauncherMenuLayer *launcher_menu_layer =
       PBL_CONTAINER_OF(layer, LauncherMenuLayer, hold_layer);
-  const int16_t grow = HOLD_GROW * launcher_menu_layer->hold.amount / 100;
+  GColor color;
+  const int16_t grow = launcher_menu_layer_get_hold_growth(launcher_menu_layer, &color);
   if (grow == 0) {
     return;
   }
-  const MenuLayer *menu_layer = &launcher_menu_layer->menu_layer;
-  const bool selected = menu_layer->selection.index.row == launcher_menu_layer->held_row;
-  const int16_t offset_y =
-      scroll_layer_get_content_offset((ScrollLayer *)&menu_layer->scroll_layer).y;
+  MenuLayer *menu_layer = (MenuLayer *)&launcher_menu_layer->menu_layer;
+  const int16_t top =
+      launcher_menu_layer->held_y + scroll_layer_get_content_offset(&menu_layer->scroll_layer).y;
   const int16_t w = layer->bounds.size.w;
-  const int16_t top = launcher_menu_layer->held_y + offset_y;
-  graphics_context_set_fill_color(
-      ctx, selected ? menu_layer->highlight_colors[MenuLayerColorBackground] : prv_held_color());
-  graphics_fill_rect(ctx, &GRect(0, top - grow, w, grow));
-  graphics_fill_rect(ctx, &GRect(0, top + launcher_menu_layer->held_h, w, grow));
+  graphics_context_set_fill_color(ctx, color);
+  if (launcher_menu_layer->held_row == 0) {
+    graphics_fill_rect(ctx, &GRect(0, top - grow, w, grow));
+  }
+  if (launcher_menu_layer->held_row + 1 ==
+      prv_menu_layer_get_num_rows(menu_layer, 0, (void *)launcher_menu_layer)) {
+    graphics_fill_rect(ctx, &GRect(0, top + launcher_menu_layer->held_h, w, grow));
+  }
 }
 
 static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index,
@@ -263,6 +289,7 @@ static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, Menu
   const bool is_highlighted =
       menu_cell_layer_is_highlighted(cell_layer) && !launcher_menu_layer->selection_hidden;
 
+  prv_draw_hold_in_row(launcher_menu_layer, ctx, cell_layer_bounds, cell_index->row);
   if (cell_index->row == launcher_menu_layer->held_row) {
     launcher_menu_layer->held_y = cell_layer->frame.origin.y;
     launcher_menu_layer->held_h = cell_layer->frame.size.h;

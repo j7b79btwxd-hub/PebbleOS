@@ -91,7 +91,7 @@ typedef struct LauncherMenuLayer {
   //! Of the menu layer, for after the move
   bool tap_select_only;
   HoldEffect hold;
-  //! The highlight of the held row, where it grows over the rows next to it
+  //! The highlight of the held row, where it grows past the ends of the list
   Layer hold_layer;
   uint16_t held_row;
   bool held_by_button;
@@ -121,6 +121,10 @@ void launcher_menu_layer_init_in_popup(LauncherMenuLayer *launcher_menu_layer,
 
 //! Have the menu handle the touches on it, instead of what took them
 void launcher_menu_layer_take_touches(LauncherMenuLayer *launcher_menu_layer);
+
+//! @return How far the highlight of the held row goes over the ones next to it
+int16_t launcher_menu_layer_get_hold_growth(const LauncherMenuLayer *launcher_menu_layer,
+                                            GColor *color_out);
 
 //! Show that a row is held down, or not anymore
 void launcher_menu_layer_set_held(LauncherMenuLayer *launcher_menu_layer, GPoint point, bool held);
