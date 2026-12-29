@@ -81,7 +81,23 @@ static const CompositorTransition *prv_app_launcher_transition_animation(
 #endif
 }
 
-//! The panels around the watchface and the launcher move with the finger that slides them
+static CompositorTransitionDirection prv_opposite(CompositorTransitionDirection direction) {
+  switch (direction) {
+    case CompositorTransitionDirectionUp:
+      return CompositorTransitionDirectionDown;
+    case CompositorTransitionDirectionDown:
+      return CompositorTransitionDirectionUp;
+    case CompositorTransitionDirectionLeft:
+      return CompositorTransitionDirectionRight;
+    case CompositorTransitionDirectionRight:
+      return CompositorTransitionDirectionLeft;
+    default:
+      return direction;
+  }
+}
+
+//! The panels around the watchface and the launcher move with the finger that slides them.
+//! Except for the slide, the transitions are named after where the view goes, against the content.
 static const CompositorTransition *prv_get_panel_compositor_animation(
     CompositorTransitionDirection direction) {
 #if PBL_RECT
@@ -89,9 +105,9 @@ static const CompositorTransition *prv_get_panel_compositor_animation(
       direction == CompositorTransitionDirectionDown) {
     return compositor_slide_transition_app_get(direction == CompositorTransitionDirectionUp);
   }
-  return compositor_shutter_transition_get(direction, ACTION_SHUTTER_COLOR);
+  return compositor_shutter_transition_get(prv_opposite(direction), ACTION_SHUTTER_COLOR);
 #else
-  return compositor_port_hole_transition_app_get(direction);
+  return compositor_port_hole_transition_app_get(prv_opposite(direction));
 #endif
 }
 
