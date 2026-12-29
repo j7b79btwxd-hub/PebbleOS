@@ -23,6 +23,10 @@ bool PBL_WEAK device_mode_allows_auto_light(void) {
   return true;
 }
 
+bool PBL_WEAK device_mode_allows_button_light(void) {
+  return false;
+}
+
 bool PBL_WEAK device_mode_allows_alert_vibration(void) {
   return true;
 }

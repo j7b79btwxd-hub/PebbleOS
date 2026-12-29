@@ -14,6 +14,10 @@ bool device_mode_allows_auto_light(void) {
   return true;
 }
 
+bool device_mode_allows_button_light(void) {
+  return false;
+}
+
 ModeBrightness device_mode_get_brightness(void) {
   return ModeBrightnessAuto;
 }

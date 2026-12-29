@@ -87,6 +87,8 @@ static bool s_user_lit;
 static bool s_raised;
 //! The app may light the display even in a mode that keeps it dark
 static bool s_lit_in_dark_modes;
+//! A button turned the light on, which some dark modes allow
+static bool s_button_lit;
 static PebbleTask s_user_controlled_task;
 
 //! True while a touch is holding the backlight on. Lets app teardown release a
@@ -398,6 +400,11 @@ static bool prv_mode_is_dark(void) {
   return !s_lit_in_dark_modes && device_mode_get_brightness() == ModeBrightnessOff;
 }
 
+//! A button may light the display in a dark mode, but only for the timeout
+static bool prv_button_lights_dark_mode(void) {
+  return s_button_lit && device_mode_allows_button_light();
+}
+
 static void prv_update_intensity_analytics(uint8_t new_intensity_pct) {
   uint64_t now_ticks = pbl_uptime_ticks();
 
@@ -597,7 +604,12 @@ static uint32_t prv_timed_duration_ms(void) {
 static void prv_change_state(BacklightState new_state) {
   BacklightState old_state = s_light_state;
   if ((new_state == LIGHT_STATE_ON || new_state == LIGHT_STATE_ON_TIMED) && prv_mode_is_dark()) {
-    new_state = LIGHT_STATE_OFF;
+    if (!prv_button_lights_dark_mode()) {
+      new_state = LIGHT_STATE_OFF;
+    } else if (s_num_buttons_down == 0) {
+      // An app can't keep it on
+      new_state = LIGHT_STATE_ON_TIMED;
+    }
   }
   s_light_state = new_state;
 
@@ -644,6 +656,7 @@ static void prv_change_state(BacklightState new_state) {
 
   if (s_light_state == LIGHT_STATE_OFF) {
     s_touch_lit = false;
+    s_button_lit = false;
   }
 
   if (s_current_brightness != new_brightness) {
@@ -696,6 +709,7 @@ void light_init(void) {
   s_user_controlled_state = false;
   s_touch_holding = false;
   s_touch_lit = false;
+  s_button_lit = false;
   s_fade_level_count = 0;
   s_fade_level_idx = 0;
 
@@ -729,6 +743,7 @@ static void prv_button_pressed(bool touch) {
   // set the state to be on; releasing buttons will start the timer counting down
   if (prv_light_allowed()) {
     // A touch alone only lights for the timeout, so a resting contact can't keep it on
+    s_button_lit |= !touch;
     const bool timed = touch && s_num_buttons_down == 1 && !s_user_controlled_state;
     prv_change_state(timed ? LIGHT_STATE_ON_TIMED : LIGHT_STATE_ON);
   }
@@ -749,7 +764,8 @@ void light_button_released(void) {
     s_num_buttons_down = 0;
   }
 
-  if (s_num_buttons_down == 0 && s_light_state == LIGHT_STATE_ON && !s_user_controlled_state) {
+  if (s_num_buttons_down == 0 && s_light_state == LIGHT_STATE_ON &&
+      (!s_user_controlled_state || prv_mode_is_dark())) {
     // no more buttons pressed: wait for a bit and then start the fade-out timer
     prv_change_state(LIGHT_STATE_ON_TIMED);
   }
@@ -827,7 +843,8 @@ void light_motion_wake(void) {
 void light_set_lit_in_dark_modes(bool lit) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
   s_lit_in_dark_modes = lit;
-  if (!lit && s_light_state != LIGHT_STATE_OFF && prv_mode_is_dark()) {
+  if (!lit && s_light_state != LIGHT_STATE_OFF && prv_mode_is_dark() &&
+      !prv_button_lights_dark_mode()) {
     prv_change_state(LIGHT_STATE_OFF);
   }
   pbl_mutex_unlock(&s_mutex);

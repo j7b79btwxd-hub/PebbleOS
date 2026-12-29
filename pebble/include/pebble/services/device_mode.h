@@ -12,7 +12,7 @@ typedef enum {
   DeviceModeNormal,
   //! Quiet Time (Do Not Disturb). Uses the Quiet Time settings, schedule and calendar.
   DeviceModeQuiet,
-  //! No sound at all, including alarms. By default nothing lights the display.
+  //! No sound at all, including alarms. By default only buttons light the display.
   DeviceModeTheater,
   //! Only alarm sound and alarm vibration. No automatic backlight, no notification or call alerts.
   DeviceModeSleep,
@@ -38,6 +38,9 @@ bool device_mode_allows_sound(bool critical);
 //! @return True if the backlight may light automatically (notifications, motion, wake gesture)
 bool device_mode_allows_auto_light(void);
 
+//! @return True if a button lights the display even with ModeBrightnessOff
+bool device_mode_allows_button_light(void);
+
 //! @return True if notification vibration is allowed in the current mode. Calls have a setting.
 bool device_mode_allows_alert_vibration(void);
 
@@ -55,7 +58,7 @@ typedef enum {
   ModeBrightnessAuto, //!< as in the backlight settings
   ModeBrightnessMax,
   ModeBrightnessMin,
-  ModeBrightnessOff, //!< nothing lights the display
+  ModeBrightnessOff, //!< nothing lights the display, except buttons in Theater
   ModeBrightnessCount,
 } ModeBrightness;
 

@@ -92,6 +92,10 @@ bool device_mode_allows_auto_light(void) {
   return mode == DeviceModeNormal || mode == DeviceModeQuiet;
 }
 
+bool device_mode_allows_button_light(void) {
+  return device_mode_get() == DeviceModeTheater;
+}
+
 bool device_mode_allows_alert_vibration(void) {
   return device_mode_get() != DeviceModeSleep;
 }
