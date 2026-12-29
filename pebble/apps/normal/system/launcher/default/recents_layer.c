@@ -457,10 +457,12 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   const RecentsLayer *recents = (const RecentsLayer *)layer;
   const int16_t width = layer->bounds.size.w;
   const int16_t menu_top = prv_menu_top(recents);
-  const int16_t bottom = recents->hidden ? STICKY_H : PBL_MAX(menu_top, STICKY_H);
+  int16_t bottom = recents->hidden ? STICKY_H : PBL_MAX(menu_top, STICKY_H);
   // Black, or white in dark mode
   const GColor line_color = system_theme_get_fg_color();
   const int32_t curve = prv_curve(bottom);
+  // A first row that is held down pushes the separator up
+  bottom = PBL_MAX(bottom - launcher_menu_layer_get_hold_growth(recents->menu, 0), STICKY_H);
 
   // The menu's first row covers the cards
   const GRect saved_clip = ctx->draw_state.clip_box;
@@ -586,6 +588,18 @@ static void prv_change_open(RecentsLayer *recents, bool open) {
     recents->selected = 0;
     recents->open_changed(open, recents->context);
   }
+}
+
+static void prv_options_callback(void *context) {
+  RecentsLayer *recents = context;
+  if (recents->held_card < recents->count) {
+    recents->card_options(recents->held_card, recents->context);
+  }
+}
+
+void recents_layer_open_options(RecentsLayer *recents, uint8_t card) {
+  recents->held_card = card;
+  hold_effect_fire(&recents->hold, &recents->layer, prv_options_callback, recents);
 }
 
 bool recents_layer_set_open(RecentsLayer *recents, bool open) {
@@ -787,7 +801,7 @@ static void prv_long_press(void *widget, GPoint point) {
   const int card = recents->locked ? -1 : prv_find_card(recents, point);
   if (card >= 0) {
     graphics_input_haptic(GraphicsHaptic_TouchTick);
-    recents->card_options((uint8_t)card, recents->context);
+    recents_layer_open_options(recents, (uint8_t)card);
   }
 }
 
@@ -960,7 +974,7 @@ static void prv_menu_hold(void *widget, GPoint point, bool held) {
 
 static void prv_card_hold(void *widget, GPoint point, bool held) {
   RecentsLayer *recents = widget;
-  hold_effect_stop(&recents->hold);
+  hold_effect_release(&recents->hold);
   const int card = held ? prv_find_card(recents, point) : -1;
   if (card >= 0) {
     recents->held_card = (uint8_t)card;
