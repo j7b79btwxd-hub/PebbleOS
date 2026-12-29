@@ -17,10 +17,10 @@
 #include <pebble/applib/app_focus_service.h>
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/tick_timer_service.h>
-#include <pebble/apps/system/control_center.h>
 #include <pebble/apps/system/launcher/default/app_glance.h>
 #include <pebble/apps/system/launcher/default/launcher.h>
 #include <pebble/apps/system/launcher/default/menu_layer.h>
+#include <pebble/apps/system_app_ids.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/launch_history.h>
@@ -885,7 +885,11 @@ static void prv_open_control_center([[maybe_unused]] void *context) {
   if (prv_end_move(app_state_get_user_data())) {
     return;
   }
-  app_manager_put_launch_system_app(control_center_app_get_info());
+  app_manager_put_launch_app_event(&(AppLaunchEventConfig){
+    .id = APP_ID_CONTROL_CENTER,
+    .common.reason = APP_LAUNCH_USER,
+    .common.args = EDGE_SWIPE_LAUNCH_ARGS,
+  });
 }
 
 static void prv_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {

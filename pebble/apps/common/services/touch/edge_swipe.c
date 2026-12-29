@@ -3,6 +3,7 @@
 
 #include <pbl/util/math.h>
 
+#include <pebble/applib/platform.h>
 #include <pebble/services/touch/edge_swipe.h>
 
 typedef enum State {
@@ -13,27 +14,33 @@ typedef enum State {
 } State;
 
 static State s_state;
-static bool s_from_top;
-static bool s_from_left;
+static uint8_t s_edges; //!< The edges it may come from, then the one it does
 static int16_t s_start_x;
 static int16_t s_start_y;
-static bool s_app_allowed;
+static uint8_t s_app_edges;
 
-void edge_swipe_set_app_allowed(bool allowed) {
-  s_app_allowed = allowed;
+void edge_swipe_set_app_edges(uint8_t edges) {
+  s_app_edges = edges;
 }
 
-bool edge_swipe_is_app_allowed(void) {
-  return s_app_allowed;
+uint8_t edge_swipe_get_app_edges(void) {
+  return s_app_edges;
 }
 
-static EdgeSwipeResult prv_touchdown(const TouchEvent *touch) {
+EdgeSwipeEdge edge_swipe_get_edge(void) {
+  return (EdgeSwipeEdge)s_edges;
+}
+
+static void prv_touchdown(const TouchEvent *touch, uint8_t edges) {
   s_start_x = touch->x;
   s_start_y = touch->y;
-  s_from_top = touch->y < EDGE_SWIPE_ZONE_PX;
-  s_from_left = touch->x < EDGE_SWIPE_ZONE_PX;
-  s_state = (s_from_top || s_from_left) ? StatePossible : StateIdle;
-  return EdgeSwipeResult_Pass;
+  s_edges = 0;
+  s_edges |= (touch->y < EDGE_SWIPE_ZONE_PX) ? EdgeSwipeEdge_Top : 0;
+  s_edges |= (touch->x < EDGE_SWIPE_ZONE_PX) ? EdgeSwipeEdge_Left : 0;
+  s_edges |= (touch->x >= PBL_DISPLAY_WIDTH - EDGE_SWIPE_ZONE_PX) ? EdgeSwipeEdge_Right : 0;
+  s_edges |= (touch->y >= PBL_DISPLAY_HEIGHT - EDGE_SWIPE_ZONE_PX) ? EdgeSwipeEdge_Bottom : 0;
+  s_edges &= edges;
+  s_state = s_edges ? StatePossible : StateIdle;
 }
 
 //! The first clear direction decides, with the same rule as the pan recognizer
@@ -45,23 +52,36 @@ static EdgeSwipeResult prv_decide(int32_t dx, int32_t dy) {
   if ((!vertical && !horizontal) || PBL_MAX(adx, ady) < EDGE_SWIPE_CLAIM_PX) {
     return EdgeSwipeResult_Pass;
   }
-  s_from_top = s_from_top && vertical && dy > 0;
-  s_from_left = s_from_left && horizontal && dx > 0;
-  if (!s_from_top && !s_from_left) {
-    s_state = StateIdle;
-    return EdgeSwipeResult_Pass;
+  if (vertical) {
+    s_edges &= (dy > 0) ? EdgeSwipeEdge_Top : EdgeSwipeEdge_Bottom;
+  } else {
+    s_edges &= (dx > 0) ? EdgeSwipeEdge_Left : EdgeSwipeEdge_Right;
   }
-  s_state = StateClaimed;
-  return EdgeSwipeResult_Claim;
+  s_state = s_edges ? StateClaimed : StateIdle;
+  return s_edges ? EdgeSwipeResult_Claim : EdgeSwipeResult_Pass;
 }
 
-EdgeSwipeResult edge_swipe_handle_touch(const TouchEvent *touch, bool allowed) {
+//! @return How far the swipe went into the display
+static int32_t prv_travel(int32_t dx, int32_t dy) {
+  switch (s_edges) {
+    case EdgeSwipeEdge_Top:
+      return dy;
+    case EdgeSwipeEdge_Bottom:
+      return -dy;
+    case EdgeSwipeEdge_Left:
+      return dx;
+    default:
+      return -dx;
+  }
+}
+
+EdgeSwipeResult edge_swipe_handle_touch(const TouchEvent *touch, uint8_t edges) {
   if (touch->type == TouchEvent_Touchdown) {
-    s_state = StateIdle;
-    return allowed ? prv_touchdown(touch) : EdgeSwipeResult_Pass;
+    prv_touchdown(touch, edges);
+    return EdgeSwipeResult_Pass;
   }
 
-  if (!allowed) {
+  if ((s_edges & edges) == 0) {
     s_state = (s_state >= StateClaimed) ? StateDone : StateIdle;
   }
 
@@ -80,9 +100,9 @@ EdgeSwipeResult edge_swipe_handle_touch(const TouchEvent *touch, bool allowed) {
   } else if (s_state != StateIdle) {
     result = EdgeSwipeResult_Swallow;
   }
-  if (s_state == StateClaimed && (s_from_top ? dy : dx) >= EDGE_SWIPE_OPEN_PX) {
+  if (s_state == StateClaimed && prv_travel(dx, dy) >= EDGE_SWIPE_OPEN_PX) {
     s_state = StateDone;
-    return s_from_top ? EdgeSwipeResult_OpenTop : EdgeSwipeResult_OpenLeft;
+    return EdgeSwipeResult_Complete;
   }
   return result;
 }

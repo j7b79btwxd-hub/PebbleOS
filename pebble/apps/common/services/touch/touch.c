@@ -112,7 +112,7 @@ void touch_process_cleanup(PebbleTask task) {
   s_raw_subscriber_tasks &= (uint8_t)~(1u << task);
   if (task == PebbleTask_App) {
     s_app_nav_active = false;
-    edge_swipe_set_app_allowed(false);
+    edge_swipe_set_app_edges(EdgeSwipeEdge_None);
   }
   pbl_mutex_unlock(&s_touch_mutex);
 }

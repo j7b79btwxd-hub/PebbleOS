@@ -176,10 +176,13 @@ static void prv_map_touch_to_app_framebuffer(TouchEvent *touch) {
 static bool prv_handle_edge_swipe([[maybe_unused]] const TouchEvent *touch,
                                   [[maybe_unused]] bool app_masked) {
 #ifdef CONFIG_TOUCH_EDGE_SWIPES
-  const bool allowed = !app_masked && !touch->non_navigational && touch_nav_enabled() &&
-                       !low_power_is_active() &&
-                       (app_manager_is_watchface_running() || edge_swipe_is_app_allowed());
-  const EdgeSwipeResult result = edge_swipe_handle_touch(touch, allowed);
+  uint8_t edges = EdgeSwipeEdge_None;
+  if (!app_masked && !touch->non_navigational && touch_nav_enabled() && !low_power_is_active()) {
+    edges = app_manager_is_watchface_running()
+                ? (EdgeSwipeEdge_Top | EdgeSwipeEdge_Left | EdgeSwipeEdge_Bottom)
+                : edge_swipe_get_app_edges();
+  }
+  const EdgeSwipeResult result = edge_swipe_handle_touch(touch, edges);
   if (result == EdgeSwipeResult_Pass) {
     return false;
   }
@@ -193,8 +196,8 @@ static bool prv_handle_edge_swipe([[maybe_unused]] const TouchEvent *touch,
     };
     touch_deliver(&cancel, app_masked);
   }
-  if (result == EdgeSwipeResult_OpenTop || result == EdgeSwipeResult_OpenLeft) {
-    shell_open_from_edge(result == EdgeSwipeResult_OpenTop);
+  if (result == EdgeSwipeResult_Complete) {
+    shell_handle_edge_swipe(edge_swipe_get_edge());
   }
   return true;
 #else

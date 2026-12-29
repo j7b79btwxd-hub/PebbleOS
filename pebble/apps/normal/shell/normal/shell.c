@@ -3,13 +3,14 @@
 
 #include <pbl/kernel/malloc.h>
 
-#include <pebble/apps/system/control_center.h>
+#include <pebble/apps/system/launcher/launcher.h>
 #include <pebble/apps/system_app_ids.h>
 #include <pebble/graphics/ui/input.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_install_types.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/services/compositor/compositor_transitions.h>
+#include <pebble/services/touch/edge_swipe.h>
 #include <pebble/shell/system_shell.h>
 #include <pebble/shell/system_theme.h>
 
@@ -80,8 +81,34 @@ static const CompositorTransition *prv_app_launcher_transition_animation(
 #endif
 }
 
+//! The panels around the watchface and the launcher move with the finger that slides them
+static const CompositorTransition *prv_get_panel_compositor_animation(
+    CompositorTransitionDirection direction) {
+#if PBL_RECT
+  if (direction == CompositorTransitionDirectionUp ||
+      direction == CompositorTransitionDirectionDown) {
+    return compositor_slide_transition_app_get(direction == CompositorTransitionDirectionUp);
+  }
+  return compositor_shutter_transition_get(direction, ACTION_SHUTTER_COLOR);
+#else
+  return compositor_port_hole_transition_app_get(direction);
+#endif
+}
+
+static bool prv_opened_by_swipe(void) {
+  const ProcessContext *context = app_manager_get_task_context();
+  return context->launch_reason == APP_LAUNCH_USER && context->args == EDGE_SWIPE_LAUNCH_ARGS;
+}
+
 const CompositorTransition *shell_get_close_compositor_animation(AppInstallId current_app_id,
                                                                  AppInstallId next_app_id) {
+  if (current_app_id == APP_ID_CONTROL_CENTER) {
+    return prv_get_panel_compositor_animation(CompositorTransitionDirectionLeft);
+  }
+  if (current_app_id == APP_ID_NOTIFICATIONS && prv_opened_by_swipe()) {
+    return prv_get_panel_compositor_animation(CompositorTransitionDirectionUp);
+  }
+
   const CompositorTransition *res = nullptr;
   AppInstallEntry *app_entry = pbl_zalloc_check(sizeof(AppInstallEntry));
 
@@ -114,6 +141,13 @@ done:
 const CompositorTransition *shell_get_open_compositor_animation(AppInstallId current_app_id,
                                                                 AppInstallId next_app_id,
                                                                 const LaunchConfigCommon *config) {
+  if (next_app_id == APP_ID_CONTROL_CENTER) {
+    return prv_get_panel_compositor_animation(CompositorTransitionDirectionRight);
+  }
+  if (current_app_id == APP_ID_CONTROL_CENTER) {
+    return prv_get_panel_compositor_animation(CompositorTransitionDirectionLeft);
+  }
+
   const CompositorTransition *res = nullptr;
   AppInstallEntry *app_entry = pbl_zalloc_check(sizeof(AppInstallEntry));
 
@@ -147,22 +181,38 @@ done:
 }
 
 #ifdef CONFIG_TOUCH_EDGE_SWIPES
-void shell_open_from_edge(bool top) {
-  graphics_input_haptic(GraphicsHaptic_TouchTick);
-  // The app comes from where the finger does
-  const CompositorTransition *transition =
-      top ? PBL_IF_RECT_ELSE(
-                compositor_slide_transition_app_get(false /* slide_up */),
-                compositor_port_hole_transition_app_get(CompositorTransitionDirectionDown))
-          : PBL_IF_RECT_ELSE(
-                compositor_shutter_transition_get(CompositorTransitionDirectionRight,
-                                                  ACTION_SHUTTER_COLOR),
-                compositor_port_hole_transition_app_get(CompositorTransitionDirectionRight));
+static void prv_open_by_swipe(AppInstallId id, const void *args,
+                              CompositorTransitionDirection direction) {
   app_manager_put_launch_app_event(&(AppLaunchEventConfig){
-    .id = top ? APP_ID_NOTIFICATIONS : APP_ID_CONTROL_CENTER,
+    .id = id,
     .common.reason = APP_LAUNCH_USER,
-    .common.args = top ? nullptr : CONTROL_CENTER_ARGS_BACK_CLOSES,
-    .common.transition = transition,
+    .common.args = args,
+    .common.transition = prv_get_panel_compositor_animation(direction),
   });
+}
+
+void shell_handle_edge_swipe(EdgeSwipeEdge edge) {
+  static const LauncherMenuArgs s_launcher_args = {.reset_scroll = true};
+  graphics_input_haptic(GraphicsHaptic_TouchTick);
+  if (!app_manager_is_watchface_running() &&
+      (edge == EdgeSwipeEdge_Right || edge == EdgeSwipeEdge_Bottom)) {
+    app_manager_close_current_app(true /* gracefully */);
+    return;
+  }
+  switch (edge) {
+    case EdgeSwipeEdge_Top:
+      prv_open_by_swipe(APP_ID_NOTIFICATIONS, EDGE_SWIPE_LAUNCH_ARGS,
+                        CompositorTransitionDirectionDown);
+      break;
+    case EdgeSwipeEdge_Left:
+      prv_open_by_swipe(APP_ID_CONTROL_CENTER, EDGE_SWIPE_LAUNCH_ARGS,
+                        CompositorTransitionDirectionRight);
+      break;
+    case EdgeSwipeEdge_Bottom:
+      prv_open_by_swipe(APP_ID_LAUNCHER_MENU, &s_launcher_args, CompositorTransitionDirectionUp);
+      break;
+    default:
+      break;
+  }
 }
 #endif

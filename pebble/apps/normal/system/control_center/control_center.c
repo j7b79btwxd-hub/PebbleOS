@@ -17,8 +17,8 @@
 #include <pebble/applib/touch_service.h>
 #include <pebble/applib/ui/vibes.h>
 #include <pebble/apps/system/control_center.h>
-#include <pebble/apps/system/launcher/launcher.h>
 #include <pebble/apps/system/lock_app.h>
+#include <pebble/apps/system_app_ids.h>
 #include <pebble/graphics/ui/input.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/process_management/app_manager.h>
@@ -31,6 +31,7 @@
 #include <pebble/services/light.h>
 #include <pebble/services/lock.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
+#include <pebble/services/touch/edge_swipe.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
@@ -288,10 +289,10 @@ static void prv_draw_battery(GContext *ctx, const GRect *bounds) {
   const uint8_t percent = battery_get_charge_state().charge_percent;
   char label[8];
   snprintf(label, sizeof(label), "%u%%", percent);
-  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
-  const GSize text = graphics_text_layout_get_max_used_size(ctx, label, font, GRect(0, 0, 60, 18),
-                                                            GTextOverflowModeTrailingEllipsis,
-                                                            GTextAlignmentLeft, nullptr);
+  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  const GSize text = graphics_text_layout_get_max_used_size(
+      ctx, label, font, GRect(0, 0, 60, TIME_H), GTextOverflowModeTrailingEllipsis,
+      GTextAlignmentLeft, nullptr);
   // The battery and its level, centered together
   const int16_t icon_w = 22;
   const int16_t x = (bounds->size.w - icon_w - 5 - text.w) / 2;
@@ -302,7 +303,7 @@ static void prv_draw_battery(GContext *ctx, const GRect *bounds) {
   graphics_fill_rect(ctx, &GRect(x + icon_w - 2, y + 7, 2, 5));
   graphics_fill_rect(ctx, &GRect(x + 2, y + 6, (int16_t)((icon_w - 6) * percent / 100), 7));
   graphics_context_set_text_color(ctx, GColorWhite);
-  graphics_draw_text(ctx, label, font, GRect(x + icon_w + 5, y - 1, text.w + 1, 18),
+  graphics_draw_text(ctx, label, font, GRect(x + icon_w + 5, y - 3, text.w + 1, TIME_H),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
 }
 
@@ -655,16 +656,20 @@ static void prv_minute_tick([[maybe_unused]] struct pbl_tm *tick_time,
 
 static bool prv_back_closes(void) {
   return app_launch_reason() == APP_LAUNCH_USER &&
-         process_manager_get_current_process_args() == CONTROL_CENTER_ARGS_BACK_CLOSES;
+         process_manager_get_current_process_args() == EDGE_SWIPE_LAUNCH_ARGS;
+}
+
+static void prv_close(void) {
+  app_window_stack_pop_all(false /* animated */);
 }
 
 static void prv_go_back(void) {
   if (prv_back_closes()) {
-    app_window_stack_pop_all(false /* animated */);
+    prv_close();
     return;
   }
   // Back alternates between the launcher and the control center
-  app_manager_put_launch_system_app(launcher_menu_app_get_app_info());
+  app_manager_put_launch_app_event(&(AppLaunchEventConfig){.id = APP_ID_LAUNCHER_MENU});
 }
 
 static void prv_click_back([[maybe_unused]] ClickRecognizerRef recognizer,
@@ -706,11 +711,21 @@ static void prv_tap(GPoint point, void *context) {
 }
 
 static void prv_swipe(SwipeDirection direction, [[maybe_unused]] void *context) {
-  // Also the way back after a slide from the left edge
-  if (direction == SwipeDirection_Right ||
-      (direction == SwipeDirection_Left && prv_back_closes())) {
+  if (direction == SwipeDirection_Right) {
     prv_go_back();
+  } else if (direction == SwipeDirection_Left) {
+    // It is on the left of the watchface and the launcher
+    prv_close();
   }
+}
+
+// Not over the popups
+static void prv_window_appear([[maybe_unused]] Window *window) {
+  edge_swipe_set_app_edges(EdgeSwipeEdge_Right);
+}
+
+static void prv_window_disappear([[maybe_unused]] Window *window) {
+  edge_swipe_set_app_edges(EdgeSwipeEdge_None);
 }
 
 /////////////////////
@@ -719,10 +734,14 @@ static void prv_swipe(SwipeDirection direction, [[maybe_unused]] void *context) 
 static void prv_init(void) {
   ControlCenterData *data = app_zalloc_check(sizeof(*data));
   app_state_set_user_data(data);
-  data->focus = TileModes;
+  data->focus = TileLock;
 
   Window *window = &data->window;
   window_init(window, WINDOW_NAME("Control Center"));
+  window_set_window_handlers(window, &(WindowHandlers){
+                                       .appear = prv_window_appear,
+                                       .disappear = prv_window_disappear,
+                                     });
   // Opening the control center lights the screen, so the mode can be seen and changed in any mode
   // The way out of a mode that keeps the display dark
   light_set_lit_in_dark_modes(true);

@@ -6,6 +6,7 @@
 #include <stdbool.h>
 
 #include <pebble/process_management/app_install_types.h>
+#include <pebble/services/touch/edge_swipe.h>
 
 typedef struct CompositorTransition CompositorTransition;
 typedef struct LaunchConfigCommon LaunchConfigCommon;
@@ -19,6 +20,5 @@ const CompositorTransition *shell_get_open_compositor_animation(AppInstallId cur
                                                                 AppInstallId next_app_id,
                                                                 const LaunchConfigCommon *config);
 
-//! Open the app of a swipe from an edge of the display.
-//! @param top True for the notifications, false for the control center on the left.
-void shell_open_from_edge(bool top);
+//! Open or close an app after a swipe from an edge of the display.
+void shell_handle_edge_swipe(EdgeSwipeEdge edge);
