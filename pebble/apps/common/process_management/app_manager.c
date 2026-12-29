@@ -20,6 +20,7 @@
 #include <pebble/applib/app_launch_reason.h>
 #include <pebble/applib/app_message/app_message_internal.h>
 #include <pebble/apps/system/lock_app.h>
+#include <pebble/apps/system_app_ids.h>
 #include <pebble/core/event_loop.h>
 #include <pebble/core/task_init.h>
 #include <pebble/graphics/fonts/fonts.h>
@@ -826,15 +827,16 @@ void app_manager_put_launch_app_event(const AppLaunchEventConfig *config) {
 }
 
 // ---------------------------------------------------------------------------------------------
-//! Track user-launched installed apps for the recent list. Watchfaces, the lock screen
-//! and system apps (no install ID) are not tracked.
+//! Track user-launched installed apps for the recent list. Watchfaces, Notifications, the lock
+//! screen and system apps (no install ID) are not tracked.
 static void prv_record_recent_launch(const PebbleProcessMd *app_md, AppLaunchReason reason) {
 #ifdef CONFIG_SHELL_NORMAL
   if (reason != APP_LAUNCH_USER) {
     return;
   }
   const AppInstallId id = app_install_get_id_for_uuid(&app_md->uuid);
-  if (id == INSTALL_ID_INVALID || app_install_is_watchface(id)) {
+  // Notifications is a panel of the system, like the control center
+  if (id == INSTALL_ID_INVALID || id == APP_ID_NOTIFICATIONS || app_install_is_watchface(id)) {
     return;
   }
   recent_apps_record_launch(&app_md->uuid);
