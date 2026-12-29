@@ -11,8 +11,10 @@
 #include <pebble/ui/popup_frame.h>
 #include <pebble/ui/popup_menu.h>
 
-#define ROW_H    40
-#define TEXT_PAD PBL_IF_ROUND_ELSE(12, 10)
+#define ROW_H 40
+//! A row with less room than this is at the round edge, scrolling in or out
+#define MIN_TEXT_W 60
+#define TEXT_PAD   PBL_IF_ROUND_ELSE(12, 10)
 
 typedef struct PopupMenu {
   Window window;
@@ -24,32 +26,11 @@ typedef struct PopupMenu {
   void *context;
 } PopupMenu;
 
-static uint16_t prv_num_rows([[maybe_unused]] MenuLayer *menu_layer, uint16_t section_index,
-                             void *context) {
+static uint16_t prv_num_rows([[maybe_unused]] MenuLayer *menu_layer,
+                             [[maybe_unused]] uint16_t section_index, void *context) {
   const PopupMenu *menu = context;
-  return (section_index == 0) ? menu->num_items : 0;
+  return menu->num_items;
 }
-
-#if PBL_ROUND
-//! A blank section after the items of a list that scrolls, so its last item clears the round edge
-#define END_H 28
-
-static uint16_t prv_num_sections([[maybe_unused]] MenuLayer *menu_layer, void *context) {
-  const PopupMenu *menu = context;
-  return (menu->num_items * ROW_H > popup_frame_get_content(&menu->frame).size.h - END_H) ? 2 : 1;
-}
-
-static int16_t prv_header_height([[maybe_unused]] MenuLayer *menu_layer, uint16_t section_index,
-                                 [[maybe_unused]] void *context) {
-  return (section_index == 1) ? END_H : 0;
-}
-
-static void prv_draw_header([[maybe_unused]] GContext *ctx,
-                            [[maybe_unused]] const Layer *cell_layer,
-                            [[maybe_unused]] uint16_t section_index,
-                            [[maybe_unused]] void *context) {
-}
-#endif
 
 static int16_t prv_row_height([[maybe_unused]] MenuLayer *menu_layer,
                               [[maybe_unused]] MenuIndex *cell_index,
@@ -78,6 +59,9 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
                          void *context) {
   const PopupMenu *menu = context;
   GRect text = prv_text_box(menu, cell_layer);
+  if (text.size.w < MIN_TEXT_W) {
+    return;
+  }
   if (menu->config->get_value) {
     const char *value = menu->config->get_value(cell_index->row, menu->context);
     const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
@@ -129,14 +113,10 @@ static void prv_load(Window *window) {
 
   const GRect content = popup_frame_get_content(&menu->frame);
   menu_layer_init(&menu->menu_layer, &content);
-  menu_layer_set_center_focused(&menu->menu_layer, false);
+  // The list moves, not the selection, even if it is short
+  menu_layer_set_center_focused(&menu->menu_layer, true);
   menu_layer_set_callbacks(&menu->menu_layer, menu,
                            &(MenuLayerCallbacks){
-#if PBL_ROUND
-                             .get_num_sections = prv_num_sections,
-                             .get_header_height = prv_header_height,
-                             .draw_header = prv_draw_header,
-#endif
                              .get_num_rows = prv_num_rows,
                              .get_cell_height = prv_row_height,
                              .draw_row = prv_draw_row,

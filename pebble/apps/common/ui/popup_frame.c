@@ -11,6 +11,8 @@
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/graphics/draw/gcontext.h>
+#include <pebble/graphics/ui/input.h>
+#include <pebble/graphics/ui/window_manager.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/kino/reel_tint.h>
@@ -222,27 +224,46 @@ static void prv_draw_back(Layer *layer, GContext *ctx) {
 //! Middle of the Back button: half of the way down on Round 2, near the top on Time 2
 #define BACK_BUTTON_Y PBL_IF_ROUND_ELSE(130, 40)
 
-#define BACK_CIRCLE_X PBL_IF_ROUND_ELSE(8, 5)
-#define BACK_CIRCLE_R 17
+#define BACK_CIRCLE_X      PBL_IF_ROUND_ELSE(11, 8)
+#define BACK_CIRCLE_R      15
+#define BACK_CIRCLE_BORDER 2
+//! A finger needs more than the circle
+#define BACK_TOUCH_R 26
 
-//! In a black circle next to the Back button, cut by the edge of the display
-static void prv_draw_back_action(const PopupFrame *frame, GContext *ctx) {
-  int16_t x = BACK_CIRCLE_X;
-  int16_t y = BACK_BUTTON_Y;
-  int16_t glyph_x = x + 3;
+static GColor prv_accent(const PopupFrame *frame) {
+  return gcolor_is_transparent(frame->accent) ? shell_prefs_get_theme_highlight_color()
+                                              : frame->accent;
+}
+
+static GPoint prv_back_center([[maybe_unused]] const PopupFrame *frame) {
 #ifdef CONFIG_ORIENTATION_MANAGER
   const GRect *bounds = &frame->front.bounds;
   if (display_orientation_is_left()) {
     // The display is upside down, so the button is on the other side
-    x = bounds->size.w - 1 - x;
-    y = bounds->size.h - 1 - y;
-    glyph_x = x - 3;
+    return GPoint(bounds->size.w - 1 - BACK_CIRCLE_X, bounds->size.h - 1 - BACK_BUTTON_Y);
   }
 #endif
+  return GPoint(BACK_CIRCLE_X, BACK_BUTTON_Y);
+}
+
+//! In a circle next to the Back button, cut by the edge of the display
+static void prv_draw_back_action(const PopupFrame *frame, GContext *ctx) {
+  const GPoint center = prv_back_center(frame);
+  const int16_t x = center.x;
+  const int16_t y = center.y;
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_circle(ctx, GPoint(x, y), BACK_CIRCLE_R);
-  x = glyph_x;
-  graphics_context_set_stroke_color(ctx, GColorWhite);
+  GColor glyph_color = GColorWhite;
+#if PBL_COLOR
+  if (system_theme_is_dark_mode()) {
+    // Black alone is lost there
+    const GColor accent = prv_accent(frame);
+    graphics_context_set_fill_color(ctx, accent);
+    graphics_fill_circle(ctx, GPoint(x, y), BACK_CIRCLE_R - BACK_CIRCLE_BORDER);
+    glyph_color = gcolor_legible_over(accent);
+  }
+#endif
+  graphics_context_set_stroke_color(ctx, glyph_color);
   graphics_context_set_stroke_width(ctx, 3);
   if (frame->back_action == PopupBackDelete) {
     graphics_draw_line(ctx, GPoint(x - 6, y), GPoint(x + 6, y));
@@ -281,10 +302,27 @@ static void prv_draw_front(Layer *layer, GContext *ctx) {
   prv_draw_back_action(frame, ctx);
 }
 
-//! The front layer covers the content, so it leaves it the touches
-static bool prv_front_contains_point([[maybe_unused]] const Layer *layer,
-                                     [[maybe_unused]] const GPoint *point) {
-  return false;
+//! The front layer covers the content, so it only takes the touches around the Back action
+static bool prv_front_contains_point(const Layer *layer, const GPoint *point) {
+  const GPoint center = prv_back_center(PBL_CONTAINER_OF(layer, PopupFrame, front));
+  const int32_t dx = point->x - center.x;
+  const int32_t dy = point->y - center.y;
+  return dx * dx + dy * dy <= BACK_TOUCH_R * BACK_TOUCH_R;
+}
+
+static void prv_press_back(void) {
+  graphics_input_haptic(GraphicsHaptic_TouchTick);
+  touch_nav_press_back(window_manager_get_touch_nav_state());
+}
+
+static void prv_back_tap([[maybe_unused]] GPoint point, [[maybe_unused]] void *context) {
+  prv_press_back();
+}
+
+static void prv_back_swipe(SwipeDirection direction, [[maybe_unused]] void *context) {
+  if (direction == SwipeDirection_Right) {
+    prv_press_back();
+  }
 }
 
 void popup_frame_init(PopupFrame *frame, const GRect *bounds, int16_t header_h, const char *title,
@@ -301,6 +339,8 @@ void popup_frame_init(PopupFrame *frame, const GRect *bounds, int16_t header_h, 
   layer_init(&frame->front, bounds);
   layer_set_update_proc(&frame->front, prv_draw_front);
   layer_set_contains_point_override(&frame->front, prv_front_contains_point);
+  frame->back_area = (TapArea){.tap = prv_back_tap, .swipe = prv_back_swipe};
+  tap_area_init(&frame->back_area, &frame->front);
 }
 
 void popup_frame_set_header_in_front(PopupFrame *frame) {
@@ -325,6 +365,7 @@ void popup_frame_set_accent(PopupFrame *frame, GColor accent) {
 }
 
 void popup_frame_deinit(PopupFrame *frame) {
+  tap_area_deinit(&frame->back_area);
   layer_deinit(&frame->back);
   layer_deinit(&frame->front);
   kino_reel_destroy(frame->icon);

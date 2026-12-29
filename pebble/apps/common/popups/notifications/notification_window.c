@@ -21,6 +21,7 @@
 #include <pbl/util/units.h>
 
 #include <pebble/applib/applib_malloc.h>
+#include <pebble/apps/system/lock_app.h>
 #include <pebble/apps/system/timeline/peek_layer.h>
 #include <pebble/core/event_loop.h>
 #include <pebble/graphics/ui/action_menu_window.h>
@@ -29,6 +30,7 @@
 #include <pebble/graphics/ui/window_stack.h>
 #include <pebble/popups/notifications/notification_window.h>
 #include <pebble/popups/notifications/notifications_presented_list.h>
+#include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/process_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/app_session.h>
@@ -889,7 +891,7 @@ static void prv_refresh_pop_timer_with_timeout(NotificationWindowData *data, uin
     return;
   }
 
-  if (data->action_menu == nullptr) {
+  if (data->action_menu == nullptr && !data->unlocking) {
     // If the user has an action menu open, then we don't want to refresh the pop timeout,
     // as they are still interacting with the Notification stack
     data->pop_timer_is_final = final;
@@ -1298,8 +1300,31 @@ static void prv_action_menu_did_close(ActionMenu *action_menu, const ActionMenuI
   data->action_menu = nullptr;
 }
 
+//! Ask for the passcode. The window hides until the lock screen closes, see app_manager.c
+static void prv_unlock(NotificationWindowData *data) {
+  if (!data->is_modal || data->unlocking) {
+    return;
+  }
+  data->unlocking = true;
+  if (app_manager_get_current_app_md() != lock_app_get_app_info()) {
+    app_manager_put_launch_system_app(lock_app_get_app_info());
+  }
+  modal_manager_set_hidden(NOTIFICATION_PRIORITY, true);
+}
+
+static void prv_tap_handler(SwapLayer *swap_layer, void *context) {
+  if (lock_service_is_locked()) {
+    prv_unlock(context);
+  }
+}
+
 static void prv_select_single_click_handler(ClickRecognizerRef recognizer, void *data) {
   NotificationWindowData *window_data = data;
+
+  if (lock_service_is_locked()) {
+    prv_unlock(window_data);
+    return;
+  }
 
   TimelineItem *item = prv_get_current_notification(window_data);
   if (!prv_should_provide_action_menu_for_item(window_data, item)) {
@@ -1368,6 +1393,11 @@ static void prv_click_config_provider(void *data) {
 static void prv_window_appear(Window *window) {
   // check if we still have any notifications to display. If not, pop!
   NotificationWindowData *data = window_get_user_data(window);
+  if (data->unlocking) {
+    // Back from the lock screen: load what was hidden
+    data->unlocking = false;
+    data->notifications_modified = true;
+  }
   if (notifications_presented_list_current_idx() < 0) {
     prv_pop_notification_window_after_delay(data, 0);
     return;
@@ -1616,6 +1646,7 @@ static void prv_init_notification_window(bool is_modal, bool allow_dismiss_all) 
     .fallback_id = TIMELINE_RESOURCE_INVALID
   };
   data->action_menu = nullptr;
+  data->unlocking = false;
   data->dnd_icon_visible = false;
   if (data->pending_vibe) {
     prv_log_notification_vibe("dropped on init", &data->pending_vibe_id);
@@ -1669,6 +1700,7 @@ static void prv_init_notification_window(bool is_modal, bool allow_dismiss_all) 
 #endif
                              .interaction_handler = prv_interaction_handler,
                              .click_config_provider = prv_click_config_provider,
+                             .tap_handler = prv_tap_handler,
                            });
   swap_layer_set_click_config_onto_window(swap_layer, window);
   layer_add_child(root_layer, swap_layer_get_layer(swap_layer));

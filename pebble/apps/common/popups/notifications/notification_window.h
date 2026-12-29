@@ -29,6 +29,8 @@ typedef struct NotificationWindowData {
   // task, so the reload only occurs in the correct task when something changes
   bool notifications_modified;
 
+  bool unlocking; //!< Hidden behind the passcode screen, which was opened from here
+
   // nothing but rendering the action button
   Layer action_button_layer;
 
