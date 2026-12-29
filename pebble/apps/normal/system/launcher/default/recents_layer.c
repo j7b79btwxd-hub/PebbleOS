@@ -331,9 +331,10 @@ static void prv_draw_card(GContext *ctx, const RecentCard *card, int16_t left, i
   const int16_t x = left + CARD_W / 2 - PBL_MIN((icon_w + text_size.w) / 2, left_w);
   if (card->icon) {
     const GPoint origin = GPoint(x, middle_y - icon.h / 2);
-    // Never over the border or the line
+    // Never over the border, thicker when held, or the line
     const GRect saved_clip = ctx->draw_state.clip_box;
-    GRect inside = GRect(left, top + 3, CARD_W, band_h - CARD_LINE_H - 3);
+    const int16_t edge = 3 + 2 * hold / HUNDRED;
+    GRect inside = GRect(left, top + edge, CARD_W, band_h - CARD_LINE_H - edge);
     gpoint_add_eq(&inside.origin, ctx->draw_state.drawing_box.origin);
     grect_clip(&ctx->draw_state.clip_box, &inside);
     kino_reel_draw_tinted(card->icon, ctx, origin, text_color);
