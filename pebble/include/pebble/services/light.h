@@ -136,8 +136,8 @@ void light_enable_respect_settings(bool enable);
  */
 //! Light the backlight for an interaction.
 //! @param user_initiated True when the user pressed a button or touched the screen. False for
-//!        automatic lighting (notifications, raise/shake, wake gesture, connection events). In
-//!        theater mode, only user-initiated lighting is allowed.
+//!        automatic lighting (notifications, raise/shake, connection events). In
+//!        theater and sleep mode, only user-initiated lighting is allowed.
 void light_enable_interaction(bool user_initiated);
 
 //! The watch was shaken. Lights the screen, for as long as the watch is held to be read.

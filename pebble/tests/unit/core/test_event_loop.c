@@ -654,6 +654,7 @@ PBL_TEST(event_loop, gesture_wake) {
   backlight_get_touch_wake_fake.return_val = BacklightTouchWake_Tap;
   prv_gesture(GestureEvent_Tap);
   pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+  pbl_test_assert(light_enable_interaction_fake.arg0_val);
   pbl_test_assert_eq(touch_session_arm_fake.arg0_val, TouchSessionArmSource_WakeGesture);
   prv_gesture(GestureEvent_DoubleTap);
   pbl_test_assert_eq(light_enable_interaction_fake.call_count, 2);
