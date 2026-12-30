@@ -54,6 +54,10 @@ void pbl_busy_wait_us(uint32_t us) {
   prv_advance(us);
 }
 
+uint64_t pbl_uptime_us(void) {
+  return s_now_us;
+}
+
 void pbl_irq_lock(void) {
 }
 
@@ -150,16 +154,18 @@ PBL_TEST(aw9364e, dither_keeps_the_steps) {
 
 static void prv_check_slider_levels(void) {
   // Intensities of light_get_levels(), with a ceiling of 25%
-  static const uint8_t s_fine[] = {3,  4,  6,  7,  8,  10, 11, 13, 14, 15, 17, 18, 19, 21,
-                                   25, 28, 31, 33, 36, 39, 42, 44, 47, 50, 53, 56, 58, 61,
-                                   64, 67, 69, 72, 75, 78, 81, 83, 86, 89, 92, 94, 97, 100};
+  static const uint8_t s_fine[] = {3,  4,  6,  7,  8,  10, 11, 13, 14, 15, 17,
+                                   18, 19, 21, 22, 24, 25, 28, 31, 33, 36, 39,
+                                   42, 44, 47, 50, 56, 61, 67, 75, 83, 92, 100};
   uint32_t last = 0;
   for (size_t i = 0; i < PBL_ARRAY_SIZE(s_fine); i++) {
     const uint16_t brightness = s_fine[i] * 25U;
     const uint16_t level = pbl_backlight_get_dithered_level(BL, brightness);
     pbl_test_assert_eq(pbl_backlight_set_dithered(BL, brightness), 0);
     const uint32_t average = prv_measure();
-    pbl_test_assert(average > last);
+    // With the slowest shutdown, the levels just below the dimmest step are as bright as it
+    const bool may_be_equal = (s_off_us == 2500U && (level == 17U || level == 18U));
+    pbl_test_assert(average > last || (may_be_equal && average == last));
     if (level > 18U) {
       // Never dark, and what the level says, in 18ths of a step
       const uint32_t expected = level * 100U / 18U;
@@ -182,10 +188,10 @@ PBL_TEST(aw9364e, dither_levels_rise_with_a_fast_shutdown) {
 
 PBL_TEST(aw9364e, dither_can_stop_at_any_time) {
   // Between the steps, then below them with and without time on the step
-  static const uint16_t s_levels[] = {800, 375, 175, 200, 75};
-  for (uint32_t i = 0; i < 200; i++) {
-    const uint32_t ms = i / 5;
-    pbl_test_assert_eq(pbl_backlight_set_dithered(BL, s_levels[i % 5]), 0);
+  static const uint16_t s_levels[] = {800, 375, 175, 200, 75, 600};
+  for (uint32_t i = 0; i < 240; i++) {
+    const uint32_t ms = i / 6;
+    pbl_test_assert_eq(pbl_backlight_set_dithered(BL, s_levels[i % 6]), 0);
     pbl_test_assert(s_timer != nullptr);
     prv_run(ms * 1000U + 500U);
     switch (ms % 4) {
@@ -210,4 +216,16 @@ PBL_TEST(aw9364e, dither_can_stop_at_any_time) {
     pbl_test_assert(!s_timer);
     pbl_test_assert_eq(pbl_backlight_set_brightness(BL, 0), 0);
   }
+}
+
+PBL_TEST(aw9364e, late_shutdown_is_long_enough) {
+  // 6 ms on, then a shutdown of 3 ms
+  pbl_test_assert_eq(pbl_backlight_set_dithered(BL, 550), 0);
+  prv_run(6500);
+  pbl_test_assert(!s_en);
+  s_timer_us -= 1000U;
+  // pbl_gpio_set() checks the time
+  prv_run(5000);
+  pbl_test_assert_eq(s_pulses, 16);
+  pbl_test_assert_eq(pbl_backlight_set_dithered(BL, 0), 0);
 }

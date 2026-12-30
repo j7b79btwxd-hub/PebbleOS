@@ -199,7 +199,7 @@ bool light_get_live_ambient(uint32_t *lux);
 //! At most this many levels are listed, unless they are fine ones
 #define LIGHT_MAX_COARSE_LEVELS 20
 //! Fine levels of an AW9364E with a ceiling of 25%
-#define LIGHT_MAX_FINE_LEVELS 42
+#define LIGHT_MAX_FINE_LEVELS 33
 
 //! Get the intensities that look different on this backlight, from the dimmest to the brightest.
 //! @param levels Set to the intensities, in percent
@@ -222,6 +222,10 @@ bool light_can_set_fine_levels(void);
 //! Show levels between and below the ones of the backlight, by switching quickly between two of
 //! them. It may flicker, and uses more battery.
 void light_set_fine_levels(bool enable);
+
+//! Show the fine levels below the dimmest one of the hardware, on by default. They blink too fast
+//! to see, except in movement.
+void light_set_low_levels(bool enable);
 
 //! @internal
 //! Light the screen as the watch is held up, and keep it on until it is lowered. Lowering it turns

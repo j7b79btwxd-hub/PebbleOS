@@ -24,6 +24,7 @@
   PREFS_MACRO(PREF_KEY_BACKLIGHT_FINE_LEVELS, s_backlight_fine_levels)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_MAX_SCALES, s_backlight_max_scales)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_RAISE_TUNING, s_backlight_raise_tuning)
+  PREFS_MACRO(PREF_KEY_BACKLIGHT_LOW_LEVELS, s_backlight_low_levels)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_TOUCH, s_backlight_touch_wake)
   PREFS_MACRO(PREF_KEY_TOUCH_ENABLED, s_touch_enabled)
   PREFS_MACRO(PREF_KEY_TOUCH_NAVIGATION_MENU, s_touch_navigation_menu_enabled)

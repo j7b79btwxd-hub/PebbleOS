@@ -24,6 +24,9 @@ void PBL_WEAK light_set_dark_threshold(uint32_t threshold) {
 void PBL_WEAK light_set_fine_levels(bool enable) {
 }
 
+void PBL_WEAK light_set_low_levels(bool enable) {
+}
+
 void PBL_WEAK light_handle_motion(void) {
 }
 

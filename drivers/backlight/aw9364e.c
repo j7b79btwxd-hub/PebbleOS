@@ -7,6 +7,7 @@
 #include <pbl/drivers/gpio.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/kernel/irq.h>
+#include <pbl/kernel/time.h>
 #include <pbl/kernel/timer.h>
 #include <pbl/util/math.h>
 #include <pbl/util/misc.h>
@@ -28,18 +29,26 @@
 
 // Levels are in 18ths of a step. Dithering repeats a cycle of 9 ms (111 Hz): some time on a step,
 // the rest on the next dimmer one. The pulse count wraps around after 16, so 15 pulses go back to
-// the brighter step without a shutdown. Below the dimmest step, the cycle is that step for a while,
-// then a shutdown that lasts for the rest. The LED stops 0.8 to 2.5 ms into it. Half a millisecond
-// there is one more in every other cycle. The darkest levels only have the end of the LED, in
-// longer cycles: 11, 15 and 22 ms, so down to 45 Hz.
+// the brighter step without a shutdown.
 #define UNITS_PER_STEP  18U
 #define UNITS_PER_MS    2U
 #define DITHER_CYCLE_MS 9U
 #define MAX_LEVEL       (AW9364E_MAX_PULSES * UNITS_PER_STEP)
-//! No time on the dimmest step but the end of the shutdown
-#define MIN_CYCLE_LEVEL    5U
+
+// Below the dimmest step, the cycle is that step for a while, then a shutdown that lasts for the
+// rest. The LED stops 0.8 to 2.5 ms into it, which is all the light of the darkest levels.
 #define MIN_DITHERED_LEVEL 2U
-#define MAX_BELOW_STEP     15U
+
+struct below_step {
+  uint8_t high_half_ms; //!< An odd one gets its last half in every other cycle, as a full one
+  uint8_t cycle_ms;
+};
+
+static const struct below_step s_below_step[UNITS_PER_STEP] = {
+  [2] = {0, 22}, [3] = {0, 15},  [4] = {0, 11},  [5] = {0, 9},    [6] = {1, 9},  [7] = {2, 9},
+  [8] = {3, 9},  [9] = {4, 9},   [10] = {5, 9},  [11] = {6, 9},   [12] = {7, 9}, [13] = {8, 9},
+  [14] = {9, 9}, [15] = {10, 9}, [16] = {12, 9}, [17] = {24, 15},
+};
 
 static_assert(DITHER_CYCLE_MS * UNITS_PER_MS == UNITS_PER_STEP, "a full cycle is a step");
 
@@ -77,14 +86,11 @@ static uint32_t prv_high_ms(const struct pbl_backlight_aw9364e_state *state) {
   if (!prv_is_below_steps(state->level)) {
     return state->level % UNITS_PER_STEP / UNITS_PER_MS;
   }
-  if (state->level <= MIN_CYCLE_LEVEL) {
-    return 0U;
-  }
-  return (state->level - MIN_CYCLE_LEVEL + (state->round_up ? 1U : 0U)) / UNITS_PER_MS;
+  return (s_below_step[state->level].high_half_ms + (state->round_up ? 1U : 0U)) / 2U;
 }
 
 static uint32_t prv_cycle_ms(uint16_t level) {
-  return (level < MIN_CYCLE_LEVEL) ? DITHER_CYCLE_MS * MIN_CYCLE_LEVEL / level : DITHER_CYCLE_MS;
+  return prv_is_below_steps(level) ? s_below_step[level].cycle_ms : DITHER_CYCLE_MS;
 }
 
 // Pulses for the brighter of the two steps
@@ -99,6 +105,7 @@ static void prv_dither_end_high(const struct pbl_backlight_aw9364e *dev) {
 
   if (prv_is_below_steps(state->level)) {
     (void)pbl_gpio_set(&dev->enable, false);
+    state->off_since_us = pbl_uptime_us();
     prv_start_phase(state, PBL_BACKLIGHT_AW9364E_RESTART, left_ms);
   } else {
     prv_send_pulses(dev, 1U, false);
@@ -119,6 +126,14 @@ static void prv_dither_start_high(const struct pbl_backlight_aw9364e *dev) {
   }
 }
 
+// The shutdown is short if it started late
+static void prv_finish_shutdown(const struct pbl_backlight_aw9364e_state *state) {
+  const uint64_t off_us = pbl_uptime_us() - state->off_since_us;
+  if (off_us < AW9364E_OFF_TIME_US) {
+    pbl_busy_wait_us(AW9364E_OFF_TIME_US - (uint32_t)off_us);
+  }
+}
+
 static void prv_dither_timer(struct pbl_timer *timer) {
   struct pbl_backlight_aw9364e_state *state =
       PBL_CONTAINER_OF(timer, struct pbl_backlight_aw9364e_state, timer);
@@ -134,6 +149,7 @@ static void prv_dither_timer(struct pbl_timer *timer) {
       prv_dither_start_high(dev);
       break;
     case PBL_BACKLIGHT_AW9364E_RESTART:
+      prv_finish_shutdown(state);
       state->pulse_count = prv_high_pulses(state->level);
       prv_send_pulses(dev, state->pulse_count, true);
       prv_dither_start_high(dev);
@@ -163,16 +179,11 @@ static uint16_t prv_get_dithered_level(const struct pbl_backlight *bl, uint16_t 
 
   const uint32_t max = PBL_BACKLIGHT_DITHERED_MAX;
   const uint16_t units = (uint16_t)((brightness * MAX_LEVEL + max / 2U) / max);
-  if (units <= MAX_BELOW_STEP + 1U) {
-    return PBL_CLAMP(units, MIN_DITHERED_LEVEL, MAX_BELOW_STEP);
+  if (prv_is_below_steps(units)) {
+    return PBL_MAX(units, MIN_DITHERED_LEVEL);
   }
 
-  const uint16_t step = units - units % UNITS_PER_STEP;
-  const uint16_t between = units - step;
-  if (step == 0U) {
-    return UNITS_PER_STEP;
-  }
-  return step + between - between % UNITS_PER_MS;
+  return units - units % UNITS_PER_STEP % UNITS_PER_MS;
 }
 
 // Latch a pulse count: 1 is the brightest, 16 the dimmest
