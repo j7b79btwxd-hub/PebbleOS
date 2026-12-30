@@ -42,3 +42,6 @@ ModeBrightness device_mode_get_brightness(void) {
 bool device_mode_wakes_on_motion(void) {
   return backlight_is_motion_enabled();
 }
+
+void device_mode_handle_clock_change(void) {
+}

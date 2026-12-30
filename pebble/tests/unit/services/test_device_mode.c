@@ -4,6 +4,10 @@
 #include <errno.h>
 #include <string.h>
 
+#include <pbl/cron/cron.h>
+#include <pbl/kernel/work.h>
+
+#include <fake_rtc.h>
 #include <pbl_test.h>
 #include <pebble/services/accel_manager.h>
 #include <pebble/services/device_mode.h>
@@ -14,7 +18,7 @@
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/shell/prefs.h>
 
-#define MAX_KEYS 16
+#define MAX_KEYS 32
 
 static struct {
   size_t len;
@@ -78,6 +82,7 @@ static struct {
   bool quiet_light;
   bool quiet_touch_light;
   bool quiet_mute;
+  bool quiet_auto_dismiss;
   DndNotificationMode quiet_show;
   AlertMask quiet_mask;
 } s_prefs;
@@ -105,19 +110,37 @@ PREF(bool, alerts_preferences_dnd_get_touch_backlight, alerts_preferences_dnd_se
      quiet_touch_light)
 PREF(bool, alerts_preferences_dnd_get_mute_speaker, alerts_preferences_dnd_set_mute_speaker,
      quiet_mute)
+PREF(bool, alerts_preferences_dnd_get_auto_dismiss, alerts_preferences_dnd_set_auto_dismiss,
+     quiet_auto_dismiss)
 PREF(DndNotificationMode, alerts_preferences_dnd_get_show_notifications,
      alerts_preferences_dnd_set_show_notifications, quiet_show)
 PREF(AlertMask, alerts_preferences_dnd_get_mask, alerts_preferences_dnd_set_mask, quiet_mask)
 
+bool pbl_sys_work_call(pbl_work_call_fn_t cb, void *data) {
+  cb(data);
+  return true;
+}
+
+static bool s_quiet;
+
 bool do_not_disturb_is_active(void) {
-  return false;
+  return s_quiet;
 }
 
 bool do_not_disturb_is_manually_enabled(void) {
-  return false;
+  return s_quiet;
 }
 
+// As Quiet Time does on every change
 void do_not_disturb_set_manually_enabled(bool enable) {
+  if (enable != s_quiet) {
+    s_quiet = enable;
+    if (enable) {
+      device_mode_handle_quiet_time_started();
+    } else {
+      device_mode_handle_quiet_time_ended();
+    }
+  }
 }
 
 void accel_manager_set_motion_backlight_enabled(bool enabled) {
@@ -130,6 +153,7 @@ void vibe_pattern_set_level(uint8_t level) {
 }
 
 PBL_TEST_SETUP(device_mode) {
+  s_quiet = false;
   memset(s_store, 0, sizeof(s_store));
   s_normal_time_ms = 15000;
   s_normal_dark_mode = DarkModeOff;
@@ -138,7 +162,12 @@ PBL_TEST_SETUP(device_mode) {
   s_prefs.touch = true;
   s_prefs.volume = 80;
   s_prefs.vibe_level = 100;
+  pbl_cron_init();
   device_mode_init();
+}
+
+PBL_TEST_TEARDOWN(device_mode) {
+  pbl_cron_deinit();
 }
 
 PBL_TEST(device_mode, light_time_defaults) {
@@ -291,4 +320,111 @@ PBL_TEST(device_mode, alarms_stay_silent_after_the_update) {
   // It was a single setting for vibration and sound
   device_mode_set_setting(DeviceModeSleep, ModeSettingAlarms, false);
   pbl_test_assert(!device_mode_get_setting(DeviceModeSleep, ModeSettingAlarmSound));
+}
+
+// Quiet has its own schedules
+void do_not_disturb_get_schedule_slot(unsigned int index, DoNotDisturbScheduleSlot *slot) {
+  *slot = (DoNotDisturbScheduleSlot){};
+}
+
+int do_not_disturb_set_schedule_slot(unsigned int index, const DoNotDisturbScheduleSlot *slot) {
+  return 0;
+}
+
+void do_not_disturb_delete_schedule_slot(unsigned int index) {
+}
+
+// Schedules
+///////////////////////////////////////////////////////////
+
+// Thursday, March 12, 2015, 00:00 UTC
+#define THURSDAY 1426118400
+
+static void prv_set_time(int hour, int minute) {
+  fake_rtc_init(0, THURSDAY + (hour * 60 + minute) * 60);
+  device_mode_handle_clock_change();
+}
+
+static void prv_add_schedule(DeviceMode mode, uint8_t from_hour, uint8_t to_hour) {
+  const DoNotDisturbScheduleSlot slot = {
+    .enabled = true,
+    .kind = DoNotDisturbScheduleKindEveryday,
+    .schedule = {.from_hour = from_hour, .to_hour = to_hour},
+  };
+  pbl_test_assert(device_mode_add_schedule_slot(mode, &slot) >= 0);
+}
+
+PBL_TEST(device_mode, schedule_turns_a_mode_on_and_off) {
+  prv_set_time(12, 0);
+  prv_add_schedule(DeviceModeSleep, 22, 7);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+  prv_set_time(22, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+  prv_set_time(24 + 6, 59);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+  prv_set_time(24 + 7, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+}
+
+PBL_TEST(device_mode, schedule_is_kept_after_a_restart) {
+  prv_set_time(12, 0);
+  prv_add_schedule(DeviceModeSleep, 22, 7);
+  prv_set_time(23, 0);
+  device_mode_init();
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+}
+
+PBL_TEST(device_mode, user_can_leave_a_scheduled_mode) {
+  prv_set_time(12, 0);
+  prv_add_schedule(DeviceModeSleep, 22, 7);
+  prv_set_time(22, 0);
+  device_mode_set(DeviceModeNormal);
+  prv_set_time(23, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+  // Another mode is not turned off by the end of the schedule
+  device_mode_set(DeviceModeTheater);
+  prv_set_time(24 + 7, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeTheater);
+}
+
+PBL_TEST(device_mode, scheduled_mode_comes_back_after_quiet) {
+  prv_set_time(12, 0);
+  prv_add_schedule(DeviceModeSleep, 22, 7);
+  prv_set_time(22, 0);
+  do_not_disturb_set_manually_enabled(true);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeQuiet);
+  do_not_disturb_set_manually_enabled(false);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+
+  // Not when its period ended in the meantime
+  do_not_disturb_set_manually_enabled(true);
+  prv_set_time(24 + 7, 0);
+  do_not_disturb_set_manually_enabled(false);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+}
+
+PBL_TEST(device_mode, last_schedule_to_start_wins) {
+  prv_set_time(12, 0);
+  prv_add_schedule(DeviceModeSleep, 22, 7);
+  prv_add_schedule(DeviceModeTheater, 23, 1);
+  prv_set_time(22, 30);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+  prv_set_time(23, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeTheater);
+  prv_set_time(24 + 1, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+}
+
+PBL_TEST(device_mode, deleted_schedule_turns_its_mode_off) {
+  prv_set_time(23, 0);
+  prv_add_schedule(DeviceModeSleep, 22, 7);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+  device_mode_delete_schedule_slot(DeviceModeSleep, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+}
+
+PBL_TEST(device_mode, choosing_a_mode_ends_quiet) {
+  s_quiet = true;
+  device_mode_set(DeviceModeSleep);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
 }

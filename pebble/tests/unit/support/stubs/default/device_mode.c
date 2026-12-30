@@ -69,3 +69,9 @@ bool PBL_WEAK device_mode_wakes_on_motion(void) {
 
 void PBL_WEAK device_mode_changed(void) {
 }
+
+void PBL_WEAK device_mode_handle_quiet_time_ended(void) {
+}
+
+void PBL_WEAK device_mode_handle_clock_change(void) {
+}

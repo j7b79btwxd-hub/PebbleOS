@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include "device_mode_private.h"
+
 #include <string.h>
 
 #include <pebble/services/accel_manager.h>
@@ -19,21 +21,14 @@ PBL_WIRE_CHANNEL_DEFINE(device_mode_chan);
 static const Uuid s_mode_store_uuid = {
   0x8d, 0x2b, 0x4e, 0x19, 0x7a, 0x3c, 0x4f, 0x60, 0xb1, 0x52, 0x0e, 0x9d, 0x6c, 0x37, 0x21, 0xf4,
 };
-#define DEVICE_MODE_KEY   1
-#define MODE_SETTINGS_KEY 2
-#define LIGHT_TIMES_KEY   3
-#define DARK_MODES_KEY    4
-#define CURVES_KEY        6
-#define MORE_SETTINGS_KEY 7
-//! One for each mode, from this one
-#define CUSTOM_CURVE_KEY 10
 
 //! Not changed by the user yet
 #define SETTING_DEFAULT UINT8_MAX
 //! The settings from this one are stored on their own, to keep the older ones
 #define FIRST_MORE_SETTING ModeSettingNotifications
 static uint8_t s_settings[DeviceModeCount][FIRST_MORE_SETTING];
-static uint8_t s_more_settings[DeviceModeCount][ModeSettingCount - FIRST_MORE_SETTING];
+static uint8_t s_auto_dismiss[DeviceModeCount];
+static uint8_t s_more_settings[DeviceModeCount][ModeSettingAutoDismiss - FIRST_MORE_SETTING];
 //! Default of Theater and Sleep
 #define SHORT_LIGHT_TIME_MS 5000U
 //! In seconds, 0 for the default
@@ -51,20 +46,30 @@ static bool s_ready;
 // Quiet is never stored: it comes from Quiet Time. Stored modes are Normal, Theater or Sleep.
 static DeviceMode s_stored = DeviceModeNormal;
 
+//! The mode that its schedule turned on, until the user picks one. It waits while Quiet is on.
+static DeviceMode s_scheduled = DeviceModeNormal;
+
+bool device_mode_store_get(uint32_t key, void *value, size_t size) {
+  return persist_service_get(&s_mode_store_uuid, key, value, size) == 0;
+}
+
+void device_mode_store_set(uint32_t key, const void *value, size_t size) {
+  persist_service_set(&s_mode_store_uuid, key, value, size);
+}
+
 static void prv_store(DeviceMode mode) {
   s_stored = mode;
   uint8_t value = (uint8_t)mode;
-  persist_service_set(&s_mode_store_uuid, DEVICE_MODE_KEY, &value, sizeof(value));
+  device_mode_store_set(DEVICE_MODE_KEY, &value, sizeof(value));
 }
 
 static void prv_load_curves(void) {
-  if (persist_service_get(&s_mode_store_uuid, CURVES_KEY, &s_curves, sizeof(s_curves)) != 0) {
+  if (!device_mode_store_get(CURVES_KEY, &s_curves, sizeof(s_curves))) {
     memset(&s_curves, ModeCurveSame, sizeof(s_curves));
   }
   for (DeviceMode mode = 0; mode < DeviceModeCount; mode++) {
     LightCurve *curve = &s_custom_curves[mode];
-    if (persist_service_get(&s_mode_store_uuid, CUSTOM_CURVE_KEY + mode, curve, sizeof(*curve)) !=
-            0 ||
+    if (!device_mode_store_get(CUSTOM_CURVE_KEY + mode, curve, sizeof(*curve)) ||
         curve->count > LIGHT_CURVE_MAX_POINTS) {
       *curve = (LightCurve){0};
     }
@@ -74,20 +79,19 @@ static void prv_load_curves(void) {
 void device_mode_init(void) {
   // Kept open for the life of the firmware
   persist_service_client_open(&s_mode_store_uuid);
-  if (persist_service_get(&s_mode_store_uuid, MODE_SETTINGS_KEY, s_settings, sizeof(s_settings)) !=
-      0) {
+  if (!device_mode_store_get(MODE_SETTINGS_KEY, s_settings, sizeof(s_settings))) {
     memset(s_settings, SETTING_DEFAULT, sizeof(s_settings));
   }
-  if (persist_service_get(&s_mode_store_uuid, MORE_SETTINGS_KEY, s_more_settings,
-                          sizeof(s_more_settings)) != 0) {
+  if (!device_mode_store_get(MORE_SETTINGS_KEY, s_more_settings, sizeof(s_more_settings))) {
     memset(s_more_settings, SETTING_DEFAULT, sizeof(s_more_settings));
   }
-  if (persist_service_get(&s_mode_store_uuid, LIGHT_TIMES_KEY, s_light_times,
-                          sizeof(s_light_times)) != 0) {
+  if (!device_mode_store_get(AUTO_DISMISS_KEY, s_auto_dismiss, sizeof(s_auto_dismiss))) {
+    memset(s_auto_dismiss, SETTING_DEFAULT, sizeof(s_auto_dismiss));
+  }
+  if (!device_mode_store_get(LIGHT_TIMES_KEY, s_light_times, sizeof(s_light_times))) {
     memset(s_light_times, 0, sizeof(s_light_times));
   }
-  if (persist_service_get(&s_mode_store_uuid, DARK_MODES_KEY, s_dark_modes, sizeof(s_dark_modes)) !=
-      0) {
+  if (!device_mode_store_get(DARK_MODES_KEY, s_dark_modes, sizeof(s_dark_modes))) {
     memset(s_dark_modes, SETTING_DEFAULT, sizeof(s_dark_modes));
   }
   prv_load_curves();
@@ -96,6 +100,8 @@ void device_mode_init(void) {
   if (do_not_disturb_is_manually_enabled()) {
     do_not_disturb_set_manually_enabled(false);
   }
+  s_scheduled = DeviceModeNormal;
+  device_mode_schedule_init();
   device_mode_changed();
 }
 
@@ -107,6 +113,7 @@ DeviceMode device_mode_get(void) {
 }
 
 void device_mode_set(DeviceMode mode) {
+  s_scheduled = DeviceModeNormal;
   if (mode == DeviceModeQuiet) {
     prv_store(DeviceModeNormal);
     do_not_disturb_set_manually_enabled(true);
@@ -114,7 +121,8 @@ void device_mode_set(DeviceMode mode) {
     return;
   }
   prv_store(mode);
-  if (do_not_disturb_is_manually_enabled()) {
+  if (do_not_disturb_is_active()) {
+    // Also until the end of a schedule or calendar event of Quiet Time
     do_not_disturb_set_manually_enabled(false);
   }
   device_mode_changed();
@@ -124,6 +132,31 @@ void device_mode_handle_quiet_time_started(void) {
   if (s_stored != DeviceModeNormal) {
     prv_store(DeviceModeNormal);
   }
+}
+
+void device_mode_handle_quiet_time_ended(void) {
+  if (s_scheduled != DeviceModeNormal) {
+    prv_store(s_scheduled);
+  }
+}
+
+void device_mode_start_scheduled(DeviceMode mode, bool at_boot) {
+  if (!at_boot || !do_not_disturb_is_active()) {
+    device_mode_set(mode);
+  }
+  s_scheduled = mode;
+}
+
+bool device_mode_end_scheduled(DeviceMode mode) {
+  const bool was_on = (s_scheduled == mode || s_stored == mode);
+  if (s_scheduled == mode) {
+    s_scheduled = DeviceModeNormal;
+  }
+  if (s_stored == mode) {
+    prv_store(DeviceModeNormal);
+    device_mode_changed();
+  }
+  return was_on;
 }
 
 bool device_mode_allows_auto_light(void) {
@@ -136,6 +169,9 @@ bool device_mode_allows_button_light(void) {
 }
 
 static uint8_t *prv_get_stored(DeviceMode mode, ModeSetting setting) {
+  if (setting == ModeSettingAutoDismiss) {
+    return &s_auto_dismiss[mode];
+  }
   return (setting < FIRST_MORE_SETTING) ? &s_settings[mode][setting]
                                         : &s_more_settings[mode][setting - FIRST_MORE_SETTING];
 }
@@ -245,6 +281,9 @@ static bool prv_get_quiet_pref(ModeSetting setting, uint8_t *value) {
     case ModeSettingTouchLight:
       *value = alerts_preferences_dnd_get_touch_backlight();
       return true;
+    case ModeSettingAutoDismiss:
+      *value = alerts_preferences_dnd_get_auto_dismiss();
+      return true;
     case ModeSettingAppSound:
       *value = !alerts_preferences_dnd_get_mute_speaker();
       return true;
@@ -279,6 +318,9 @@ static bool prv_set_quiet_pref(ModeSetting setting, uint8_t value) {
     case ModeSettingTouchLight:
       alerts_preferences_dnd_set_touch_backlight(value);
       return true;
+    case ModeSettingAutoDismiss:
+      alerts_preferences_dnd_set_auto_dismiss(value);
+      return true;
     case ModeSettingAppSound:
       alerts_preferences_dnd_set_mute_speaker(!value);
       return true;
@@ -306,11 +348,12 @@ void device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value
                        (mode == DeviceModeQuiet && prv_set_quiet_pref(setting, value));
   if (!is_pref) {
     *prv_get_stored(mode, setting) = value;
-    if (setting < FIRST_MORE_SETTING) {
-      persist_service_set(&s_mode_store_uuid, MODE_SETTINGS_KEY, s_settings, sizeof(s_settings));
+    if (setting == ModeSettingAutoDismiss) {
+      device_mode_store_set(AUTO_DISMISS_KEY, s_auto_dismiss, sizeof(s_auto_dismiss));
+    } else if (setting < FIRST_MORE_SETTING) {
+      device_mode_store_set(MODE_SETTINGS_KEY, s_settings, sizeof(s_settings));
     } else {
-      persist_service_set(&s_mode_store_uuid, MORE_SETTINGS_KEY, s_more_settings,
-                          sizeof(s_more_settings));
+      device_mode_store_set(MORE_SETTINGS_KEY, s_more_settings, sizeof(s_more_settings));
     }
   }
   device_mode_changed();
@@ -333,7 +376,7 @@ void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {
     return;
   }
   s_light_times[mode] = (uint8_t)(time_ms / 1000U);
-  persist_service_set(&s_mode_store_uuid, LIGHT_TIMES_KEY, s_light_times, sizeof(s_light_times));
+  device_mode_store_set(LIGHT_TIMES_KEY, s_light_times, sizeof(s_light_times));
 }
 
 DarkMode device_mode_get_dark_mode(DeviceMode mode) {
@@ -350,7 +393,7 @@ void device_mode_set_dark_mode(DeviceMode mode, DarkMode dark_mode) {
     return;
   }
   s_dark_modes[mode] = (uint8_t)dark_mode;
-  persist_service_set(&s_mode_store_uuid, DARK_MODES_KEY, s_dark_modes, sizeof(s_dark_modes));
+  device_mode_store_set(DARK_MODES_KEY, s_dark_modes, sizeof(s_dark_modes));
   device_mode_changed();
 }
 
@@ -386,7 +429,7 @@ void device_mode_set_curve_choice(DeviceMode mode, ModeCurve curve) {
   if (mode == DeviceModeNormal) {
     s_curves.replaced = prv_get_shared_curve();
   }
-  persist_service_set(&s_mode_store_uuid, CURVES_KEY, &s_curves, sizeof(s_curves));
+  device_mode_store_set(CURVES_KEY, &s_curves, sizeof(s_curves));
 }
 
 const LightCurve *device_mode_get_custom_curve(DeviceMode mode) {
@@ -395,7 +438,7 @@ const LightCurve *device_mode_get_custom_curve(DeviceMode mode) {
 
 void device_mode_set_custom_curve(DeviceMode mode, const LightCurve *curve) {
   s_custom_curves[mode] = *curve;
-  persist_service_set(&s_mode_store_uuid, CUSTOM_CURVE_KEY + mode, curve, sizeof(*curve));
+  device_mode_store_set(CUSTOM_CURVE_KEY + mode, curve, sizeof(*curve));
 }
 
 ModeCurve device_mode_get_curve(DeviceMode mode, const LightCurve **custom) {

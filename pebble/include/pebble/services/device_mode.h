@@ -8,6 +8,7 @@
 
 #include <pbl/wire/wire.h>
 
+#include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/shell/prefs.h>
 
 //! The mode, or a setting it uses, changed
@@ -39,6 +40,24 @@ void device_mode_set(DeviceMode mode);
 //! Called when Quiet Time starts on its own, so a stored mode gives way to Quiet.
 void device_mode_handle_quiet_time_started(void);
 
+//! Called when Quiet Time ends, so a mode whose schedule goes on comes back.
+void device_mode_handle_quiet_time_ended(void);
+
+//! Called when the time or the time zone changed, for the schedules
+void device_mode_handle_clock_change(void);
+
+//! Schedules that turn a mode on at the start of a period, and off at its end if it is still on.
+//! Of two modes, the one that starts last stays on. Normal has none.
+//! @param index Below DND_NUM_SCHEDULE_SLOTS
+void device_mode_get_schedule_slot(DeviceMode mode, unsigned int index,
+                                   DoNotDisturbScheduleSlot *slot);
+//! @return 0, or -EINVAL
+int device_mode_set_schedule_slot(DeviceMode mode, unsigned int index,
+                                  const DoNotDisturbScheduleSlot *slot);
+//! @return The index of the slot, -EINVAL, or -ENOSPC if all are used
+int device_mode_add_schedule_slot(DeviceMode mode, const DoNotDisturbScheduleSlot *slot);
+void device_mode_delete_schedule_slot(DeviceMode mode, unsigned int index);
+
 //! @return True if the backlight may light automatically (notifications, motion, wake gesture)
 bool device_mode_allows_auto_light(void);
 
@@ -63,6 +82,8 @@ typedef enum {
   ModeSettingCallSound,         //!< bool
   ModeSettingNotificationSound, //!< bool
   ModeSettingAppSound,          //!< bool: apps can use the speaker
+  // Stored on its own
+  ModeSettingAutoDismiss, //!< bool: notifications close on their own after a while
   ModeSettingCount,
 } ModeSetting;
 

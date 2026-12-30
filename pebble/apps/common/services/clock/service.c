@@ -28,6 +28,7 @@
 #include <pebble/core/event_loop.h>
 #include <pebble/services/alarms/alarm.h>
 #include <pebble/services/clock.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/services/services_normal.h>
@@ -304,6 +305,7 @@ static void prv_time_changed(void *data) {
 
   // TODO: evaluate if these need to change on every time update
   do_not_disturb_handle_clock_change();
+  device_mode_handle_clock_change();
 #ifdef CONFIG_BACKLIGHT_HAS_COLOR
   light_handle_clock_change();
 #endif

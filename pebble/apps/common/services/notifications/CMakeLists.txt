@@ -12,6 +12,7 @@ set(sources
   ancs/ancs_phone_call.c
   ancs/nexmo.c
   do_not_disturb.c
+  schedule_slot.c
   do_not_disturb_toggle.c
   notification_image.c
   notification_storage.c
