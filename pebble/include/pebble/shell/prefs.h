@@ -172,6 +172,11 @@ void backlight_set_wake_gesture(BacklightWakeGesture gesture);
 bool backlight_has_fine_levels(void);
 void backlight_set_fine_levels(bool enable);
 
+//! What the maximum intensity does to the automatic brightness: scale all of it, or only cut what
+//! is above
+bool backlight_max_scales(void);
+void backlight_set_max_scales(bool enable);
+
 //! How a raise is detected
 typedef struct RaiseTuning {
   uint8_t tilt_min; //!< least tilt towards the face, in degrees

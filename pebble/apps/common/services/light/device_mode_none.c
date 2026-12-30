@@ -26,6 +26,15 @@ uint32_t device_mode_get_light_time_ms(DeviceMode mode) {
   return backlight_get_manual_timeout_ms();
 }
 
+ModeCurve device_mode_get_curve(DeviceMode mode, const LightCurve **custom) {
+  *custom = nullptr;
+#if defined(CONFIG_DYNAMIC_BACKLIGHT) && defined(CONFIG_SHELL_PREFS)
+  return (ModeCurve)backlight_get_dynamic_mode();
+#else
+  return ModeCurveOff;
+#endif
+}
+
 ModeBrightness device_mode_get_brightness(void) {
   return ModeBrightnessAuto;
 }

@@ -202,13 +202,13 @@ static struct {
 //! Lux level at which the dynamic backlight ramp reaches the user's max
 //! intensity, per mode. Deliberately decoupled from the dark threshold that
 //! gates backlight wakes: ramps topping out past it just stay dimmer.
-static uint32_t prv_dynamic_mode_full_lux(BacklightDynamicMode mode) {
-  switch (mode) {
-    case BacklightDynamicMode_Bright:
+static uint32_t prv_curve_full_lux(ModeCurve curve) {
+  switch (curve) {
+    case ModeCurveBright:
       return 125;
-    case BacklightDynamicMode_Dim:
+    case ModeCurveDim:
       return 500;
-    case BacklightDynamicMode_Standard:
+    case ModeCurveStandard:
     default:
       return 250;
   }
@@ -217,17 +217,32 @@ static uint32_t prv_dynamic_mode_full_lux(BacklightDynamicMode mode) {
 //! Intensity floor at 0 lux, per mode. Distinct floors keep the modes
 //! visually distinguishable in a dark room, where the ramp contributes
 //! nothing.
-static uint8_t prv_dynamic_mode_floor_intensity(BacklightDynamicMode mode) {
+static uint8_t prv_curve_floor_intensity(ModeCurve curve) {
   // Fine levels go darker
-  switch (mode) {
-    case BacklightDynamicMode_Bright:
+  switch (curve) {
+    case ModeCurveBright:
       return s_fine_levels ? 18 : 30;
-    case BacklightDynamicMode_Dim:
+    case ModeCurveDim:
       return s_fine_levels ? 7 : 10;
-    case BacklightDynamicMode_Standard:
+    case ModeCurveStandard:
     default:
       return s_fine_levels ? 10 : 20;
   }
+}
+
+//! Linear ramp from the floor at 0 lux to 100% at the full lux level
+static uint8_t prv_ramp(ModeCurve curve, uint32_t lux) {
+  const uint32_t floor_intensity = prv_curve_floor_intensity(curve);
+  const uint32_t full_lux = prv_curve_full_lux(curve);
+  return (uint8_t)(floor_intensity + (100U - floor_intensity) * PBL_MIN(lux, full_lux) / full_lux);
+}
+
+static uint8_t prv_apply_max(uint8_t intensity, uint8_t max) {
+  return backlight_max_scales() ? PBL_DIV_ROUND_UP(intensity * max, 100U) : PBL_MIN(intensity, max);
+}
+
+static uint8_t prv_standard_ramp(uint32_t lux) {
+  return prv_ramp(ModeCurveStandard, lux);
 }
 #endif
 
@@ -393,6 +408,22 @@ static void light_timer_callback(struct pbl_work *work) {
   pbl_mutex_unlock(&s_mutex);
 }
 
+uint8_t light_get_auto_intensity(DeviceMode mode, uint32_t lux) {
+  const uint8_t max = backlight_get_intensity();
+#if defined(CONFIG_DYNAMIC_BACKLIGHT) && defined(CONFIG_SHELL_PREFS)
+  // prv_light_allowed() independently rejects wakes above the dark threshold
+  const LightCurve *custom;
+  const ModeCurve curve = device_mode_get_curve(mode, &custom);
+  if (curve == ModeCurveCustom) {
+    return prv_apply_max(light_curve_get_intensity(custom, lux, prv_standard_ramp), max);
+  }
+  if (curve != ModeCurveOff) {
+    return prv_apply_max(prv_ramp(curve, lux), max);
+  }
+#endif
+  return max;
+}
+
 static uint8_t prv_get_user_intensity(void) {
   // low_power_mode backlight intensity (25% of max brightness)
   const uint8_t backlight_low_power_intensity = 25;
@@ -401,34 +432,11 @@ static uint8_t prv_get_user_intensity(void) {
     return backlight_low_power_intensity;
   }
 
-#if defined(CONFIG_DYNAMIC_BACKLIGHT) && defined(CONFIG_SHELL_PREFS)
-  // Dynamic backlight: linear ramp from the mode's floor intensity at 0 lux up
-  // to 100% at the mode's full-brightness lux level, then clamped to user_max.
-  // This keeps the slope independent of the user's brightness preference, so a
-  // user who caps their max at e.g. 60% still hits that cap partway up the ALS
-  // range rather than only at the brightest end. prv_light_allowed()
-  // independently rejects wakes above the dark threshold; paths that bypass it
-  // (app-driven force-on, ambient-sensor pref off) sensibly land at user_max
-  // here.
-  const BacklightDynamicMode mode = backlight_get_dynamic_mode();
-  if (mode != BacklightDynamicMode_Off) {
-    const uint8_t floor_intensity = prv_dynamic_mode_floor_intensity(mode);
-    const uint8_t user_max = backlight_get_intensity();
-    const uint32_t als = prv_get_als_level();
-    const uint32_t full_lux = prv_dynamic_mode_full_lux(mode);
-
-    if (user_max <= floor_intensity) {
-      return user_max;
-    }
-    if (als >= full_lux) {
-      return user_max;
-    }
-    const uint32_t ramped = floor_intensity + ((100 - floor_intensity) * als) / full_lux;
-    return (ramped > user_max) ? user_max : (uint8_t)ramped;
-  }
-#endif
-
-  return backlight_get_intensity();
+  const DeviceMode mode = device_mode_get();
+  const LightCurve *custom;
+  // Reading the sensor takes time
+  const bool needs_lux = (device_mode_get_curve(mode, &custom) != ModeCurveOff);
+  return light_get_auto_intensity(mode, needs_lux ? prv_get_als_level() : 0U);
 }
 
 static uint8_t prv_backlight_get_intensity(void) {
@@ -1289,18 +1297,6 @@ void light_toggle_ambient_sensor_enabled(void) {
   }
   pbl_mutex_unlock(&s_mutex);
 }
-
-#ifdef CONFIG_DYNAMIC_BACKLIGHT
-void light_set_dynamic_mode(BacklightDynamicMode mode) {
-  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
-  backlight_set_dynamic_mode(mode);
-  // Briefly turn the light on so the user sees the new mode's brightness.
-  if (prv_light_allowed()) {
-    prv_change_state(LIGHT_STATE_ON_TIMED);
-  }
-  pbl_mutex_unlock(&s_mutex);
-}
-#endif
 
 void light_allow(bool allowed) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);

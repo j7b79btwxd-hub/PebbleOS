@@ -6,6 +6,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <pebble/services/light_curve.h>
+
 //! The single mode the watch is in. Only one mode is active at a time.
 typedef enum {
   //! Nothing special. Stored as the default and set again on reboot.
@@ -71,6 +73,31 @@ void device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value
 uint32_t device_mode_get_light_time_ms(DeviceMode mode);
 //! @param time_ms Whole seconds, 1 to 255
 void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms);
+
+//! How Auto follows the ambient light
+typedef enum {
+  // As in BacklightDynamicMode
+  ModeCurveOff, //!< always at the maximum
+  ModeCurveBright,
+  ModeCurveStandard,
+  ModeCurveDim,
+  ModeCurveCustom, //!< made from the levels of the user
+  ModeCurveCount,
+  ModeCurveSame = UINT8_MAX, //!< as in Normal, the default of the other modes
+} ModeCurve;
+
+//! @return The choice for a mode, never ModeCurveSame for Normal
+ModeCurve device_mode_get_curve_choice(DeviceMode mode);
+//! Normal shares its choice with the backlight settings
+void device_mode_set_curve_choice(DeviceMode mode, ModeCurve curve);
+
+//! @return The levels of the user for a mode, may be empty
+const LightCurve *device_mode_get_custom_curve(DeviceMode mode);
+void device_mode_set_custom_curve(DeviceMode mode, const LightCurve *curve);
+
+//! @param custom Set to the curve to use with ModeCurveCustom
+//! @return The curve that Auto uses in a mode, never ModeCurveSame
+ModeCurve device_mode_get_curve(DeviceMode mode, const LightCurve **custom);
 
 //! @return The brightness of the current mode
 ModeBrightness device_mode_get_brightness(void);

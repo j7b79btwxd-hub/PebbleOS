@@ -9,6 +9,7 @@
 #include <pbl/wire/wire.h>
 
 #include <pebble/core/pebble_tasks.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/shell/prefs.h>
 
 /**
@@ -176,6 +177,9 @@ void light_set_lit_in_dark_modes(bool lit);
 #define LIGHT_PREVIEW_OFF 255
 void light_set_preview(uint8_t intensity);
 
+//! @return The intensity that Auto uses in a mode for an ambient light
+uint8_t light_get_auto_intensity(DeviceMode mode, uint32_t lux);
+
 //! Keep reading the ambient light while the display is lit, for the user to choose a brightness.
 //! Starts with light_measure_live_ambient(). Ends with the app.
 void light_set_live_ambient(bool on);
@@ -283,18 +287,6 @@ void light_toggle_enabled(void);
  * @brief Toggle the user's ambient light sensor setting.
  */
 void light_toggle_ambient_sensor_enabled(void);
-
-#ifdef CONFIG_DYNAMIC_BACKLIGHT
-/**
- * @ingroup services_light
- * @brief Set the dynamic backlight mode.
- *
- * Briefly turns the light on so the user sees the effect.
- *
- * @param mode New mode.
- */
-void light_set_dynamic_mode(BacklightDynamicMode mode);
-#endif
 
 /**
  * @ingroup services_light

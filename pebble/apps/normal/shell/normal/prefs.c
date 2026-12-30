@@ -122,6 +122,9 @@ static RaiseTuning s_backlight_raise_tuning = RAISE_TUNING_DEFAULT;
 #define PREF_KEY_BACKLIGHT_FINE_LEVELS "lightFineLevels"
 static bool s_backlight_fine_levels = true;
 
+#define PREF_KEY_BACKLIGHT_MAX_SCALES "lightMaxScales"
+static bool s_backlight_max_scales = false;
+
 #define PREF_KEY_BACKLIGHT_TOUCH "lightTouch"
 static uint8_t s_backlight_touch_wake = BacklightTouchWake_DoubleTap;
 
@@ -582,6 +585,11 @@ static bool prv_set_s_backlight_motion_enabled(bool *enabled) {
 static bool prv_set_s_backlight_fine_levels(bool *enabled) {
   s_backlight_fine_levels = *enabled;
   light_set_fine_levels(*enabled);
+  return true;
+}
+
+static bool prv_set_s_backlight_max_scales(bool *enabled) {
+  s_backlight_max_scales = *enabled;
   return true;
 }
 
@@ -1828,6 +1836,14 @@ void backlight_set_fine_levels(bool enable) {
   prv_pref_set(PREF_KEY_BACKLIGHT_FINE_LEVELS, &enable, sizeof(enable));
 }
 
+bool backlight_max_scales(void) {
+  return s_backlight_max_scales;
+}
+
+void backlight_set_max_scales(bool enable) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_MAX_SCALES, &enable, sizeof(enable));
+}
+
 BacklightTouchWake backlight_get_touch_wake(void) {
   return (BacklightTouchWake)s_backlight_touch_wake;
 }
@@ -1875,7 +1891,7 @@ void backlight_set_dynamic_mode(BacklightDynamicMode mode) {
 }
 
 bool backlight_is_dynamic_intensity_enabled(void) {
-  return s_backlight_dynamic_mode != BacklightDynamicMode_Off;
+  return device_mode_get_curve_choice(DeviceModeNormal) != ModeCurveOff;
 }
 #endif
 
@@ -1892,6 +1908,7 @@ BacklightPreset backlight_get_preset(void) {
       (s_backlight_ambient_sensor_enabled != settings->ambient_sensor_enabled) ||
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
       (s_backlight_dynamic_mode != settings->dynamic_mode) ||
+      (device_mode_get_curve_choice(DeviceModeNormal) == ModeCurveCustom) ||
 #endif
       (s_backlight_intensity != settings->intensity) ||
       (s_backlight_timeout_ms != settings->timeout_ms) ||
@@ -1919,7 +1936,8 @@ void backlight_set_preset(BacklightPreset preset) {
   const BacklightPresetSettings *settings = &s_backlight_preset_settings[preset];
   backlight_set_ambient_sensor_enabled(settings->ambient_sensor_enabled);
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
-  backlight_set_dynamic_mode(settings->dynamic_mode);
+  // Also ends a custom curve
+  device_mode_set_curve_choice(DeviceModeNormal, (ModeCurve)settings->dynamic_mode);
 #endif
   backlight_set_intensity(settings->intensity);
   backlight_set_timeout_ms(settings->timeout_ms);

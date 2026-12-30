@@ -16,6 +16,7 @@
 #include <pebble/applib/tick_timer_service.h>
 #include <pebble/applib/touch_service.h>
 #include <pebble/applib/ui/vibes.h>
+#include <pebble/apps/system/auto_curve.h>
 #include <pebble/apps/system/brightness_slider.h>
 #include <pebble/apps/system/control_center.h>
 #include <pebble/apps/system/lock_app.h>
@@ -424,6 +425,21 @@ static void prv_brightness_change(void) {
                          prv_brightness_is_auto(), &s_config);
 }
 
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+static const char *prv_curve_label(void) {
+  return "Auto curve";
+}
+
+static const char *prv_curve_value(void) {
+  return prv_brightness_is_auto() ? auto_curve_get_name(device_mode_get_curve_choice(s_edited_mode))
+                                  : "Not used";
+}
+
+static void prv_curve_change(void) {
+  auto_curve_menu_push(s_edited_mode);
+}
+#endif
+
 #ifdef CONFIG_SENSOR_ACCEL
 //! The gesture is chosen in the settings
 static const char *prv_wake_label(void) {
@@ -485,6 +501,9 @@ static void prv_dark_mode_change(void) {
 
 static const QuickSetting s_screen_settings[] = {
   {prv_brightness_label, prv_brightness_value, prv_brightness_change},
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+  {prv_curve_label, prv_curve_value, prv_curve_change},
+#endif
 #ifdef CONFIG_SENSOR_ACCEL
   {prv_wake_label, prv_wake_value, prv_wake_change},
 #endif
