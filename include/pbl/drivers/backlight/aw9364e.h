@@ -41,6 +41,8 @@ struct pbl_backlight_aw9364e_state {
   uint16_t level;
   /** Phase of the cycle, changed by the timer. */
   enum pbl_backlight_aw9364e_phase phase;
+  /** Round the time on the brighter step up in this cycle, changed at each one. */
+  bool round_up;
   /** Ends the phase. */
   struct pbl_timer timer;
   /** Backlight, for the timer. */

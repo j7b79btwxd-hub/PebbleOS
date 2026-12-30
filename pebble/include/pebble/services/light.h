@@ -196,7 +196,7 @@ bool light_get_live_ambient(uint32_t *lux);
 //! At most this many levels are listed, unless they are fine ones
 #define LIGHT_MAX_COARSE_LEVELS 20
 //! Fine levels of an AW9364E with a ceiling of 25%
-#define LIGHT_MAX_FINE_LEVELS 34
+#define LIGHT_MAX_FINE_LEVELS 39
 
 //! Get the intensities that look different on this backlight, from the dimmest to the brightest.
 //! @param levels Set to the intensities, in percent
