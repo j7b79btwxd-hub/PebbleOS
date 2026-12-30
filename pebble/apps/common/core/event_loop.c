@@ -69,8 +69,6 @@
 
 #include <pebble/services/alarms/alarm.h>
 #include <pebble/services/app_fetch_endpoint.h>
-#include <pebble/services/notifications/alerts_preferences.h>
-#include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/services/runlevel.h>
 #include <pebble/services/stationary.h>
 #include <pebble/services/vibe_pattern.h>
@@ -246,17 +244,12 @@ static void prv_touch_raw(void *data, void *context) {
     const bool backlight_driven =
         (touch_nav_enabled() && (is_modal_focused || app_manager_is_watchface_running())) ||
         touch_app_nav_active() || touch_has_app_subscribers();
-    bool dnd_suppresses_backlight = false;
-#ifdef CONFIG_SERVICE_NOTIFICATIONS
-    dnd_suppresses_backlight =
-        do_not_disturb_is_active() && !alerts_preferences_dnd_get_touch_backlight();
-#endif
     // Also gate on the global touch switch: a Touchdown that raced past a
     // global-off toggle must not grab an unreleasable backlight hold once touch
     // is disabled. Both the toggle and this handler run on Main, so the switch
-    // is already settled. DnD only suppresses the light; an armed touch still
+    // is already settled. A mode only suppresses the light; an armed touch still
     // navigates.
-    if (armed && backlight_driven && !dnd_suppresses_backlight &&
+    if (armed && backlight_driven && device_mode_get_current_setting(ModeSettingTouchLight) &&
         touch_service_is_globally_enabled()) {
       light_touch_down();
     }
@@ -328,14 +321,9 @@ static void prv_touch_gesture(void *data, void *context) {
   }
   if (wake_on_gesture) {
     // The wake gesture is the deliberate act that opens the touch session;
-    // arm even when DnD keeps the light off, so touch still works.
+    // arm even when the mode keeps the light off, so touch still works.
     touch_session_arm(TouchSessionArmSource_WakeGesture);
-#ifdef CONFIG_SERVICE_NOTIFICATIONS
-    const bool dnd_suppresses_backlight =
-        do_not_disturb_is_active() && !alerts_preferences_dnd_get_touch_backlight();
-    if (!dnd_suppresses_backlight)
-#endif
-    {
+    if (device_mode_get_current_setting(ModeSettingTouchLight)) {
       light_enable_interaction(true);
     }
   }

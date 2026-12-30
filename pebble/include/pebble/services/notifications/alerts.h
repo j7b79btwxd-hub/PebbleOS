@@ -66,6 +66,9 @@ bool alerts_should_enable_backlight_for_type(AlertType type);
  */
 bool alerts_should_vibrate_for_type(AlertType type);
 
+//! @return True if the speaker should play a sound for this type of alert in the current mode
+bool alerts_should_sound_for_type(AlertType type);
+
 /**
  * @brief Record that the watch vibrated for a notification.
  *

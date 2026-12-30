@@ -37,6 +37,7 @@
 #include <pebble/services/blob_db/ios_notif_pref_db.h>
 #include <pebble/services/blob_db/pin_db.h>
 #include <pebble/services/blob_db/reminder_db.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/evented_timer.h>
 #include <pebble/services/imaging.h>
 #include <pebble/services/light.h>
@@ -51,6 +52,7 @@
 #include <pebble/services/notifications/notification_storage.h>
 #include <pebble/services/notifications/notification_types.h>
 #include <pebble/services/notifications/notifications.h>
+#include <pebble/services/speaker/alert_sound.h>
 #include <pebble/services/time.h>
 #include <pebble/services/timeline/actions_endpoint.h>
 #include <pebble/services/timeline/attribute.h>
@@ -445,7 +447,7 @@ static void prv_trigger_pending_vibe_and_backlight(NotificationWindowData *data,
       data->color_preempted = true;
       light_system_color_request();
     }
-    light_enable_interaction(false);
+    light_enable_alert();
   }
 }
 
@@ -1914,6 +1916,21 @@ static bool prv_notification_is_phone_silent(Uuid *id) {
   return is_phone_silent;
 }
 
+//! The mode hides notifications, which may still vibrate and light the display
+static void prv_alert_without_window(AlertType type) {
+  if (alerts_should_vibrate_for_type(type)) {
+    VibeScore *score = vibe_client_get_score(VibeClient_Notifications);
+    if (score) {
+      vibe_score_do_vibe(score);
+      vibe_score_destroy(score);
+      alerts_set_notification_vibe_timestamp();
+    }
+  }
+  if (alerts_should_enable_backlight_for_type(type)) {
+    light_enable_alert();
+  }
+}
+
 static void prv_handle_notification_added_common(Uuid *id, NotificationType type) {
   NotificationWindowData *data = &s_notification_window_data;
   prv_log_notification_vibe("received", id);
@@ -1924,15 +1941,21 @@ static void prv_handle_notification_added_common(Uuid *id, NotificationType type
 
   alerts_incoming_alert_analytics();
 
-  if (do_not_disturb_is_active() &&
-      alerts_preferences_dnd_get_show_notifications() == DndNotificationModeHide) {
-    prv_log_notification_vibe("skipped: hidden by DND", id);
-    return;
-  }
-
   if (type == NotificationMobile && alerts_preferences_get_notification_respect_phone_silence() &&
       prv_notification_is_phone_silent(id)) {
     prv_log_notification_vibe("skipped: silenced on the phone", id);
+    return;
+  }
+
+  const AlertType alert_type = prv_alert_type_for_notification_type(type);
+#ifdef CONFIG_SPEAKER
+  if (alerts_should_sound_for_type(alert_type)) {
+    alert_sound_play_notification();
+  }
+#endif
+
+  if (!device_mode_get_current_setting(ModeSettingShowNotifications)) {
+    prv_alert_without_window(alert_type);
     return;
   }
 
@@ -1974,7 +1997,7 @@ static void prv_handle_notification_added_common(Uuid *id, NotificationType type
     }
   }
 
-  if (alerts_should_vibrate_for_type(prv_alert_type_for_notification_type(type))) {
+  if (alerts_should_vibrate_for_type(alert_type)) {
     // Check if we should delay the vibration until the animation completes
     if (alerts_preferences_get_notification_vibe_delay() && data->peek_layer) {
       // Delay vibration until peek animation finishes
@@ -1990,7 +2013,7 @@ static void prv_handle_notification_added_common(Uuid *id, NotificationType type
     }
   }
 
-  if (alerts_should_enable_backlight_for_type(prv_alert_type_for_notification_type(type))) {
+  if (alerts_should_enable_backlight_for_type(alert_type)) {
     // Check if we should delay the backlight until the animation completes (same as vibe delay)
     if (alerts_preferences_get_notification_vibe_delay() && data->peek_layer) {
       data->pending_backlight = true;
@@ -1999,7 +2022,7 @@ static void prv_handle_notification_added_common(Uuid *id, NotificationType type
         data->color_preempted = true;
         light_system_color_request();
       }
-      light_enable_interaction(false);
+      light_enable_alert();
     }
   }
 

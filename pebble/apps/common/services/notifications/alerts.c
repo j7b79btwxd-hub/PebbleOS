@@ -59,26 +59,21 @@ bool alerts_should_notify_for_type(AlertType type) {
 }
 
 bool alerts_should_enable_backlight_for_type(AlertType type) {
-  if (!alerts_preferences_get_notification_backlight()) {
-    return false;
+  bool allowed = device_mode_get_current_setting(ModeSettingNotificationLight);
+  if (type == AlertPhoneCall) {
+    // A call that rings also lights the display
+    allowed |= device_mode_get_current_setting(ModeSettingCalls) ||
+               device_mode_get_current_setting(ModeSettingCallSound);
   }
-
-  if (do_not_disturb_is_active() && (!alerts_preferences_dnd_get_notification_backlight() ||
-                                     !(alerts_preferences_dnd_get_mask() & type))) {
-    return false;
-  }
-
-  return alerts_should_notify_for_type(type);
+  return allowed && alerts_should_notify_for_type(type);
 }
 
 bool alerts_should_vibrate_for_type(AlertType type) {
-  const bool dnd_blocks = do_not_disturb_is_active() && !(alerts_preferences_dnd_get_mask() & type);
-  // Calls have a setting in each mode. Alarm vibration is not an alert type.
-  const bool allowed = (type == AlertPhoneCall)
-                           ? device_mode_vibrates_for_calls(!dnd_blocks)
-                           : (!dnd_blocks && device_mode_allows_alert_vibration());
-  if (!allowed) {
-    PBL_LOG_DBG("Alert vibe suppressed: type=%d, DND or mode", type);
+  // Alarm vibration is not an alert type
+  const ModeSetting setting =
+      (type == AlertPhoneCall) ? ModeSettingCalls : ModeSettingNotifications;
+  if (!device_mode_get_current_setting(setting)) {
+    PBL_LOG_DBG("Alert vibe suppressed: type=%d, mode", type);
     return false;
   }
 
@@ -100,6 +95,12 @@ bool alerts_should_vibrate_for_type(AlertType type) {
   const bool vibrate = alerts_preferences_get_vibrate();
   PBL_LOG_DBG("Alert vibe decision: type=%d, vibrate=%d", type, vibrate);
   return vibrate;
+}
+
+bool alerts_should_sound_for_type(AlertType type) {
+  const ModeSetting setting =
+      (type == AlertPhoneCall) ? ModeSettingCallSound : ModeSettingNotificationSound;
+  return device_mode_get_current_setting(setting) && alerts_should_notify_for_type(type);
 }
 
 AlertMask alerts_get_mask(void) {

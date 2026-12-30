@@ -3,6 +3,7 @@
 
 pbl_library()
 pbl_library_sources(
+  alert_sound.c
   note_sequence.c
   pcm_stream.c
   speaker_service.c

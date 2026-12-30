@@ -111,9 +111,8 @@ typedef struct {
 
 AlarmPopupData *s_alarm_popup_data = nullptr;
 
-//! Alarms are set to only show in this mode
-static bool prv_is_silent(void) {
-  return !device_mode_get_setting(device_mode_get(), ModeSettingAlarms);
+static bool prv_mode_allows_vibes(void) {
+  return device_mode_get_current_setting(ModeSettingAlarms);
 }
 
 static void prv_vibe(struct pbl_work *work);
@@ -166,7 +165,7 @@ static void prv_handle_speaker_finish(void *data, void *context) {
 }
 
 static void prv_start_sound(AlarmId id, bool vibe_driving_loop) {
-  if (prv_is_silent()) {
+  if (!device_mode_get_current_setting(ModeSettingAlarmSound)) {
     return;
   }
   if (low_power_is_active()) {
@@ -233,16 +232,14 @@ static void prv_vibe_main_cb(void *callback_context) {
       PBL_LOG_DBG("Alarm vibe: play %d/%d, fixed_pulse=%d", s_alarm_popup_data->vibe_count,
                   s_alarm_popup_data->max_vibes, s_alarm_popup_data->vibe_score == nullptr);
       vibes_cancel();
-      if (prv_is_silent()) {
-        // Only the popup, until it is dismissed or times out
-        return;
-      }
-      // So that it also plays with vibrations turned off
-      vibe_pattern_set_owner(VibePatternOwner_Alarm);
-      if (s_alarm_popup_data->vibe_score) {
-        vibe_score_do_vibe(s_alarm_popup_data->vibe_score);
-      } else {
-        vibes_long_pulse();
+      if (prv_mode_allows_vibes()) {
+        // So that it also plays with vibrations turned off
+        vibe_pattern_set_owner(VibePatternOwner_Alarm);
+        if (s_alarm_popup_data->vibe_score) {
+          vibe_score_do_vibe(s_alarm_popup_data->vibe_score);
+        } else {
+          vibes_long_pulse();
+        }
       }
 #ifdef CONFIG_SPEAKER
       if (s_alarm_popup_data->sound_active && s_alarm_popup_data->sound_driven_by_vibe_timer) {

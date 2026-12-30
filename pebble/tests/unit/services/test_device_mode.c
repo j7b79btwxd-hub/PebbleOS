@@ -66,19 +66,48 @@ void shell_prefs_set_dark_mode(DarkMode mode) {
   s_normal_dark_mode = mode;
 }
 
-bool backlight_is_motion_enabled(void) {
-  return true;
-}
+// Preferences that Normal and Quiet use
+static struct {
+  bool wake;
+  bool light;
+  bool touch;
+  bool muted;
+  uint8_t volume;
+  uint8_t vibe_level;
+  bool quiet_wake;
+  bool quiet_light;
+  bool quiet_touch_light;
+  bool quiet_mute;
+  DndNotificationMode quiet_show;
+  AlertMask quiet_mask;
+} s_prefs;
 
-void backlight_set_motion_enabled(bool enabled) {
-}
+#define PREF(type, get, set, field) \
+  type get(void) {                  \
+    return s_prefs.field;           \
+  }                                 \
+  void set(type value) {            \
+    s_prefs.field = value;          \
+  }
 
-uint8_t shell_prefs_get_vibe_level(void) {
-  return 100;
-}
-
-void shell_prefs_set_vibe_level(uint8_t level) {
-}
+PREF(bool, backlight_is_motion_enabled, backlight_set_motion_enabled, wake)
+PREF(bool, alerts_preferences_get_notification_backlight,
+     alerts_preferences_set_notification_backlight, light)
+PREF(bool, touch_is_globally_enabled, touch_set_globally_enabled, touch)
+PREF(bool, alerts_preferences_get_speaker_muted, alerts_preferences_set_speaker_muted, muted)
+PREF(uint8_t, alerts_preferences_get_speaker_volume, alerts_preferences_set_speaker_volume, volume)
+PREF(uint8_t, shell_prefs_get_vibe_level, shell_prefs_set_vibe_level, vibe_level)
+PREF(bool, alerts_preferences_dnd_get_motion_backlight, alerts_preferences_dnd_set_motion_backlight,
+     quiet_wake)
+PREF(bool, alerts_preferences_dnd_get_notification_backlight,
+     alerts_preferences_dnd_set_notification_backlight, quiet_light)
+PREF(bool, alerts_preferences_dnd_get_touch_backlight, alerts_preferences_dnd_set_touch_backlight,
+     quiet_touch_light)
+PREF(bool, alerts_preferences_dnd_get_mute_speaker, alerts_preferences_dnd_set_mute_speaker,
+     quiet_mute)
+PREF(DndNotificationMode, alerts_preferences_dnd_get_show_notifications,
+     alerts_preferences_dnd_set_show_notifications, quiet_show)
+PREF(AlertMask, alerts_preferences_dnd_get_mask, alerts_preferences_dnd_set_mask, quiet_mask)
 
 bool do_not_disturb_is_active(void) {
   return false;
@@ -89,14 +118,6 @@ bool do_not_disturb_is_manually_enabled(void) {
 }
 
 void do_not_disturb_set_manually_enabled(bool enable) {
-}
-
-bool alerts_preferences_dnd_get_motion_backlight(void) {
-  return true;
-}
-
-AlertMask alerts_preferences_dnd_get_mask(void) {
-  return AlertMaskAllOff;
 }
 
 void accel_manager_set_motion_backlight_enabled(bool enabled) {
@@ -113,6 +134,10 @@ PBL_TEST_SETUP(device_mode) {
   s_normal_time_ms = 15000;
   s_normal_dark_mode = DarkModeOff;
   s_dynamic_mode = BacklightDynamicMode_Standard;
+  memset(&s_prefs, 0, sizeof(s_prefs));
+  s_prefs.touch = true;
+  s_prefs.volume = 80;
+  s_prefs.vibe_level = 100;
   device_mode_init();
 }
 
@@ -204,4 +229,66 @@ PBL_TEST(device_mode, the_phone_can_replace_a_custom_curve) {
   pbl_test_assert_eq(s_dynamic_mode, BacklightDynamicMode_Standard);
   s_dynamic_mode = BacklightDynamicMode_Dim;
   pbl_test_assert_eq(device_mode_get_curve(DeviceModeNormal, &custom), ModeCurveDim);
+}
+
+PBL_TEST(device_mode, settings_are_kept_for_each_mode) {
+  for (ModeSetting setting = ModeSettingWake; setting < ModeSettingCount; setting++) {
+    for (DeviceMode mode = 0; mode < DeviceModeCount; mode++) {
+      const uint8_t values[] = {0, 1};
+      for (size_t i = 0; i < sizeof(values); i++) {
+        const DeviceMode other = (mode == DeviceModeTheater) ? DeviceModeSleep : DeviceModeTheater;
+        device_mode_set_setting(other, setting, !values[i]);
+        device_mode_set_setting(mode, setting, values[i]);
+        device_mode_init();
+        pbl_test_assert_eq(device_mode_get_setting(mode, setting), values[i]);
+        pbl_test_assert_eq(device_mode_get_setting(other, setting), !values[i]);
+      }
+    }
+  }
+}
+
+PBL_TEST(device_mode, normal_shares_the_preferences) {
+  device_mode_set_setting(DeviceModeNormal, ModeSettingNotificationLight, true);
+  pbl_test_assert(s_prefs.light);
+  device_mode_set_setting(DeviceModeNormal, ModeSettingTouch, false);
+  pbl_test_assert(!s_prefs.touch);
+  // Until it is set there, the other modes follow
+  pbl_test_assert(!device_mode_get_setting(DeviceModeSleep, ModeSettingTouch));
+
+  // The volume from before stays for the phone
+  device_mode_set_setting(DeviceModeNormal, ModeSettingVolume, 0);
+  pbl_test_assert(s_prefs.muted);
+  pbl_test_assert_eq(s_prefs.volume, 80);
+  s_prefs.muted = false;
+  pbl_test_assert_eq(device_mode_get_setting(DeviceModeNormal, ModeSettingVolume), 80);
+}
+
+PBL_TEST(device_mode, quiet_shares_the_quiet_time_preferences) {
+  device_mode_set_setting(DeviceModeQuiet, ModeSettingCalls, true);
+  pbl_test_assert_eq(s_prefs.quiet_mask, AlertMaskPhoneCalls);
+  device_mode_set_setting(DeviceModeQuiet, ModeSettingNotifications, true);
+  pbl_test_assert_eq(s_prefs.quiet_mask, AlertMaskAllOn);
+  device_mode_set_setting(DeviceModeQuiet, ModeSettingCalls, false);
+  pbl_test_assert(device_mode_get_setting(DeviceModeQuiet, ModeSettingNotifications));
+
+  device_mode_set_setting(DeviceModeQuiet, ModeSettingShowNotifications, false);
+  pbl_test_assert_eq(s_prefs.quiet_show, DndNotificationModeHide);
+  device_mode_set_setting(DeviceModeQuiet, ModeSettingAppSound, false);
+  pbl_test_assert(s_prefs.quiet_mute);
+}
+
+PBL_TEST(device_mode, sleep_is_silent_by_default) {
+  pbl_test_assert(device_mode_get_setting(DeviceModeSleep, ModeSettingAlarms));
+  pbl_test_assert(device_mode_get_setting(DeviceModeSleep, ModeSettingAlarmSound));
+  pbl_test_assert(!device_mode_get_setting(DeviceModeSleep, ModeSettingCalls));
+  pbl_test_assert(!device_mode_get_setting(DeviceModeSleep, ModeSettingNotifications));
+  pbl_test_assert(!device_mode_get_setting(DeviceModeSleep, ModeSettingNotificationLight));
+  pbl_test_assert(!device_mode_get_setting(DeviceModeSleep, ModeSettingAppSound));
+  pbl_test_assert(device_mode_get_setting(DeviceModeSleep, ModeSettingShowNotifications));
+}
+
+PBL_TEST(device_mode, alarms_stay_silent_after_the_update) {
+  // It was a single setting for vibration and sound
+  device_mode_set_setting(DeviceModeSleep, ModeSettingAlarms, false);
+  pbl_test_assert(!device_mode_get_setting(DeviceModeSleep, ModeSettingAlarmSound));
 }

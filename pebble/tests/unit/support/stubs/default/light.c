@@ -6,6 +6,9 @@
 
 #include <pbl/kernel/compiler.h>
 
+void PBL_WEAK light_enable_alert(void) {
+}
+
 void PBL_WEAK light_enable_interaction(bool user_initiated) {
 }
 

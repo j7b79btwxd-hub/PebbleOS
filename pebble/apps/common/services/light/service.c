@@ -919,6 +919,10 @@ void light_enable_interaction(bool user_initiated) {
   }
 }
 
+void light_enable_alert(void) {
+  prv_light_up(false /* user_initiated */);
+}
+
 void light_motion_wake(void) {
   prv_light_up(false /* user_initiated */);
 }

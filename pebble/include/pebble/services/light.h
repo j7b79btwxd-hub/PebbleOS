@@ -166,6 +166,9 @@ RaiseInfo light_get_raise_info(void);
 //! Light the display because the watch moved. The caller checks that the mode allows it.
 void light_motion_wake(void);
 
+//! Light the display for an alert that alerts_should_enable_backlight_for_type() allows
+void light_enable_alert(void);
+
 //! Let the running app light the display, at the minimum brightness, in modes that keep it dark
 //! or with the backlight disabled.
 //! Ends with the app.

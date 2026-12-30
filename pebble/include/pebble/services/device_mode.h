@@ -20,9 +20,9 @@ typedef enum {
   DeviceModeNormal,
   //! Quiet Time (Do Not Disturb). Uses the Quiet Time settings, schedule and calendar.
   DeviceModeQuiet,
-  //! No sound at all, including alarms. By default only buttons light the display.
+  //! By default there is no sound, and only buttons light the display.
   DeviceModeTheater,
-  //! Only alarm sound and alarm vibration. No automatic backlight, no notification or call alerts.
+  //! By default only alarms sound and vibrate, and notifications do not light the display.
   DeviceModeSleep,
   DeviceModeCount,
 } DeviceMode;
@@ -39,26 +39,30 @@ void device_mode_set(DeviceMode mode);
 //! Called when Quiet Time starts on its own, so a stored mode gives way to Quiet.
 void device_mode_handle_quiet_time_started(void);
 
-//! @param critical True for sounds that must play, such as alarms
-//! @return True if a sound of that kind may play in the current mode
-bool device_mode_allows_sound(bool critical);
-
 //! @return True if the backlight may light automatically (notifications, motion, wake gesture)
 bool device_mode_allows_auto_light(void);
 
 //! @return True if a button lights the display even with ModeBrightnessOff
 bool device_mode_allows_button_light(void);
 
-//! @return True if notification vibration is allowed in the current mode. Calls have a setting.
-bool device_mode_allows_alert_vibration(void);
-
 //! What the user can change for each mode
 typedef enum {
   ModeSettingBrightness, //!< a ModeBrightness, or ModeBrightnessFixed + 1 to 100 percent
   ModeSettingWake,       //!< bool: moving the watch lights the display
   ModeSettingVibration,  //!< level, 0 to 100 percent
-  ModeSettingAlarms,     //!< bool: false shows alarms without sound or vibration
-  ModeSettingCalls,      //!< bool: false shows calls without vibration
+  ModeSettingAlarms,     //!< bool: alarms vibrate
+  ModeSettingCalls,      //!< bool: calls vibrate
+  // Stored apart from the ones above
+  ModeSettingNotifications, //!< bool: notifications vibrate, and everything but alarms and calls
+  ModeSettingShowNotifications, //!< bool: notifications appear on the display
+  ModeSettingNotificationLight, //!< bool: notifications light the display
+  ModeSettingTouchLight,        //!< bool: touch lights the display
+  ModeSettingTouch,             //!< bool: the display reacts to touch
+  ModeSettingVolume,            //!< of the speaker, 0 to 100 percent
+  ModeSettingAlarmSound,        //!< bool
+  ModeSettingCallSound,         //!< bool
+  ModeSettingNotificationSound, //!< bool
+  ModeSettingAppSound,          //!< bool: apps can use the speaker
   ModeSettingCount,
 } ModeSetting;
 
@@ -71,6 +75,8 @@ typedef enum {
   ModeBrightnessFixed = 100, //!< added to an intensity of 1 to 100 percent
 } ModeBrightness;
 
+//! Each setting has a single value in each mode. The ones that have a preference, such as the Quiet
+//! Time settings for Quiet, are read from it and written to it.
 uint8_t device_mode_get_setting(DeviceMode mode, ModeSetting setting);
 void device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value);
 
@@ -116,9 +122,8 @@ ModeBrightness device_mode_get_brightness(void);
 //! @return True if moving the watch lights the display in the current mode
 bool device_mode_wakes_on_motion(void);
 
-//! @param by_default What the Quiet Time settings say
-//! @return True if calls vibrate in the current mode
-bool device_mode_vibrates_for_calls(bool by_default);
+//! @return The value of a setting in the current mode
+uint8_t device_mode_get_current_setting(ModeSetting setting);
 
 //! Apply the settings of the current mode. Called when the mode or a setting it uses changes.
 void device_mode_changed(void);

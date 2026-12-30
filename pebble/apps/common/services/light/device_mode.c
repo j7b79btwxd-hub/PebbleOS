@@ -9,6 +9,7 @@
 #include <pebble/services/notifications/alerts_preferences_private.h>
 #include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/services/persist.h>
+#include <pebble/services/speaker/speaker_service.h>
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/shell/prefs.h>
 
@@ -23,12 +24,16 @@ static const Uuid s_mode_store_uuid = {
 #define LIGHT_TIMES_KEY   3
 #define DARK_MODES_KEY    4
 #define CURVES_KEY        6
+#define MORE_SETTINGS_KEY 7
 //! One for each mode, from this one
 #define CUSTOM_CURVE_KEY 10
 
 //! Not changed by the user yet
 #define SETTING_DEFAULT UINT8_MAX
-static uint8_t s_settings[DeviceModeCount][ModeSettingCount];
+//! The settings from this one are stored on their own, to keep the older ones
+#define FIRST_MORE_SETTING ModeSettingNotifications
+static uint8_t s_settings[DeviceModeCount][FIRST_MORE_SETTING];
+static uint8_t s_more_settings[DeviceModeCount][ModeSettingCount - FIRST_MORE_SETTING];
 //! Default of Theater and Sleep
 #define SHORT_LIGHT_TIME_MS 5000U
 //! In seconds, 0 for the default
@@ -72,6 +77,10 @@ void device_mode_init(void) {
   if (persist_service_get(&s_mode_store_uuid, MODE_SETTINGS_KEY, s_settings, sizeof(s_settings)) !=
       0) {
     memset(s_settings, SETTING_DEFAULT, sizeof(s_settings));
+  }
+  if (persist_service_get(&s_mode_store_uuid, MORE_SETTINGS_KEY, s_more_settings,
+                          sizeof(s_more_settings)) != 0) {
+    memset(s_more_settings, SETTING_DEFAULT, sizeof(s_more_settings));
   }
   if (persist_service_get(&s_mode_store_uuid, LIGHT_TIMES_KEY, s_light_times,
                           sizeof(s_light_times)) != 0) {
@@ -117,18 +126,6 @@ void device_mode_handle_quiet_time_started(void) {
   }
 }
 
-bool device_mode_allows_sound(bool critical) {
-  switch (device_mode_get()) {
-    case DeviceModeTheater:
-      return false;
-    case DeviceModeSleep:
-      return critical;
-    default:
-      // Normal and Quiet: Quiet Time rules still apply in the speaker service
-      return true;
-  }
-}
-
 bool device_mode_allows_auto_light(void) {
   const DeviceMode mode = device_mode_get();
   return mode == DeviceModeNormal || mode == DeviceModeQuiet;
@@ -138,11 +135,13 @@ bool device_mode_allows_button_light(void) {
   return device_mode_get() == DeviceModeTheater;
 }
 
-bool device_mode_allows_alert_vibration(void) {
-  return device_mode_get() != DeviceModeSleep;
+static uint8_t *prv_get_stored(DeviceMode mode, ModeSetting setting) {
+  return (setting < FIRST_MORE_SETTING) ? &s_settings[mode][setting]
+                                        : &s_more_settings[mode][setting - FIRST_MORE_SETTING];
 }
 
 static uint8_t prv_get_default(DeviceMode mode, ModeSetting setting) {
+  const bool dark = (mode == DeviceModeTheater || mode == DeviceModeSleep);
   switch (setting) {
     case ModeSettingBrightness:
       switch (mode) {
@@ -156,40 +155,163 @@ static uint8_t prv_get_default(DeviceMode mode, ModeSetting setting) {
           return ModeBrightnessAuto;
       }
     case ModeSettingWake:
-      return mode == DeviceModeQuiet && backlight_is_motion_enabled() &&
-             alerts_preferences_dnd_get_motion_backlight();
+    case ModeSettingCallSound:
+    case ModeSettingNotificationSound:
+      return false;
     case ModeSettingVibration:
-      return shell_prefs_get_vibe_level();
+    case ModeSettingTouch:
+    case ModeSettingVolume:
+      return device_mode_get_setting(DeviceModeNormal, setting);
     case ModeSettingCalls:
-      if (mode == DeviceModeQuiet) {
-        return (alerts_preferences_dnd_get_mask() & AlertMaskPhoneCalls) != 0;
-      }
+    case ModeSettingNotifications:
       return mode != DeviceModeSleep;
+    case ModeSettingNotificationLight:
+    case ModeSettingAppSound:
+      return !dark;
+    case ModeSettingAlarmSound:
+      // It was a single setting with the vibration
+      return mode != DeviceModeTheater && device_mode_get_setting(mode, ModeSettingAlarms);
     default:
       return true;
   }
 }
 
+//! @return True if the setting is a preference of the shell
+static bool prv_get_normal_pref(ModeSetting setting, uint8_t *value) {
+  switch (setting) {
+    case ModeSettingWake:
+      *value = backlight_is_motion_enabled();
+      return true;
+    case ModeSettingVibration:
+      *value = shell_prefs_get_vibe_level();
+      return true;
+    case ModeSettingNotificationLight:
+      *value = alerts_preferences_get_notification_backlight();
+      return true;
+    case ModeSettingTouch:
+      *value = touch_is_globally_enabled();
+      return true;
+    case ModeSettingVolume:
+      *value = alerts_preferences_get_speaker_muted() ? 0 : alerts_preferences_get_speaker_volume();
+      return true;
+    default:
+      return false;
+  }
+}
+
+static bool prv_set_normal_pref(ModeSetting setting, uint8_t value) {
+  switch (setting) {
+    case ModeSettingWake:
+      backlight_set_motion_enabled(value);
+      return true;
+    case ModeSettingVibration:
+      shell_prefs_set_vibe_level(value);
+      return true;
+    case ModeSettingNotificationLight:
+      alerts_preferences_set_notification_backlight(value);
+      return true;
+    case ModeSettingTouch:
+      touch_set_globally_enabled(value);
+      return true;
+    case ModeSettingVolume:
+      if (value > 0) {
+        alerts_preferences_set_speaker_volume(value);
+      }
+      alerts_preferences_set_speaker_muted(value == 0);
+      return true;
+    default:
+      return false;
+  }
+}
+
+//! @return True if the setting is a preference of Quiet Time
+static bool prv_get_quiet_pref(ModeSetting setting, uint8_t *value) {
+  switch (setting) {
+    case ModeSettingWake:
+      *value = alerts_preferences_dnd_get_motion_backlight();
+      return true;
+    case ModeSettingCalls:
+      *value = (alerts_preferences_dnd_get_mask() & AlertMaskPhoneCalls) != 0;
+      return true;
+    case ModeSettingNotifications:
+      *value = (alerts_preferences_dnd_get_mask() & NotificationMobile) != 0;
+      return true;
+    case ModeSettingShowNotifications:
+      *value = alerts_preferences_dnd_get_show_notifications() != DndNotificationModeHide;
+      return true;
+    case ModeSettingNotificationLight:
+      *value = alerts_preferences_dnd_get_notification_backlight();
+      return true;
+    case ModeSettingTouchLight:
+      *value = alerts_preferences_dnd_get_touch_backlight();
+      return true;
+    case ModeSettingAppSound:
+      *value = !alerts_preferences_dnd_get_mute_speaker();
+      return true;
+    default:
+      return false;
+  }
+}
+
+static void prv_set_quiet_mask(AlertMask types, bool allowed) {
+  const AlertMask mask = alerts_preferences_dnd_get_mask();
+  alerts_preferences_dnd_set_mask((AlertMask)(allowed ? (mask | types) : (mask & ~types)));
+}
+
+static bool prv_set_quiet_pref(ModeSetting setting, uint8_t value) {
+  switch (setting) {
+    case ModeSettingWake:
+      alerts_preferences_dnd_set_motion_backlight(value);
+      return true;
+    case ModeSettingCalls:
+      prv_set_quiet_mask(AlertMaskPhoneCalls, value);
+      return true;
+    case ModeSettingNotifications:
+      prv_set_quiet_mask((AlertMask)(AlertMaskAllOn & ~AlertMaskPhoneCalls), value);
+      return true;
+    case ModeSettingShowNotifications:
+      alerts_preferences_dnd_set_show_notifications(value ? DndNotificationModeShow
+                                                          : DndNotificationModeHide);
+      return true;
+    case ModeSettingNotificationLight:
+      alerts_preferences_dnd_set_notification_backlight(value);
+      return true;
+    case ModeSettingTouchLight:
+      alerts_preferences_dnd_set_touch_backlight(value);
+      return true;
+    case ModeSettingAppSound:
+      alerts_preferences_dnd_set_mute_speaker(!value);
+      return true;
+    default:
+      return false;
+  }
+}
+
 uint8_t device_mode_get_setting(DeviceMode mode, ModeSetting setting) {
-  // Normal shares these with the Settings app
-  if (mode == DeviceModeNormal && setting == ModeSettingWake) {
-    return backlight_is_motion_enabled();
+  uint8_t value;
+  if ((mode == DeviceModeNormal && prv_get_normal_pref(setting, &value)) ||
+      (mode == DeviceModeQuiet && prv_get_quiet_pref(setting, &value))) {
+    return value;
   }
-  if (mode == DeviceModeNormal && setting == ModeSettingVibration) {
-    return shell_prefs_get_vibe_level();
-  }
-  const uint8_t value = s_settings[mode][setting];
+  value = s_ready ? *prv_get_stored(mode, setting) : SETTING_DEFAULT;
   return (value == SETTING_DEFAULT) ? prv_get_default(mode, setting) : value;
 }
 
+uint8_t device_mode_get_current_setting(ModeSetting setting) {
+  return device_mode_get_setting(device_mode_get(), setting);
+}
+
 void device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value) {
-  if (mode == DeviceModeNormal && setting == ModeSettingWake) {
-    backlight_set_motion_enabled(value);
-  } else if (mode == DeviceModeNormal && setting == ModeSettingVibration) {
-    shell_prefs_set_vibe_level(value);
-  } else {
-    s_settings[mode][setting] = value;
-    persist_service_set(&s_mode_store_uuid, MODE_SETTINGS_KEY, s_settings, sizeof(s_settings));
+  const bool is_pref = (mode == DeviceModeNormal && prv_set_normal_pref(setting, value)) ||
+                       (mode == DeviceModeQuiet && prv_set_quiet_pref(setting, value));
+  if (!is_pref) {
+    *prv_get_stored(mode, setting) = value;
+    if (setting < FIRST_MORE_SETTING) {
+      persist_service_set(&s_mode_store_uuid, MODE_SETTINGS_KEY, s_settings, sizeof(s_settings));
+    } else {
+      persist_service_set(&s_mode_store_uuid, MORE_SETTINGS_KEY, s_more_settings,
+                          sizeof(s_more_settings));
+    }
   }
   device_mode_changed();
 }
@@ -295,14 +417,6 @@ bool device_mode_wakes_on_motion(void) {
   return s_ready && device_mode_get_setting(device_mode_get(), ModeSettingWake);
 }
 
-bool device_mode_vibrates_for_calls(bool by_default) {
-  const DeviceMode mode = device_mode_get();
-  if (s_settings[mode][ModeSettingCalls] == SETTING_DEFAULT) {
-    return by_default && mode != DeviceModeSleep;
-  }
-  return s_settings[mode][ModeSettingCalls];
-}
-
 void device_mode_changed(void) {
   if (!s_ready) {
     return;
@@ -311,5 +425,11 @@ void device_mode_changed(void) {
   accel_manager_set_motion_backlight_enabled(device_mode_wakes_on_motion());
   light_update_wake_gesture();
   vibe_pattern_set_level(device_mode_get_setting(device_mode_get(), ModeSettingVibration));
+#ifdef CONFIG_TOUCH
+  touch_set_active(device_mode_get_current_setting(ModeSettingTouch));
+#endif
+#ifdef CONFIG_SPEAKER
+  speaker_service_handle_audio_prefs_changed();
+#endif
   pbl_wire_publish(&device_mode_chan, nullptr);
 }

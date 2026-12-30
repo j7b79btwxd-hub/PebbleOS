@@ -38,6 +38,7 @@
 #include <pebble/services/notifications/alerts.h>
 #include <pebble/services/notifications/notification_constants.h>
 #include <pebble/services/phone_call.h>
+#include <pebble/services/speaker/alert_sound.h>
 #include <pebble/services/timeline/timeline.h>
 #include <pebble/services/timeline/timeline_actions.h>
 #include <pebble/services/timeline/timeline_resources.h>
@@ -64,7 +65,8 @@
 #define MISSED_CALL_DELAY_MS   180000
 // Phones stop ringing well within this window (carriers give up after at most
 // ~60s). Past it, assume we missed the call-ended event and stop vibing.
-#define MAX_RING_DURATION_S 90
+#define MAX_RING_DURATION_S            90
+#define RING_INTERVAL_WITHOUT_VIBES_MS 3000
 
 #define NAME_BUFFER_LENGTH        32
 #define CALL_STATUS_BUFFER_LENGTH 32
@@ -478,14 +480,16 @@ static void prv_ring(struct pbl_work *work) {
     pbl_wallclock_work_stop(&s_phone_ui_data->ring_timer);
     return;
   }
-  if (alerts_should_vibrate_for_type(AlertPhoneCall)) {
-    if (!s_phone_ui_data->vibe_score) {
-      return;
-    }
+#ifdef CONFIG_SPEAKER
+  if (alerts_should_sound_for_type(AlertPhoneCall)) {
+    alert_sound_play_ring();
+  }
+#endif
+  if (s_phone_ui_data->vibe_score && alerts_should_vibrate_for_type(AlertPhoneCall)) {
     vibe_score_do_vibe(s_phone_ui_data->vibe_score);
   }
   if (alerts_should_enable_backlight_for_type(AlertPhoneCall)) {
-    light_enable_interaction(false);
+    light_enable_alert();
   }
 }
 
@@ -494,11 +498,11 @@ static void prv_start_ringing(void) {
   s_phone_ui_data->ring_start_time = pbl_realtime();
   unsigned int vibe_repeat_interval_sec;
   s_phone_ui_data->vibe_score = vibe_client_get_score(VibeClient_PhoneCalls);
-  if (!s_phone_ui_data->vibe_score) {
-    return;
+  unsigned int vibe_interval_ms = RING_INTERVAL_WITHOUT_VIBES_MS;
+  if (s_phone_ui_data->vibe_score) {
+    vibe_interval_ms = vibe_score_get_duration_ms(s_phone_ui_data->vibe_score) +
+                       vibe_score_get_repeat_delay_ms(s_phone_ui_data->vibe_score);
   }
-  unsigned int vibe_interval_ms = vibe_score_get_duration_ms(s_phone_ui_data->vibe_score) +
-                                  vibe_score_get_repeat_delay_ms(s_phone_ui_data->vibe_score);
   vibe_repeat_interval_sec = PBL_MAX(PBL_DIV_ROUND_UP(vibe_interval_ms, PBL_MSEC_PER_SEC), 1U);
   prv_ring(nullptr);
   pbl_wallclock_work_start(&pbl_sys_workq_high, &s_phone_ui_data->ring_timer, 1,
