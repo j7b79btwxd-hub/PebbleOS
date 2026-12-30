@@ -96,10 +96,8 @@ static uint8_t s_preview;
 
 //! Show levels between and below the ones of the hardware
 static bool s_fine_levels;
-//! Show the fine levels that turn the light off in each cycle
+//! Show the fine levels below FINE_READABLE_INTENSITY
 static bool s_low_levels = true;
-//! The dimmest fine level that does not, the dimmest one of the hardware
-#define FINE_STEADY_INTENSITY 25U
 //! The fine levels below may be too dark to read or flicker
 #define FINE_READABLE_INTENSITY 7U
 static PebbleTask s_user_controlled_task;
@@ -204,16 +202,15 @@ static uint32_t prv_dynamic_mode_full_lux(BacklightDynamicMode mode) {
 //! visually distinguishable in a dark room, where the ramp contributes
 //! nothing.
 static uint8_t prv_dynamic_mode_floor_intensity(BacklightDynamicMode mode) {
-  // Low levels go darker
-  const bool low = s_fine_levels && s_low_levels;
+  // Fine levels go darker
   switch (mode) {
     case BacklightDynamicMode_Bright:
-      return low ? 18 : 30;
+      return s_fine_levels ? 18 : 30;
     case BacklightDynamicMode_Dim:
-      return low ? 7 : 10;
+      return s_fine_levels ? 7 : 10;
     case BacklightDynamicMode_Standard:
     default:
-      return low ? 10 : 20;
+      return s_fine_levels ? 10 : 20;
   }
 }
 #endif
@@ -222,7 +219,8 @@ static void prv_change_state(BacklightState new_state);
 
 //! The intensity to show when the low levels may be disabled
 static uint8_t prv_fine_intensity(uint8_t intensity) {
-  return (intensity == 0U || s_low_levels) ? intensity : PBL_MAX(intensity, FINE_STEADY_INTENSITY);
+  return (intensity == 0U || s_low_levels) ? intensity
+                                           : PBL_MAX(intensity, FINE_READABLE_INTENSITY);
 }
 
 #ifdef CONFIG_ALS
@@ -412,10 +410,7 @@ static uint8_t prv_get_user_intensity(void) {
 }
 
 uint8_t light_get_readable_intensity(void) {
-  if (!s_fine_levels) {
-    return 1U;
-  }
-  return prv_fine_intensity(FINE_READABLE_INTENSITY);
+  return s_fine_levels ? FINE_READABLE_INTENSITY : 1U;
 }
 
 static uint8_t prv_backlight_get_intensity(void) {

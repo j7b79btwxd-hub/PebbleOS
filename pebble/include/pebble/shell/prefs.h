@@ -172,7 +172,7 @@ void backlight_set_wake_gesture(BacklightWakeGesture gesture);
 bool backlight_has_fine_levels(void);
 void backlight_set_fine_levels(bool enable);
 
-//! Fine levels below the dimmest one of the backlight, see light_set_low_levels()
+//! The darkest fine levels, see light_set_low_levels()
 bool backlight_has_low_levels(void);
 void backlight_set_low_levels(bool enable);
 

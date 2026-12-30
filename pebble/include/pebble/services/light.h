@@ -184,8 +184,8 @@ bool light_can_set_fine_levels(void);
 //! them. It may flicker, and uses more battery.
 void light_set_fine_levels(bool enable);
 
-//! Show the fine levels below the dimmest one of the hardware, on by default. They blink too fast
-//! to see, except in movement.
+//! Show the darkest fine levels, below 7%, on by default. They blink slowly enough to show in
+//! movement.
 void light_set_low_levels(bool enable);
 
 //! @internal
