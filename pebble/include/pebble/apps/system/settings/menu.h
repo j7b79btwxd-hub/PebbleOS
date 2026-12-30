@@ -13,10 +13,10 @@
 typedef enum {
   SettingsMenuItemBluetooth = 0,
   SettingsMenuItemNotifications,
-#if defined(CONFIG_HAPTICS) || defined(CONFIG_SPEAKER)
+#ifdef CONFIG_HAPTICS
   SettingsMenuItemVibrations,
 #endif
-  SettingsMenuItemQuietTime,
+  SettingsMenuItemModes,
   SettingsMenuItemTimeline,
   SettingsMenuItemQuickLaunch,
   SettingsMenuItemDateTime,

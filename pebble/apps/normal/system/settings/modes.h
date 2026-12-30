@@ -5,4 +5,4 @@
 
 #include <pebble/apps/system/settings/menu.h>
 
-const SettingsModuleMetadata *settings_quiet_time_get_info(void);
+const SettingsModuleMetadata *settings_modes_get_info(void);

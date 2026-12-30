@@ -3,6 +3,8 @@
 
 #include "vibe_patterns.h"
 
+#ifdef CONFIG_HAPTICS
+
 #include "window.h"
 
 #include <string.h>
@@ -13,7 +15,6 @@
 #include <pbl/util/string.h>
 
 #include <pebble/applib/app_malloc.h>
-#include <pebble/apps/system/mode_settings.h>
 #include <pebble/apps/system/settings/option_menu.h>
 #include <pebble/services/notifications/alerts_preferences.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
@@ -23,16 +24,12 @@
 #include <pebble/ui/ui.h>
 
 typedef enum VibeSettingsRow {
-#ifdef CONFIG_HAPTICS
   VibeSettingsRow_Notifications,
   VibeSettingsRow_PhoneCalls,
   VibeSettingsRow_Alarms,
   VibeSettingsRow_Hourly,
   VibeSettingsRow_OnDisconnect,
-#endif
-  //! One for each DeviceMode
-  VibeSettingsRow_Mode,
-  VibeSettingsRow_Count = VibeSettingsRow_Mode + DeviceModeCount,
+  VibeSettingsRow_Count,
 } VibeSettingsRow;
 
 typedef struct SettingsVibePatternsData {
@@ -45,7 +42,6 @@ static void prv_deinit_cb(SettingsCallbacks *context) {
   app_free(data);
 }
 
-#ifdef CONFIG_HAPTICS
 static const char *prv_row_title(uint16_t row) {
   switch (row) {
     case VibeSettingsRow_Notifications:
@@ -62,7 +58,6 @@ static const char *prv_row_title(uint16_t row) {
       pbl_panic();
   }
 }
-#endif
 
 static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Layer *cell_layer,
                             uint16_t row, bool selected) {
@@ -71,17 +66,8 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
   const char *title = nullptr;
   const char *subtitle = nullptr;
 
-  if (row >= VibeSettingsRow_Mode) {
-    title = mode_settings_get_mode_name((DeviceMode)(row - VibeSettingsRow_Mode));
-    menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, data), nullptr, nullptr);
-    return;
-  }
-
-#ifdef CONFIG_HAPTICS
   VibeClient client = VibeClient_Notifications;
-#endif
   switch (row) {
-#ifdef CONFIG_HAPTICS
     case VibeSettingsRow_Notifications: {
       client = VibeClient_Notifications;
       break;
@@ -102,13 +88,11 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
       client = VibeClient_OnDisconnect;
       break;
     }
-#endif
     default: {
       pbl_panic();
     }
   }
 
-#ifdef CONFIG_HAPTICS
   title = prv_row_title(row);
 
   // We need to set the subtitle to the name of a vibe score if it's NULL at this point
@@ -120,16 +104,11 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
   }
   menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, data), pbl_i18n_get(subtitle, data),
                        nullptr);
-#endif
 }
 
 static void prv_selection_changed_cb(SettingsCallbacks *context, uint16_t new_row,
                                      uint16_t old_row) {
-#ifdef CONFIG_HAPTICS
   vibes_cancel();
-  if (new_row >= VibeSettingsRow_Mode) {
-    return;
-  }
   VibeScore *score;
   switch (new_row) {
     case VibeSettingsRow_Notifications: {
@@ -161,10 +140,8 @@ static void prv_selection_changed_cb(SettingsCallbacks *context, uint16_t new_ro
   }
   vibe_score_do_vibe(score);
   vibe_score_destroy(score);
-#endif
 }
 
-#ifdef CONFIG_HAPTICS
 // Vibe score menu
 /////////////////////////////
 
@@ -246,21 +223,11 @@ static void prv_score_menu_push(VibeClient client, const char *title) {
                             true /* icons_enabled */, data->names, data);
 }
 
-#endif // CONFIG_HAPTICS
-
 static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
   vibes_cancel();
 
-  if (row >= VibeSettingsRow_Mode) {
-    mode_settings_push_noise((DeviceMode)(row - VibeSettingsRow_Mode));
-    return;
-  }
-
-#ifdef CONFIG_HAPTICS
   VibeClient client;
-#endif
   switch (row) {
-#ifdef CONFIG_HAPTICS
     case VibeSettingsRow_Notifications: {
       client = VibeClient_Notifications;
       break;
@@ -281,21 +248,11 @@ static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
       client = VibeClient_OnDisconnect;
       break;
     }
-#endif
     default:
       pbl_panic();
   }
 
-#ifdef CONFIG_HAPTICS
   prv_score_menu_push(client, prv_row_title(row));
-#endif
-}
-
-static const char *prv_get_header_cb(SettingsCallbacks *context, uint16_t row) {
-  if (row == VibeSettingsRow_Mode) {
-    return pbl_i18n_noop("For each mode");
-  }
-  return (row == 0) ? pbl_i18n_noop("Vibration patterns") : nullptr;
 }
 
 static uint16_t prv_num_rows_cb(SettingsCallbacks *context) {
@@ -325,7 +282,6 @@ static Window *prv_init(void) {
     .selection_changed = prv_selection_changed_cb,
     .select_click = prv_select_click_cb,
     .num_rows = prv_num_rows_cb,
-    .get_header = prv_get_header_cb,
     .expand = prv_expand_cb,
     .hide = prv_hide_cb,
   };
@@ -335,15 +291,11 @@ static Window *prv_init(void) {
 
 const SettingsModuleMetadata *settings_vibe_patterns_get_info(void) {
   static const SettingsModuleMetadata s_module_info = {
-#if defined(CONFIG_SPEAKER) && defined(CONFIG_HAPTICS)
-    .name = pbl_i18n_noop("Sounds & Haptics"),
-#elif defined(CONFIG_SPEAKER)
-    .name = pbl_i18n_noop("Sounds"),
-#else
     .name = pbl_i18n_noop("Vibrations"),
-#endif
     .init = prv_init,
   };
 
   return &s_module_info;
 }
+
+#endif // CONFIG_HAPTICS

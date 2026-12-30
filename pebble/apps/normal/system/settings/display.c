@@ -20,7 +20,6 @@
 #include <pebble/applib/app_timer.h>
 #include <pebble/apps/system/auto_curve.h>
 #include <pebble/apps/system/brightness_slider.h>
-#include <pebble/apps/system/mode_settings.h>
 #include <pebble/apps/system/settings/menu.h>
 #include <pebble/apps/system/settings/option_menu.h>
 #include <pebble/process_state/app_state/app_state.h>
@@ -654,9 +653,7 @@ enum SettingsDisplayItem {
 #ifdef CONFIG_APP_SCALING
   SettingsDisplayLegacyAppMode,
 #endif
-  //! One for each DeviceMode
-  SettingsDisplayMode,
-  NumSettingsDisplayItems = SettingsDisplayMode + DeviceModeCount
+  NumSettingsDisplayItems
 };
 
 static bool prv_display_item_is_visible(uint16_t item) {
@@ -699,9 +696,6 @@ static uint16_t prv_display_item_from_row(uint16_t row) {
 }
 
 static const char *prv_display_item_group(uint16_t item) {
-  if (item >= SettingsDisplayMode) {
-    return pbl_i18n_noop("For each mode");
-  }
 #ifdef CONFIG_ORIENTATION_MANAGER
   if (item >= SettingsDisplayOrientation) {
     return "";
@@ -727,12 +721,7 @@ static const char *prv_display_get_header_cb(SettingsCallbacks *context, uint16_
 }
 
 static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row) {
-  const uint16_t item = prv_display_item_from_row(row);
-  if (item >= SettingsDisplayMode) {
-    mode_settings_push_screen((DeviceMode)(item - SettingsDisplayMode));
-    return;
-  }
-  switch (item) {
+  switch (prv_display_item_from_row(row)) {
 #ifdef CONFIG_BACKLIGHT
     case SettingsDisplayBacklight:
       prv_preset_menu_push((SettingsDisplayData *)context);
@@ -796,13 +785,7 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
   SettingsDisplayData *data = (SettingsDisplayData *)context;
   const char *title = nullptr;
   const char *subtitle = nullptr;
-  const uint16_t item = prv_display_item_from_row(row);
-  if (item >= SettingsDisplayMode) {
-    title = mode_settings_get_mode_name((DeviceMode)(item - SettingsDisplayMode));
-    menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, data), nullptr, nullptr);
-    return;
-  }
-  switch (item) {
+  switch (prv_display_item_from_row(row)) {
 #ifdef CONFIG_BACKLIGHT
     case SettingsDisplayBacklight:
       title = pbl_i18n_noop("Backlight");
