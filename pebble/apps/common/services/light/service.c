@@ -915,6 +915,17 @@ void light_set_fine_levels(bool enable) {
   pbl_mutex_unlock(&s_mutex);
 }
 
+uint8_t light_get_output_percent(uint8_t intensity) {
+  const uint16_t max = prv_hw_level(100U, s_fine_levels);
+  return max ? (uint8_t)((prv_hw_level(intensity, s_fine_levels) * 100U + max / 2U) / max) : 0U;
+}
+
+static void prv_spread_levels(uint8_t *levels, uint8_t count) {
+  for (uint8_t i = 0; i < count; i++) {
+    levels[i] = (uint8_t)((i + 1U) * 100U / count);
+  }
+}
+
 uint8_t light_get_hardware_levels(uint8_t *levels, uint8_t max_levels) {
   uint8_t count = 0;
   for (uint8_t intensity = 1; intensity <= 100U; intensity++) {
@@ -922,33 +933,37 @@ uint8_t light_get_hardware_levels(uint8_t *levels, uint8_t max_levels) {
     if (intensity == 100U ||
         prv_hw_level(intensity, false) != prv_hw_level(intensity + 1U, false)) {
       if (count == max_levels) {
-        // More than asked for: spread them evenly
-        for (uint8_t i = 0; i < max_levels; i++) {
-          levels[i] = (uint8_t)((i + 1U) * 100U / max_levels);
-        }
+        // More than asked for
+        prv_spread_levels(levels, max_levels);
         return max_levels;
       }
       levels[count++] = intensity;
     }
   }
+  if (s_fine_levels) {
+    // The fine level at each of them
+    prv_spread_levels(levels, count);
+  }
   return count;
 }
 
 uint8_t light_get_levels(uint8_t *levels, uint8_t max_levels) {
-  // Closer to each other when dim, as the eye sees it. 24, 48 and 72 are the hardware levels of a
-  // backlight with 16 of them and a ceiling of 25%.
-  static const uint8_t s_curve[] = {7,  10, 13, 15, 18, 21, 24, 28, 31, 33,
-                                    39, 42, 48, 53, 58, 67, 72, 81, 89, 100};
-  if (!s_fine_levels || max_levels < PBL_ARRAY_SIZE(s_curve)) {
-    return light_get_hardware_levels(levels, max_levels);
+  if (!s_fine_levels) {
+    return light_get_hardware_levels(levels, PBL_MIN(max_levels, LIGHT_MAX_COARSE_LEVELS));
   }
-  memcpy(levels, s_curve, sizeof(s_curve));
-  return PBL_ARRAY_SIZE(s_curve);
-}
-
-uint8_t light_get_output_percent(uint8_t intensity) {
-  const uint16_t max = prv_hw_level(100U, s_fine_levels);
-  return max ? (uint8_t)((prv_hw_level(intensity, s_fine_levels) * 100U + max / 2U) / max) : 0U;
+  uint8_t count = 0;
+  for (uint8_t intensity = 1; intensity <= 100U; intensity++) {
+    // What a fine level gives is also an intensity that selects it
+    const uint8_t percent = light_get_output_percent(intensity);
+    if (count == 0U || percent != levels[count - 1U]) {
+      if (count == max_levels) {
+        prv_spread_levels(levels, max_levels);
+        return max_levels;
+      }
+      levels[count++] = percent;
+    }
+  }
+  return count;
 }
 
 bool light_set_raised(bool raised) {

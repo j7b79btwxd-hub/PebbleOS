@@ -120,7 +120,7 @@ static uint8_t s_backlight_wake_gesture = BacklightWakeGestureRaise;
 static RaiseTuning s_backlight_raise_tuning = RAISE_TUNING_DEFAULT;
 
 #define PREF_KEY_BACKLIGHT_FINE_LEVELS "lightFineLevels"
-static bool s_backlight_fine_levels = false;
+static bool s_backlight_fine_levels = true;
 
 #define PREF_KEY_BACKLIGHT_TOUCH "lightTouch"
 static uint8_t s_backlight_touch_wake = BacklightTouchWake_DoubleTap;

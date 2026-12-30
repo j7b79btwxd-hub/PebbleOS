@@ -22,7 +22,7 @@
 #include <pebble/ui/popup_frame.h>
 #include <pebble/ui/popup_menu.h>
 
-#define MAX_LEVELS 20
+#define MAX_LEVELS LIGHT_MAX_FINE_LEVELS
 //! With more hardware levels than this, they are not marked
 #define MAX_MARKS 10
 

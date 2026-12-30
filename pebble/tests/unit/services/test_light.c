@@ -90,8 +90,13 @@ int pbl_backlight_set_dithered(const struct pbl_backlight *bl, uint16_t brightne
   return 0;
 }
 
+// As the AW9364E does, in 18ths of its 16 levels
 uint16_t pbl_backlight_get_dithered_level(const struct pbl_backlight *bl, uint16_t brightness) {
-  return brightness;
+  const uint16_t units = (brightness * 288U + 5000U) / 10000U;
+  if (units <= 16U) {
+    return brightness ? PBL_CLAMP(units | 1U, 5U, 15U) : 0U;
+  }
+  return units < 18U ? 18U : units - units % 18U % 2U;
 }
 
 int pbl_backlight_refresh(const struct pbl_backlight *bl) {
@@ -834,7 +839,7 @@ PBL_TEST(light, levels_are_the_ones_of_the_hardware) {
 }
 
 PBL_TEST(light, fine_levels) {
-  uint8_t levels[20];
+  uint8_t levels[LIGHT_MAX_FINE_LEVELS];
   s_hw_levels = 16;
   light_set_preview(100);
   s_dithered = 0;
@@ -843,11 +848,19 @@ PBL_TEST(light, fine_levels) {
   pbl_test_assert_eq(s_dithered, 2500);
   light_set_preview(7);
   pbl_test_assert_eq(s_dithered, 175);
-  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), 20);
+  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), PBL_ARRAY_SIZE(levels));
   pbl_test_assert_eq(levels[0], 7);
-  pbl_test_assert_eq(levels[19], 100);
+  pbl_test_assert_eq(levels[PBL_ARRAY_SIZE(levels) - 1], 100);
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(levels); i++) {
+    pbl_test_assert(i == 0 || levels[i] > levels[i - 1]);
+    pbl_test_assert_eq(light_get_output_percent(levels[i]), levels[i]);
+  }
   pbl_test_assert_eq(light_get_output_percent(7), 7);
   pbl_test_assert_eq(light_get_hardware_levels(levels, PBL_ARRAY_SIZE(levels)), 4);
+  for (size_t i = 0; i < 4; i++) {
+    pbl_test_assert_eq(levels[i], (i + 1) * 25);
+    pbl_test_assert_eq(light_get_output_percent(levels[i]), levels[i]);
+  }
 
   light_set_fine_levels(false);
   s_dithered = 0;

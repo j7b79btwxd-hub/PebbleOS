@@ -30,11 +30,10 @@
 // the rest on the next dimmer one. The pulse count wraps around after 16, so 15 pulses go back to
 // the brighter step without a shutdown. Below the dimmest step, the cycle is that step for a while,
 // then a shutdown that lasts for the rest. The LED stops 0.8 to 2.5 ms into it.
-#define UNITS_PER_STEP     18U
-#define UNITS_PER_MS       2U
-#define DITHER_CYCLE_MS    9U
-#define DITHER_MAX_HIGH_MS 6U
-#define MAX_LEVEL          (AW9364E_MAX_PULSES * UNITS_PER_STEP)
+#define UNITS_PER_STEP  18U
+#define UNITS_PER_MS    2U
+#define DITHER_CYCLE_MS 9U
+#define MAX_LEVEL       (AW9364E_MAX_PULSES * UNITS_PER_STEP)
 //! No time on the dimmest step but the end of the shutdown
 #define MIN_DITHERED_LEVEL 5U
 #define MAX_BELOW_STEP     15U
@@ -158,11 +157,10 @@ static uint16_t prv_get_dithered_level(const struct pbl_backlight *bl, uint16_t 
 
   const uint16_t step = units - units % UNITS_PER_STEP;
   const uint16_t between = units - step;
-  const uint16_t max_between = DITHER_MAX_HIGH_MS * UNITS_PER_MS;
-  if (step == 0U || between > (max_between + UNITS_PER_STEP) / 2U) {
-    return step + UNITS_PER_STEP;
+  if (step == 0U) {
+    return UNITS_PER_STEP;
   }
-  return step + PBL_MIN(between - between % UNITS_PER_MS, max_between);
+  return step + between - between % UNITS_PER_MS;
 }
 
 // Latch a pulse count: 1 is the brightest, 16 the dimmest
