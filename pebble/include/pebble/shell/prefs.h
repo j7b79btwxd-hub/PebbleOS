@@ -192,6 +192,10 @@ typedef struct RaiseTuning {
 RaiseTuning backlight_get_raise_tuning(void);
 void backlight_set_raise_tuning(RaiseTuning tuning);
 
+//! Fine levels below the dimmest one of the backlight, see light_set_low_levels()
+bool backlight_has_low_levels(void);
+void backlight_set_low_levels(bool enable);
+
 bool backlight_is_motion_enabled(void);
 void backlight_set_motion_enabled(bool enable);
 

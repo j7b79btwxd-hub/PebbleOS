@@ -746,6 +746,7 @@ enum SettingsDisplayItem {
   SettingsDisplayBacklight,
   SettingsDisplayBacklightSettings,
   SettingsDisplayFineLevels,
+  SettingsDisplayLowLevels,
 #ifdef CONFIG_SENSOR_ACCEL
   SettingsDisplayWake,
   SettingsDisplayMotionTest,
@@ -780,6 +781,9 @@ static bool prv_display_item_is_visible(uint16_t item) {
   }
   if (item == SettingsDisplayFineLevels) {
     return backlight_is_enabled() && light_can_set_fine_levels();
+  }
+  if (item == SettingsDisplayLowLevels) {
+    return backlight_is_enabled() && light_can_set_fine_levels() && backlight_has_fine_levels();
   }
 #ifdef CONFIG_SENSOR_ACCEL
   if (item == SettingsDisplayWake || item == SettingsDisplayMotionTest) {
@@ -828,6 +832,9 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
       break;
     case SettingsDisplayFineLevels:
       backlight_set_fine_levels(!backlight_has_fine_levels());
+      break;
+    case SettingsDisplayLowLevels:
+      backlight_set_low_levels(!backlight_has_low_levels());
       break;
 #ifdef CONFIG_SENSOR_ACCEL
     case SettingsDisplayWake:
@@ -901,6 +908,11 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       title = pbl_i18n_noop("Finer Brightness");
       subtitle = backlight_has_fine_levels() ? pbl_i18n_ctx_noop("DeviceState", "On")
                                              : pbl_i18n_ctx_noop("DeviceState", "Off");
+      break;
+    case SettingsDisplayLowLevels:
+      title = pbl_i18n_noop("Low Brightness");
+      subtitle = backlight_has_low_levels() ? pbl_i18n_ctx_noop("DeviceState", "On")
+                                            : pbl_i18n_ctx_noop("DeviceState", "Off");
       break;
 #ifdef CONFIG_SENSOR_ACCEL
     case SettingsDisplayWake:
