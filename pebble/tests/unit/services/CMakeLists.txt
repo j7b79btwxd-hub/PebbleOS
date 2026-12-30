@@ -183,6 +183,10 @@ pebble_unit_test(test_device_mode
   SOURCES pebble/apps/common/services/light/device_mode.c
 )
 
+pebble_unit_test(test_light_curve
+  SOURCES pebble/apps/common/services/light/light_curve.c
+)
+
 pebble_unit_test(test_als_screen_compensation
   SOURCES
     pebble/apps/common/services/light/als_screen_compensation_math.c
