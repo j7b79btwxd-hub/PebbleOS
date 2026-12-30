@@ -96,6 +96,10 @@ static uint8_t s_preview;
 
 //! Show levels between and below the ones of the hardware
 static bool s_fine_levels;
+//! Show the fine levels that turn the light off in each cycle
+static bool s_low_levels = true;
+//! The dimmest fine level that does not, the dimmest one of the hardware
+#define FINE_STEADY_INTENSITY 25U
 //! The fine levels below may be too dark to read or flicker
 #define FINE_READABLE_INTENSITY 7U
 static PebbleTask s_user_controlled_task;
@@ -200,20 +204,26 @@ static uint32_t prv_dynamic_mode_full_lux(BacklightDynamicMode mode) {
 //! visually distinguishable in a dark room, where the ramp contributes
 //! nothing.
 static uint8_t prv_dynamic_mode_floor_intensity(BacklightDynamicMode mode) {
-  // Fine levels go darker
+  // Low levels go darker
+  const bool low = s_fine_levels && s_low_levels;
   switch (mode) {
     case BacklightDynamicMode_Bright:
-      return s_fine_levels ? 18 : 30;
+      return low ? 18 : 30;
     case BacklightDynamicMode_Dim:
-      return s_fine_levels ? 7 : 10;
+      return low ? 7 : 10;
     case BacklightDynamicMode_Standard:
     default:
-      return s_fine_levels ? 10 : 20;
+      return low ? 10 : 20;
   }
 }
 #endif
 
 static void prv_change_state(BacklightState new_state);
+
+//! The intensity to show when the low levels may be disabled
+static uint8_t prv_fine_intensity(uint8_t intensity) {
+  return (intensity == 0U || s_low_levels) ? intensity : PBL_MAX(intensity, FINE_STEADY_INTENSITY);
+}
 
 #ifdef CONFIG_ALS
 //! Timer callback: holdoff expired, drop the prime so the W1160 stops
@@ -402,7 +412,10 @@ static uint8_t prv_get_user_intensity(void) {
 }
 
 uint8_t light_get_readable_intensity(void) {
-  return s_fine_levels ? FINE_READABLE_INTENSITY : 1U;
+  if (!s_fine_levels) {
+    return 1U;
+  }
+  return prv_fine_intensity(FINE_READABLE_INTENSITY);
 }
 
 static uint8_t prv_backlight_get_intensity(void) {
@@ -566,11 +579,10 @@ static void prv_change_brightness(uint8_t new_brightness) {
   }
 #endif
 #ifdef CONFIG_BACKLIGHT
-  int ret =
-      s_fine_levels
-          ? pbl_backlight_set_dithered(
-                BACKLIGHT, new_brightness * (uint16_t)CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT)
-          : pbl_backlight_set_brightness(BACKLIGHT, scaled_brightness);
+  int ret = s_fine_levels ? pbl_backlight_set_dithered(
+                                BACKLIGHT, prv_fine_intensity(new_brightness) *
+                                               (uint16_t)CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT)
+                          : pbl_backlight_set_brightness(BACKLIGHT, scaled_brightness);
 #else
   int ret = 0;
 #endif
@@ -600,6 +612,9 @@ static void prv_change_brightness(uint8_t new_brightness) {
 //! Hardware backlight level a given intensity would produce.
 static uint16_t prv_hw_level(uint8_t intensity, bool fine) {
 #ifdef CONFIG_BACKLIGHT
+  if (fine) {
+    intensity = prv_fine_intensity(intensity);
+  }
   const uint16_t scaled = intensity * (uint16_t)CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT;
   return fine ? pbl_backlight_get_dithered_level(BACKLIGHT, scaled)
               : pbl_backlight_get_level(BACKLIGHT, PBL_DIV_ROUND_UP(scaled, 100U));
@@ -904,6 +919,17 @@ void light_set_fine_levels(bool enable) {
   pbl_mutex_unlock(&s_mutex);
 }
 
+void light_set_low_levels(bool enable) {
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  if (enable != s_low_levels) {
+    s_low_levels = enable;
+    if (s_current_brightness > 0U) {
+      prv_change_brightness(s_current_brightness);
+    }
+  }
+  pbl_mutex_unlock(&s_mutex);
+}
+
 uint8_t light_get_output_percent(uint8_t intensity) {
   const uint16_t max = prv_hw_level(100U, s_fine_levels);
   return max ? (uint8_t)((prv_hw_level(intensity, s_fine_levels) * 100U + max / 2U) / max) : 0U;
@@ -937,20 +963,24 @@ uint8_t light_get_hardware_levels(uint8_t *levels, uint8_t max_levels) {
 }
 
 uint8_t light_get_levels(uint8_t *levels, uint8_t max_levels) {
+  // Chosen by eye on a watch, all of them different levels of an AW9364E with a ceiling of 25%
+  static const uint8_t s_fine[LIGHT_MAX_FINE_LEVELS] = {3,  4,  6,  7,  8,  10, 11, 13, 14,
+                                                        15, 17, 18, 19, 21, 22, 24, 25, 28,
+                                                        31, 33, 36, 39, 42, 44, 47, 50, 56,
+                                                        61, 67, 75, 83, 92, 100};
   if (!s_fine_levels) {
     return light_get_hardware_levels(levels, PBL_MIN(max_levels, LIGHT_MAX_COARSE_LEVELS));
   }
   uint8_t count = 0;
-  for (uint8_t intensity = 1; intensity <= 100U; intensity++) {
-    // What a fine level gives is also an intensity that selects it
-    const uint8_t percent = light_get_output_percent(intensity);
-    if (count == 0U || percent != levels[count - 1U]) {
-      if (count == max_levels) {
-        prv_spread_levels(levels, max_levels);
-        return max_levels;
-      }
-      levels[count++] = percent;
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_fine); i++) {
+    if (s_fine[i] != prv_fine_intensity(s_fine[i])) {
+      continue;
     }
+    if (count == max_levels) {
+      prv_spread_levels(levels, max_levels);
+      return max_levels;
+    }
+    levels[count++] = s_fine[i];
   }
   return count;
 }

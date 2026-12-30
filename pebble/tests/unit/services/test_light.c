@@ -93,10 +93,10 @@ int pbl_backlight_set_dithered(const struct pbl_backlight *bl, uint16_t brightne
 // As the AW9364E does, in 18ths of its 16 levels
 uint16_t pbl_backlight_get_dithered_level(const struct pbl_backlight *bl, uint16_t brightness) {
   const uint16_t units = (brightness * 288U + 5000U) / 10000U;
-  if (units <= 16U) {
-    return brightness ? PBL_CLAMP(units, 2U, 15U) : 0U;
+  if (units < 18U) {
+    return brightness ? PBL_MAX(units, 2U) : 0U;
   }
-  return units < 18U ? 18U : units - units % 18U % 2U;
+  return units - units % 18U % 2U;
 }
 
 int pbl_backlight_refresh(const struct pbl_backlight *bl) {
@@ -768,5 +768,26 @@ PBL_TEST(light, fine_levels) {
   pbl_test_assert_eq(s_dithered, 0);
   pbl_test_assert_eq(light_get_output_percent(48), 50);
   light_set_preview(0);
+  s_hw_levels = 0;
+}
+
+PBL_TEST(light, low_levels_can_be_disabled) {
+  uint8_t levels[LIGHT_MAX_FINE_LEVELS];
+  s_hw_levels = 16;
+  light_set_fine_levels(true);
+  light_set_preview(7);
+  pbl_test_assert_eq(s_dithered, 175);
+  // Applied at once
+  light_set_low_levels(false);
+  pbl_test_assert_eq(s_dithered, 625);
+  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), 17);
+  pbl_test_assert_eq(levels[0], 25);
+  pbl_test_assert_eq(light_get_output_percent(7), 25);
+  pbl_test_assert_eq(light_get_readable_intensity(), 25);
+  light_set_preview(50);
+  pbl_test_assert_eq(s_dithered, 1250);
+  light_set_low_levels(true);
+  light_set_preview(0);
+  light_set_fine_levels(false);
   s_hw_levels = 0;
 }

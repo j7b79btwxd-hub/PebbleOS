@@ -120,6 +120,9 @@ static uint8_t s_backlight_wake_gesture = BacklightWakeGestureRaise;
 #define PREF_KEY_BACKLIGHT_FINE_LEVELS "lightFineLevels"
 static bool s_backlight_fine_levels = true;
 
+#define PREF_KEY_BACKLIGHT_LOW_LEVELS "lightLowLevels"
+static bool s_backlight_low_levels = true;
+
 #define PREF_KEY_BACKLIGHT_TOUCH "lightTouch"
 static uint8_t s_backlight_touch_wake = BacklightTouchWake_DoubleTap;
 
@@ -570,6 +573,12 @@ static bool prv_set_s_backlight_motion_enabled(bool *enabled) {
 static bool prv_set_s_backlight_fine_levels(bool *enabled) {
   s_backlight_fine_levels = *enabled;
   light_set_fine_levels(*enabled);
+  return true;
+}
+
+static bool prv_set_s_backlight_low_levels(bool *enabled) {
+  s_backlight_low_levels = *enabled;
+  light_set_low_levels(*enabled);
   return true;
 }
 
@@ -1389,6 +1398,7 @@ void shell_prefs_init(void) {
 
   light_set_dark_threshold(s_backlight_ambient_threshold);
   light_set_fine_levels(s_backlight_fine_levels);
+  light_set_low_levels(s_backlight_low_levels);
 
   // Initialize prefs sync (must be after prefs are loaded)
   prefs_sync_init();
@@ -1806,6 +1816,14 @@ bool backlight_has_fine_levels(void) {
 
 void backlight_set_fine_levels(bool enable) {
   prv_pref_set(PREF_KEY_BACKLIGHT_FINE_LEVELS, &enable, sizeof(enable));
+}
+
+bool backlight_has_low_levels(void) {
+  return s_backlight_low_levels;
+}
+
+void backlight_set_low_levels(bool enable) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_LOW_LEVELS, &enable, sizeof(enable));
 }
 
 BacklightTouchWake backlight_get_touch_wake(void) {
