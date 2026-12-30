@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #include <pebble/applib/graphics/gtypes.h>
@@ -28,6 +29,9 @@ void dark_mode_menu_push(DarkModeMenu *menu);
 
 //! Pushes the schedule time range window. \a menu must outlive it.
 void dark_mode_menu_schedule_push(DarkModeMenu *menu);
+
+//! @return True if the dark mode of the current mode follows the schedule
+bool dark_mode_menu_has_schedule(void);
 
 //! @return The i18n key for the label of the current dark mode.
 const char *dark_mode_menu_get_mode_label(void);

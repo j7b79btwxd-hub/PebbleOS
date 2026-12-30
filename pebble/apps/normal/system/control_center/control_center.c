@@ -439,12 +439,17 @@ static const char *prv_dark_mode_label(void) {
   return "Dark mode";
 }
 
+static bool prv_is_dark(void) {
+  const DarkMode dark_mode = device_mode_get_dark_mode(s_edited_mode);
+  return (dark_mode == DarkModeScheduled) ? system_theme_is_dark_mode() : dark_mode == DarkModeOn;
+}
+
 static const char *prv_dark_mode_value(void) {
-  return prv_on_off(system_theme_is_dark_mode());
+  return prv_on_off(prv_is_dark());
 }
 
 static void prv_dark_mode_change(void) {
-  shell_prefs_set_dark_mode(system_theme_is_dark_mode() ? DarkModeOff : DarkModeOn);
+  device_mode_set_dark_mode(s_edited_mode, prv_is_dark() ? DarkModeOff : DarkModeOn);
 }
 
 static const QuickSetting s_screen_settings[] = {

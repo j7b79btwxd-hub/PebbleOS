@@ -140,12 +140,12 @@ static OptionMenu *prv_push_color_menu(void) {
 static uint16_t prv_separator_row(void) {
   // Accent colors need a color display
   const uint16_t num_accent_rows = PBL_IF_COLOR_ELSE(1, 0);
-  return ((shell_prefs_get_dark_mode() == DarkModeScheduled) ? 2 : 1) + num_accent_rows;
+  return (dark_mode_menu_has_schedule() ? 2 : 1) + num_accent_rows;
 }
 
 static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
   SettingsThemesData *data = (SettingsThemesData *)context;
-  const bool has_schedule = (shell_prefs_get_dark_mode() == DarkModeScheduled);
+  const bool has_schedule = dark_mode_menu_has_schedule();
   if (row == 0) {
     dark_mode_menu_push(&data->dark_mode_menu);
   } else if (has_schedule && row == 1) {
@@ -163,7 +163,7 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
   const char *title = nullptr;
   const char *subtitle = nullptr;
   char time_buf[32];
-  const bool has_schedule = (shell_prefs_get_dark_mode() == DarkModeScheduled);
+  const bool has_schedule = dark_mode_menu_has_schedule();
   if (row == 0) {
     title = pbl_i18n_noop("Dark Mode");
     subtitle = dark_mode_menu_get_mode_label();

@@ -10,6 +10,7 @@
 
 #include <pebble/apps/system/settings/option_menu.h>
 #include <pebble/services/clock.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/ui.h>
 
@@ -27,7 +28,7 @@ static void prv_refresh_parent(DarkModeMenu *menu) {
 static void prv_menu_select(OptionMenu *option_menu, int selection, void *context) {
   DarkModeMenu *menu = settings_option_menu_get_context(context);
   const DarkMode mode = (DarkMode)selection;
-  shell_prefs_set_dark_mode(mode);
+  device_mode_set_dark_mode(device_mode_get(), mode);
   if (mode == DarkModeScheduled) {
     app_window_stack_remove(&option_menu->window, false /* animated */);
     dark_mode_menu_schedule_push(menu);
@@ -69,7 +70,7 @@ void dark_mode_menu_deinit(DarkModeMenu *menu) {
 }
 
 void dark_mode_menu_push(DarkModeMenu *menu) {
-  const int index = (int)shell_prefs_get_dark_mode();
+  const int index = (int)device_mode_get_dark_mode(device_mode_get());
   const OptionMenuCallbacks callbacks = {
     .select = prv_menu_select,
   };
@@ -92,8 +93,12 @@ void dark_mode_menu_schedule_push(DarkModeMenu *menu) {
   app_window_stack_push(&schedule_window->window, true);
 }
 
+bool dark_mode_menu_has_schedule(void) {
+  return device_mode_get_dark_mode(device_mode_get()) == DarkModeScheduled;
+}
+
 const char *dark_mode_menu_get_mode_label(void) {
-  return s_dark_mode_labels[shell_prefs_get_dark_mode()];
+  return s_dark_mode_labels[device_mode_get_dark_mode(device_mode_get())];
 }
 
 void dark_mode_menu_format_schedule(char *buf, size_t buf_size) {
