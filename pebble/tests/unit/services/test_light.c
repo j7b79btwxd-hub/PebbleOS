@@ -1063,15 +1063,15 @@ PBL_TEST(light, low_levels_can_be_disabled) {
   uint8_t levels[LIGHT_MAX_FINE_LEVELS];
   s_hw_levels = 16;
   light_set_fine_levels(true);
-  light_set_preview(7);
-  pbl_test_assert_eq(s_dithered, 175);
+  light_set_preview(3);
+  pbl_test_assert_eq(s_dithered, 75);
   // Applied at once
   light_set_low_levels(false);
-  pbl_test_assert_eq(s_dithered, 625);
-  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), 17);
-  pbl_test_assert_eq(levels[0], 25);
-  pbl_test_assert_eq(light_get_output_percent(7), 25);
-  pbl_test_assert_eq(light_get_readable_intensity(), 25);
+  pbl_test_assert_eq(s_dithered, 175);
+  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), LIGHT_MAX_FINE_LEVELS - 3);
+  pbl_test_assert_eq(levels[0], 7);
+  pbl_test_assert_eq(light_get_output_percent(3), 7);
+  pbl_test_assert_eq(light_get_readable_intensity(), 7);
   light_set_preview(50);
   pbl_test_assert_eq(s_dithered, 1250);
   light_set_low_levels(true);
