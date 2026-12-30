@@ -3,6 +3,7 @@
 
 #include "settings.h"
 
+#include "modes.h"
 #include "place.h"
 
 #include <pbl/i18n/i18n.h>
@@ -10,8 +11,10 @@
 #include <pbl/util/size.h>
 
 #include <pebble/applib/app.h>
+#include <pebble/applib/app_launch_reason.h>
 #include <pebble/applib/app_malloc.h>
 #include <pebble/apps/system/settings/menu.h>
+#include <pebble/process_management/process_manager.h>
 #include <pebble/shell/normal/app_idle_timeout.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/app_window_stack.h>
@@ -221,6 +224,19 @@ static void handle_init(void) {
                                        .appear = prv_window_appear,
                                        .unload = prv_window_unload,
                                      });
+  if (app_launch_reason() == APP_LAUNCH_SYSTEM) {
+    const uintptr_t args = (uintptr_t)process_manager_get_current_process_args();
+    if (args >= 1 && args <= DeviceModeCount) {
+      const bool animated = false;
+      app_window_stack_push(window, animated);
+      menu_layer_set_selected_index(&data->menu_layer, MenuIndex(0, SettingsMenuItemModes),
+                                    MenuRowAlignCenter, animated);
+      settings_place_set_page(SettingsMenuItemModes);
+      settings_menu_push_at_row(SettingsMenuItemModes, (uint16_t)(args - 1));
+      settings_modes_push_page((DeviceMode)(args - 1));
+      return;
+    }
+  }
   const SettingsPlace place = settings_place_get_launch();
   app_window_stack_push(window, !place.in_page);
   if (place.in_page) {

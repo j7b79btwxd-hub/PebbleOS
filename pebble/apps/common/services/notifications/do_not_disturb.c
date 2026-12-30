@@ -78,12 +78,6 @@ static void prv_do_update(void) {
   pbl_wire_publish(&do_not_disturb_chan, (void *)(uintptr_t)is_active);
 }
 
-static void prv_toggle_smart_dnd(void *e_dialog) {
-  alerts_preferences_dnd_set_smart_enabled(!alerts_preferences_dnd_is_smart_enabled());
-  s_data.manually_override_dnd = false;
-  prv_do_update();
-}
-
 static void prv_toggle_manual_dnd_from_action_menu(void *e_dialog) {
   do_not_disturb_toggle_push(ActionTogglePrompt_NoPrompt, false /* set_exit_reason */);
 }
@@ -100,14 +94,6 @@ static void prv_push_first_use_dialog(const char *msg, DialogCallback dialog_clo
   pbl_i18n_free(msg, &s_data);
   expandable_dialog_push(first_use_dialog,
                          window_manager_get_window_stack(ModalPriorityNotification));
-}
-
-static void prv_push_smart_dnd_first_use_dialog(void) {
-  const char *msg = pbl_i18n_get(
-      "Calendar Aware enables Quiet Time automatically during "
-      "calendar events.",
-      &s_data);
-  prv_push_first_use_dialog(msg, prv_toggle_smart_dnd);
 }
 
 static void prv_push_manual_dnd_first_use_dialog(ManualDNDFirstUseSource source) {
@@ -194,7 +180,8 @@ bool do_not_disturb_is_manually_enabled(void) {
 }
 
 void do_not_disturb_set_manually_enabled(bool enable) {
-  const bool is_auto_dnd = s_data.is_in_schedule_period || do_not_disturb_is_smart_dnd_enabled();
+  const bool is_auto_dnd = s_data.is_in_schedule_period ||
+                           (do_not_disturb_is_smart_dnd_enabled() && calendar_event_is_ongoing());
   const bool was_active = do_not_disturb_is_active();
 
   alerts_preferences_dnd_set_manually_enabled(enable);
@@ -222,12 +209,14 @@ bool do_not_disturb_is_smart_dnd_enabled(void) {
   return alerts_preferences_dnd_is_smart_enabled();
 }
 
-void do_not_disturb_toggle_smart_dnd(void) {
-  if (!alerts_preferences_check_and_set_first_use_complete(FirstUseSourceSmartDND)) {
-    prv_push_smart_dnd_first_use_dialog();
-  } else {
-    prv_toggle_smart_dnd(nullptr);
-  }
+void do_not_disturb_set_smart_dnd_enabled(bool enable) {
+  alerts_preferences_dnd_set_smart_enabled(enable);
+  do_not_disturb_resume();
+}
+
+void do_not_disturb_resume(void) {
+  s_data.manually_override_dnd = false;
+  prv_do_update();
 }
 
 void do_not_disturb_get_schedule_slot(unsigned int index, DoNotDisturbScheduleSlot *slot) {
@@ -293,6 +282,10 @@ void do_not_disturb_handle_pref_synced(void) {
 }
 
 void do_not_disturb_handle_calendar_change(void) {
+  if (!calendar_event_is_ongoing() && !s_data.is_in_schedule_period) {
+    // What the user turned off is over, the next event counts again
+    s_data.manually_override_dnd = false;
+  }
   prv_do_update();
 }
 

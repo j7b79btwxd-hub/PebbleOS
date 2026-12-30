@@ -371,10 +371,10 @@ static void prv_press_tile(ControlCenterData *data, Tile tile) {
       prv_open_power();
       break;
     case TileScreen:
-      mode_settings_push_screen(device_mode_get());
+      mode_settings_push_screen(device_mode_get(), true /* has_advanced */);
       break;
     case TileNoise:
-      mode_settings_push_noise(device_mode_get());
+      mode_settings_push_noise(device_mode_get(), true /* has_advanced */);
       break;
     default:
       break;

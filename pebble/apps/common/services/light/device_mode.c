@@ -49,8 +49,11 @@ static bool s_ready;
 // Quiet is never stored: it comes from Quiet Time. Stored modes are Normal, Theater or Sleep.
 static DeviceMode s_stored = DeviceModeNormal;
 
+#define NO_MODE DeviceModeCount
 //! The mode that its schedule turned on, until the user picks one. It waits while Quiet is on.
-static DeviceMode s_scheduled = DeviceModeNormal;
+static DeviceMode s_scheduled = NO_MODE;
+//! Quiet was on when that schedule started
+static bool s_quiet_interrupted;
 
 bool device_mode_store_get(uint32_t key, void *value, size_t size) {
   return persist_service_get(&s_mode_store_uuid, key, value, size) == 0;
@@ -106,7 +109,8 @@ void device_mode_init(void) {
   if (do_not_disturb_is_manually_enabled()) {
     do_not_disturb_set_manually_enabled(false);
   }
-  s_scheduled = DeviceModeNormal;
+  s_scheduled = NO_MODE;
+  s_quiet_interrupted = false;
   device_mode_schedule_init();
   device_mode_changed();
 }
@@ -119,7 +123,8 @@ DeviceMode device_mode_get(void) {
 }
 
 void device_mode_set(DeviceMode mode) {
-  s_scheduled = DeviceModeNormal;
+  s_scheduled = NO_MODE;
+  s_quiet_interrupted = false;
   if (mode == DeviceModeQuiet) {
     prv_store(DeviceModeNormal);
     do_not_disturb_set_manually_enabled(true);
@@ -141,28 +146,39 @@ void device_mode_handle_quiet_time_started(void) {
 }
 
 void device_mode_handle_quiet_time_ended(void) {
-  if (s_scheduled != DeviceModeNormal) {
+  if (s_scheduled != NO_MODE) {
     prv_store(s_scheduled);
   }
 }
 
 void device_mode_start_scheduled(DeviceMode mode, bool at_boot) {
-  if (!at_boot || !do_not_disturb_is_active()) {
+  const bool quiet = do_not_disturb_is_active();
+  if (!at_boot || !quiet) {
+    const bool interrupted = quiet || s_quiet_interrupted;
     device_mode_set(mode);
+    s_quiet_interrupted = interrupted;
   }
   s_scheduled = mode;
 }
 
 bool device_mode_end_scheduled(DeviceMode mode) {
-  const bool was_on = (s_scheduled == mode || s_stored == mode);
+  // Normal is also what is left when the user turns another mode off
+  const bool was_on = s_scheduled == mode || (s_stored == mode && mode != DeviceModeNormal);
   if (s_scheduled == mode) {
-    s_scheduled = DeviceModeNormal;
+    s_scheduled = NO_MODE;
   }
   if (s_stored == mode) {
     prv_store(DeviceModeNormal);
     device_mode_changed();
   }
   return was_on;
+}
+
+void device_mode_resume_quiet(void) {
+  if (s_quiet_interrupted) {
+    s_quiet_interrupted = false;
+    do_not_disturb_resume();
+  }
 }
 
 bool device_mode_allows_auto_light(void) {

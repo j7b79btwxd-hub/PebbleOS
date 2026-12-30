@@ -53,7 +53,6 @@ typedef struct {
 } ScheduleData;
 
 typedef enum {
-  ModeItemNow,
   ModeItemSchedule,
   ModeItemCalendarAware,
   ModeItemScreen,
@@ -442,28 +441,6 @@ static void prv_schedule_submenu_push(DeviceMode mode) {
 // The page of a mode
 ///////////////////////////////
 
-static bool prv_item_is_visible(DeviceMode mode, ModeItem item) {
-  switch (item) {
-    case ModeItemNow:
-    case ModeItemSchedule:
-      // Normal is what is left when no other mode is on
-      return mode != DeviceModeNormal;
-    case ModeItemCalendarAware:
-      return mode == DeviceModeQuiet;
-    default:
-      return true;
-  }
-}
-
-static ModeItem prv_get_item(DeviceMode mode, uint16_t row) {
-  for (ModeItem item = 0; item < ModeItemCount; item++) {
-    if (prv_item_is_visible(mode, item) && row-- == 0) {
-      return item;
-    }
-  }
-  pbl_panic();
-}
-
 static void prv_page_deinit_cb(SettingsCallbacks *context) {
   pbl_i18n_free_all(context);
   app_free(context);
@@ -473,19 +450,17 @@ static void prv_page_draw_row_cb(SettingsCallbacks *context, GContext *ctx, cons
                                  uint16_t row, bool selected) {
   const ModePageData *data = (ModePageData *)context;
   static const char *const s_titles[ModeItemCount] = {
-    [ModeItemNow] = pbl_i18n_noop("Now"),
     [ModeItemSchedule] = pbl_i18n_noop("Schedule"),
     [ModeItemCalendarAware] = pbl_i18n_noop("Calendar Aware"),
     [ModeItemScreen] = pbl_i18n_noop("Screen"),
     [ModeItemNoise] = pbl_i18n_noop("Noise"),
     [ModeItemAutoDismiss] = pbl_i18n_noop("Auto Dismiss"),
   };
-  const ModeItem item = prv_get_item(data->mode, row);
+  const ModeItem item = (ModeItem)row;
   const char *subtitle = nullptr;
-  if (item == ModeItemNow || item == ModeItemCalendarAware || item == ModeItemAutoDismiss) {
-    const bool on = (item == ModeItemNow) ? device_mode_get() == data->mode
-                    : (item == ModeItemCalendarAware)
-                        ? do_not_disturb_is_smart_dnd_enabled()
+  if (item == ModeItemCalendarAware || item == ModeItemAutoDismiss) {
+    const bool on = (item == ModeItemCalendarAware)
+                        ? device_mode_is_calendar_aware(data->mode)
                         : device_mode_get_setting(data->mode, ModeSettingAutoDismiss);
     subtitle = on ? pbl_i18n_get("On", data) : pbl_i18n_get("Off", data);
   }
@@ -494,21 +469,18 @@ static void prv_page_draw_row_cb(SettingsCallbacks *context, GContext *ctx, cons
 
 static void prv_page_select_click_cb(SettingsCallbacks *context, uint16_t row) {
   const DeviceMode mode = ((ModePageData *)context)->mode;
-  switch (prv_get_item(mode, row)) {
-    case ModeItemNow:
-      device_mode_set((device_mode_get() == mode) ? DeviceModeNormal : mode);
-      break;
+  switch ((ModeItem)row) {
     case ModeItemSchedule:
       prv_schedule_submenu_push(mode);
       break;
     case ModeItemCalendarAware:
-      do_not_disturb_toggle_smart_dnd();
+      device_mode_set_calendar_aware(mode, !device_mode_is_calendar_aware(mode));
       break;
     case ModeItemScreen:
-      mode_settings_push_screen(mode);
+      mode_settings_push_screen(mode, false /* has_advanced */);
       break;
     case ModeItemNoise:
-      mode_settings_push_noise(mode);
+      mode_settings_push_noise(mode, false /* has_advanced */);
       break;
     case ModeItemAutoDismiss:
       device_mode_set_setting(mode, ModeSettingAutoDismiss,
@@ -521,12 +493,8 @@ static void prv_page_select_click_cb(SettingsCallbacks *context, uint16_t row) {
 }
 
 static const char *prv_page_get_header_cb(SettingsCallbacks *context, uint16_t row) {
-  const DeviceMode mode = ((ModePageData *)context)->mode;
-  if (mode == DeviceModeNormal) {
-    return nullptr;
-  }
-  switch (prv_get_item(mode, row)) {
-    case ModeItemNow:
+  switch ((ModeItem)row) {
+    case ModeItemSchedule:
       return pbl_i18n_noop("Turn on");
     case ModeItemScreen:
       return pbl_i18n_noop("While it is on");
@@ -536,15 +504,10 @@ static const char *prv_page_get_header_cb(SettingsCallbacks *context, uint16_t r
 }
 
 static uint16_t prv_page_num_rows_cb(SettingsCallbacks *context) {
-  const DeviceMode mode = ((ModePageData *)context)->mode;
-  uint16_t rows = 0;
-  for (ModeItem item = 0; item < ModeItemCount; item++) {
-    rows += prv_item_is_visible(mode, item);
-  }
-  return rows;
+  return ModeItemCount;
 }
 
-static void prv_page_push(DeviceMode mode) {
+void settings_modes_push_page(DeviceMode mode) {
   ModePageData *data = app_zalloc_check(sizeof(*data));
   data->mode = mode;
   data->callbacks = (SettingsCallbacks){
@@ -573,7 +536,7 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
 }
 
 static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
-  prv_page_push((DeviceMode)row);
+  settings_modes_push_page((DeviceMode)row);
 }
 
 static uint16_t prv_num_rows_cb(SettingsCallbacks *context) {

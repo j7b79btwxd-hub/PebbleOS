@@ -81,5 +81,8 @@ void PBL_WEAK device_mode_changed(void) {
 void PBL_WEAK device_mode_handle_quiet_time_ended(void) {
 }
 
+void PBL_WEAK device_mode_handle_calendar_change(void) {
+}
+
 void PBL_WEAK device_mode_handle_clock_change(void) {
 }

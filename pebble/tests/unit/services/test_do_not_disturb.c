@@ -166,10 +166,8 @@ PBL_TEST_SETUP(do_not_disturb) {
     do_not_disturb_delete_schedule_slot(i);
   }
   if (do_not_disturb_is_smart_dnd_enabled()) {
-    do_not_disturb_toggle_smart_dnd();
+    do_not_disturb_set_smart_dnd_enabled(!do_not_disturb_is_smart_dnd_enabled());
   }
-
-  alerts_preferences_check_and_set_first_use_complete(FirstUseSourceSmartDND);
 
   s_event_ongoing = false;
   s_num_dnd_events_put = 0;
@@ -310,7 +308,7 @@ PBL_TEST(do_not_disturb, is_active) {
   prv_set_schedule_enabled(WeekdaySlot, false);
   calendar_init();
   pbl_test_assert(do_not_disturb_is_smart_dnd_enabled() == false);
-  do_not_disturb_toggle_smart_dnd();
+  do_not_disturb_set_smart_dnd_enabled(!do_not_disturb_is_smart_dnd_enabled());
   pbl_test_assert(do_not_disturb_is_smart_dnd_enabled() == true);
   active = do_not_disturb_is_active();
   pbl_test_assert(active == false);
@@ -491,7 +489,8 @@ PBL_TEST(do_not_disturb, smart_dnd) {
 
   calendar_init();
   pbl_test_assert(do_not_disturb_is_smart_dnd_enabled() == false);
-  do_not_disturb_toggle_smart_dnd(); // Only smart DND is on
+  do_not_disturb_set_smart_dnd_enabled(
+      !do_not_disturb_is_smart_dnd_enabled()); // Only smart DND is on
   pbl_test_assert(do_not_disturb_is_smart_dnd_enabled() == true);
   active = do_not_disturb_is_active();
   pbl_test_assert(active == false);
@@ -701,7 +700,7 @@ PBL_TEST(do_not_disturb, toggle_manually_enabled) {
   pbl_test_assert(active == false);
   //////////////////////////////////////////////////////////////////////////////////////////
 
-  do_not_disturb_toggle_smart_dnd();
+  do_not_disturb_set_smart_dnd_enabled(!do_not_disturb_is_smart_dnd_enabled());
   s_event_ongoing = true;
   active = do_not_disturb_is_active();
   pbl_test_assert(active == true);
@@ -720,8 +719,8 @@ PBL_TEST(do_not_disturb, toggle_manually_enabled) {
   pbl_test_assert(active == false);
 
   // Reset override and enable Smart DND
-  do_not_disturb_toggle_smart_dnd();
-  do_not_disturb_toggle_smart_dnd();
+  do_not_disturb_set_smart_dnd_enabled(!do_not_disturb_is_smart_dnd_enabled());
+  do_not_disturb_set_smart_dnd_enabled(!do_not_disturb_is_smart_dnd_enabled());
   s_event_ongoing = true;
   active = do_not_disturb_is_active();
   pbl_test_assert(active == true);
@@ -1279,4 +1278,24 @@ PBL_TEST(do_not_disturb, phone_slot_write_with_new_days_clears_legacy) {
   const DoNotDisturbScheduleSlot stored = prv_get_slot(WeekdaySlot);
   pbl_test_assert_mem_eq(&slot, &stored, sizeof(slot));
   prv_assert_settings_value("qtSchedule0", strlen("qtSchedule0"), &slot, sizeof(slot));
+}
+
+PBL_TEST(do_not_disturb, next_event_counts_after_one_was_turned_off) {
+  do_not_disturb_set_smart_dnd_enabled(true);
+  s_event_ongoing = true;
+  do_not_disturb_handle_calendar_change();
+  pbl_test_assert(do_not_disturb_is_active());
+
+  do_not_disturb_set_manually_enabled(false);
+  pbl_test_assert(!do_not_disturb_is_active());
+  do_not_disturb_resume();
+  pbl_test_assert(do_not_disturb_is_active());
+
+  do_not_disturb_set_manually_enabled(false);
+  s_event_ongoing = false;
+  do_not_disturb_handle_calendar_change();
+  s_event_ongoing = true;
+  do_not_disturb_handle_calendar_change();
+  pbl_test_assert(do_not_disturb_is_active());
+  s_event_ongoing = false;
 }

@@ -46,8 +46,16 @@ void device_mode_handle_quiet_time_ended(void);
 //! Called when the time or the time zone changed, for the schedules
 void device_mode_handle_clock_change(void);
 
+//! Called when a calendar event started or ended
+void device_mode_handle_calendar_change(void);
+
+//! Calendar events turn the mode on, as a schedule does. Only one mode at a time can use them, so
+//! turning this on for a mode turns it off for the others.
+bool device_mode_is_calendar_aware(DeviceMode mode);
+void device_mode_set_calendar_aware(DeviceMode mode, bool aware);
+
 //! Schedules that turn a mode on at the start of a period, and off at its end if it is still on.
-//! Of two modes, the one that starts last stays on. Normal has none.
+//! Of two modes, the one that starts last stays on, then the other comes back if it is not over.
 //! @param index Below DND_NUM_SCHEDULE_SLOTS
 void device_mode_get_schedule_slot(DeviceMode mode, unsigned int index,
                                    DoNotDisturbScheduleSlot *slot);

@@ -141,6 +141,28 @@ bool do_not_disturb_is_manually_enabled(void) {
   return s_quiet;
 }
 
+static bool s_event_ongoing;
+
+bool calendar_event_is_ongoing(void) {
+  return s_event_ongoing;
+}
+
+static bool s_smart;
+
+bool do_not_disturb_is_smart_dnd_enabled(void) {
+  return s_smart;
+}
+
+void do_not_disturb_set_smart_dnd_enabled(bool enable) {
+  s_smart = enable;
+}
+
+static int s_num_quiet_resumed;
+
+void do_not_disturb_resume(void) {
+  s_num_quiet_resumed++;
+}
+
 // As Quiet Time does on every change
 void do_not_disturb_set_manually_enabled(bool enable) {
   if (enable != s_quiet) {
@@ -164,6 +186,9 @@ void vibe_pattern_set_level(uint8_t level) {
 
 PBL_TEST_SETUP(device_mode) {
   s_quiet = false;
+  s_event_ongoing = false;
+  s_smart = false;
+  s_num_quiet_resumed = 0;
   memset(s_store, 0, sizeof(s_store));
   s_normal_time_ms = 15000;
   s_normal_dark_mode = DarkModeOff;
@@ -476,6 +501,79 @@ PBL_TEST(device_mode, last_schedule_to_start_wins) {
   pbl_test_assert_eq(device_mode_get(), DeviceModeTheater);
   prv_set_time(24 + 1, 0);
   pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+}
+
+PBL_TEST(device_mode, normal_can_have_a_schedule) {
+  prv_set_time(12, 0);
+  prv_add_schedule(DeviceModeSleep, 22, 7);
+  prv_add_schedule(DeviceModeNormal, 23, 1);
+  prv_set_time(22, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+  prv_set_time(23, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+  prv_set_time(24 + 1, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+}
+
+PBL_TEST(device_mode, end_of_normal_keeps_the_choice_of_the_user) {
+  prv_set_time(12, 0);
+  prv_add_schedule(DeviceModeSleep, 20, 7);
+  prv_add_schedule(DeviceModeNormal, 21, 23);
+  prv_set_time(21, 0);
+  device_mode_set(DeviceModeNormal);
+  prv_set_time(23, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+}
+
+PBL_TEST(device_mode, quiet_comes_back_after_a_schedule) {
+  prv_set_time(12, 0);
+  prv_add_schedule(DeviceModeTheater, 20, 22);
+  s_quiet = true;
+  prv_set_time(20, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeTheater);
+  pbl_test_assert_eq(s_num_quiet_resumed, 0);
+  prv_set_time(22, 0);
+  pbl_test_assert_eq(s_num_quiet_resumed, 1);
+
+  // Not when the user chose a mode in the meantime
+  s_quiet = true;
+  prv_set_time(24 + 20, 0);
+  device_mode_set(DeviceModeTheater);
+  prv_set_time(24 + 22, 0);
+  pbl_test_assert_eq(s_num_quiet_resumed, 1);
+}
+
+PBL_TEST(device_mode, calendar_event_turns_a_mode_on) {
+  prv_set_time(12, 0);
+  device_mode_set_calendar_aware(DeviceModeTheater, true);
+  device_mode_init();
+  pbl_test_assert(device_mode_is_calendar_aware(DeviceModeTheater));
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+  s_event_ongoing = true;
+  device_mode_handle_calendar_change();
+  pbl_test_assert_eq(device_mode_get(), DeviceModeTheater);
+
+  // Another mode takes the event over
+  device_mode_set_calendar_aware(DeviceModeSleep, true);
+  pbl_test_assert(!device_mode_is_calendar_aware(DeviceModeTheater));
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+  s_event_ongoing = false;
+  device_mode_handle_calendar_change();
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+}
+
+PBL_TEST(device_mode, one_mode_uses_the_calendar) {
+  device_mode_set_calendar_aware(DeviceModeSleep, true);
+  device_mode_set_calendar_aware(DeviceModeQuiet, true);
+  pbl_test_assert(s_smart);
+  pbl_test_assert(!device_mode_is_calendar_aware(DeviceModeSleep));
+  device_mode_set_calendar_aware(DeviceModeNormal, true);
+  pbl_test_assert(!s_smart);
+  pbl_test_assert(device_mode_is_calendar_aware(DeviceModeNormal));
+  device_mode_set_calendar_aware(DeviceModeNormal, false);
+  for (DeviceMode mode = 0; mode < DeviceModeCount; mode++) {
+    pbl_test_assert(!device_mode_is_calendar_aware(mode));
+  }
 }
 
 PBL_TEST(device_mode, deleted_schedule_turns_its_mode_off) {

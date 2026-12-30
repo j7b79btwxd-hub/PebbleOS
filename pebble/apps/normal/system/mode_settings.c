@@ -14,6 +14,9 @@
 #include <pebble/apps/system/brightness_slider.h>
 #include <pebble/apps/system/dark_mode_hours.h>
 #include <pebble/apps/system/mode_settings.h>
+#include <pebble/apps/system/settings/menu.h>
+#include <pebble/apps/system_app_ids.h>
+#include <pebble/process_management/app_manager.h>
 #include <pebble/services/light.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/kino/reel_custom.h>
@@ -53,6 +56,29 @@ static const char *prv_on_off(bool on) {
 
 //! The mode whose settings the open popup changes
 static DeviceMode s_edited_mode;
+
+//! The popup is not in Settings, so it has an item that goes there
+static bool s_has_advanced;
+
+static bool prv_advanced_is_shown(void) {
+  return s_has_advanced;
+}
+
+static const char *prv_advanced_value(void) {
+  return "";
+}
+
+static void prv_advanced_open(void) {
+  app_manager_put_launch_app_event(&(AppLaunchEventConfig){
+    .id = APP_ID_SETTINGS,
+    .common.args = SETTINGS_LAUNCH_ARGS_MODE(s_edited_mode),
+    .common.reason = APP_LAUNCH_SYSTEM,
+  });
+}
+
+#define ADVANCED_ITEM                                                                \
+  {s_line, "Advanced", .get_value = prv_advanced_value, .change = prv_advanced_open, \
+   .is_shown = prv_advanced_is_shown}
 
 static uint8_t prv_get(ModeSetting setting) {
   return device_mode_get_setting(s_edited_mode, setting);
@@ -219,6 +245,7 @@ static const Item s_screen_items[] = {
   {s_light_for, "Notifications", .setting = ModeSettingNotificationLight},
   {s_light_for, "Battery", .setting = ModeSettingBatteryLight},
   {s_light_for, "Apps", .setting = ModeSettingAppLight},
+  ADVANCED_ITEM,
 };
 
 static const struct {
@@ -281,6 +308,7 @@ static const Item s_noise_items[] = {
   {s_sound_for, "Battery", .setting = ModeSettingBatterySound},
   {s_sound_for, "Apps", .setting = ModeSettingAppSound},
 #endif
+  ADVANCED_ITEM,
 };
 
 static uint16_t prv_get_count(void *context) {
@@ -397,14 +425,16 @@ static void prv_push(DeviceMode mode, const Page *page) {
                   &s_config, (void *)page);
 }
 
-void mode_settings_push_screen(DeviceMode mode) {
+void mode_settings_push_screen(DeviceMode mode, bool has_advanced) {
+  s_has_advanced = has_advanced;
   static const Page s_page = {
     "Screen", s_screen_items, PBL_ARRAY_SIZE(s_screen_items), mode_settings_draw_screen_icon
   };
   prv_push(mode, &s_page);
 }
 
-void mode_settings_push_noise(DeviceMode mode) {
+void mode_settings_push_noise(DeviceMode mode, bool has_advanced) {
+  s_has_advanced = has_advanced;
   static const Page s_page = {
     "Noise", s_noise_items, PBL_ARRAY_SIZE(s_noise_items), mode_settings_draw_noise_icon
   };

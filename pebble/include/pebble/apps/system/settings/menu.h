@@ -84,5 +84,8 @@ int16_t settings_menu_get_selected_row(SettingsMenuItem category);
 const SettingsModuleMetadata *settings_menu_get_submodule_info(SettingsMenuItem category);
 void settings_menu_push(SettingsMenuItem category);
 
+//! Launch arguments, with APP_LAUNCH_SYSTEM, that open Settings at the page of a mode
+#define SETTINGS_LAUNCH_ARGS_MODE(mode) ((const void *)(uintptr_t)((mode) + 1))
+
 //! Open the page with the given row selected, if it has that row
 void settings_menu_push_at_row(SettingsMenuItem category, uint16_t row);

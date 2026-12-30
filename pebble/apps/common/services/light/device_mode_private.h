@@ -19,6 +19,7 @@ enum {
   CURVES_KEY = 6,
   MORE_SETTINGS_KEY = 7,
   LAST_SETTINGS_KEY = 8,
+  CALENDAR_MODE_KEY = 9,
   //! From here, one for each mode
   CUSTOM_CURVE_KEY = 10,
   SCHEDULE_KEY = 20,
@@ -32,5 +33,7 @@ void device_mode_store_set(uint32_t key, const void *value, size_t size);
 void device_mode_start_scheduled(DeviceMode mode, bool at_boot);
 //! @return True if the mode was still on
 bool device_mode_end_scheduled(DeviceMode mode);
+//! No other schedule goes on: back to Quiet, if a schedule of another mode interrupted it
+void device_mode_resume_quiet(void);
 
 void device_mode_schedule_init(void);

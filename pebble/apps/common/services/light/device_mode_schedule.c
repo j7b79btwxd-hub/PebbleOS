@@ -12,7 +12,9 @@
 
 #include <pebble/services/clock.h>
 #include <pebble/services/device_mode.h>
+#include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/services/notifications/schedule_slot.h>
+#include <pebble/services/timeline/calendar.h>
 
 PBL_LOG_MODULE_DECLARE(service_light, CONFIG_SERVICE_LIGHT_LOG_LEVEL);
 
@@ -20,7 +22,7 @@ PBL_LOG_MODULE_DECLARE(service_light, CONFIG_SERVICE_LIGHT_LOG_LEVEL);
 
 typedef DoNotDisturbScheduleSlot ScheduleSlots[DND_NUM_SCHEDULE_SLOTS];
 
-static const DeviceMode s_modes[] = {DeviceModeTheater, DeviceModeSleep};
+static const DeviceMode s_modes[] = {DeviceModeNormal, DeviceModeTheater, DeviceModeSleep};
 #define NUM_MODES PBL_ARRAY_SIZE(s_modes)
 
 static struct {
@@ -28,6 +30,9 @@ static struct {
   ScheduleSlotJobs jobs[DND_NUM_SCHEDULE_SLOTS];
   bool in_period;
 } s_schedules[NUM_MODES];
+
+//! The mode that calendar events turn on, or DeviceModeCount. Quiet has a preference instead.
+static uint8_t s_calendar_mode;
 
 static void prv_update(bool at_boot);
 
@@ -47,7 +52,7 @@ static void prv_update(bool at_boot) {
   bool started[NUM_MODES];
   bool resume = false;
   for (size_t m = 0; m < NUM_MODES; m++) {
-    bool in_period = false;
+    bool in_period = device_mode_is_calendar_aware(s_modes[m]) && calendar_event_is_ongoing();
     for (unsigned int i = 0; i < DND_NUM_SCHEDULE_SLOTS; i++) {
       const DoNotDisturbScheduleSlot *slot = &s_schedules[m].slots[i];
       schedule_slot_stop_jobs(&s_schedules[m].jobs[i]);
@@ -65,12 +70,17 @@ static void prv_update(bool at_boot) {
     }
   }
 
+  bool any_started = false;
   for (size_t m = 0; m < NUM_MODES; m++) {
     // A mode whose period goes on takes over from one that ended
     if (started[m] || (resume && s_schedules[m].in_period)) {
       PBL_LOG_DBG("Mode %d starts", s_modes[m]);
       device_mode_start_scheduled(s_modes[m], at_boot);
+      any_started = true;
     }
+  }
+  if (resume && !any_started) {
+    device_mode_resume_quiet();
   }
 }
 
@@ -90,6 +100,9 @@ static void prv_save(int m) {
 }
 
 void device_mode_schedule_init(void) {
+  if (!device_mode_store_get(CALENDAR_MODE_KEY, &s_calendar_mode, sizeof(s_calendar_mode))) {
+    s_calendar_mode = DeviceModeCount;
+  }
   for (size_t m = 0; m < NUM_MODES; m++) {
     if (!device_mode_store_get(SCHEDULE_KEY + s_modes[m], s_schedules[m].slots,
                                sizeof(ScheduleSlots))) {
@@ -102,6 +115,35 @@ void device_mode_schedule_init(void) {
 
 void device_mode_handle_clock_change(void) {
   pbl_sys_work_call(prv_update_work, nullptr);
+}
+
+void device_mode_handle_calendar_change(void) {
+  pbl_sys_work_call(prv_update_work, nullptr);
+}
+
+bool device_mode_is_calendar_aware(DeviceMode mode) {
+  // The phone can also turn it on for Quiet
+  const bool quiet = do_not_disturb_is_smart_dnd_enabled();
+  return (mode == DeviceModeQuiet) ? quiet : (!quiet && s_calendar_mode == mode);
+}
+
+void device_mode_set_calendar_aware(DeviceMode mode, bool aware) {
+  if (aware == device_mode_is_calendar_aware(mode)) {
+    return;
+  }
+  // First, so that an event going on ends for the mode that had it
+  s_calendar_mode = DeviceModeCount;
+  if (do_not_disturb_is_smart_dnd_enabled()) {
+    do_not_disturb_set_smart_dnd_enabled(false);
+  }
+  pbl_sys_work_call(prv_update_work, nullptr);
+  if (aware && mode == DeviceModeQuiet) {
+    do_not_disturb_set_smart_dnd_enabled(true);
+  } else if (aware) {
+    s_calendar_mode = mode;
+    pbl_sys_work_call(prv_update_work, nullptr);
+  }
+  device_mode_store_set(CALENDAR_MODE_KEY, &s_calendar_mode, sizeof(s_calendar_mode));
 }
 
 void device_mode_get_schedule_slot(DeviceMode mode, unsigned int index,

@@ -11,10 +11,11 @@
 const char *mode_settings_get_mode_name(DeviceMode mode);
 
 //! What the display shows, and what lights it
-void mode_settings_push_screen(DeviceMode mode);
+//! @param has_advanced Add an item that opens the page of the mode in Settings
+void mode_settings_push_screen(DeviceMode mode, bool has_advanced);
 
 //! What vibrates and what makes a sound
-void mode_settings_push_noise(DeviceMode mode);
+void mode_settings_push_noise(DeviceMode mode, bool has_advanced);
 
 //! Icons of about 24 px around a center, in the colors that are set
 void mode_settings_draw_screen_icon(GContext *ctx, GPoint center);
