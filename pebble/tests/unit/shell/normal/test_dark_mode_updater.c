@@ -1,11 +1,14 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <string.h>
+
 #include <pbl/kernel/time.h>
 #include <pbl/wire/wire.h>
 
 #include <apps/normal/shell/normal/dark_mode_updater.h>
 #include <pbl_test.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 
@@ -14,11 +17,16 @@
 #include <fake_rtc.h>
 #include <fake_work.h>
 
-static DarkMode s_mode;
+static DeviceMode s_device_mode;
+static DarkMode s_dark_modes[DeviceModeCount];
 static DarkModeSchedule s_schedule;
 
-DarkMode shell_prefs_get_dark_mode(void) {
-  return s_mode;
+DeviceMode device_mode_get(void) {
+  return s_device_mode;
+}
+
+DarkMode device_mode_get_dark_mode(DeviceMode mode) {
+  return s_dark_modes[mode];
 }
 
 void shell_prefs_get_dark_mode_schedule(DarkModeSchedule *schedule_out) {
@@ -34,6 +42,14 @@ void system_theme_set_dark_mode(bool dark_mode) {
 static int s_num_events;
 
 struct pbl_wire_channel dark_mode_chan;
+struct pbl_wire_channel device_mode_chan;
+
+static struct pbl_wire_subscriber *s_subscriber;
+
+void pbl_wire_subscribe(struct pbl_wire_subscriber *subscriber) {
+  pbl_test_assert_ptr_eq(subscriber->chan, &device_mode_chan);
+  s_subscriber = subscriber;
+}
 
 void pbl_wire_publish(struct pbl_wire_channel *subscribers, void *data) {
   pbl_test_assert_ptr_eq(subscribers, &dark_mode_chan);
@@ -78,7 +94,8 @@ static bool prv_is_active(int from_hour, int from_minute, int to_hour, int to_mi
 
 PBL_TEST_SETUP(dark_mode_updater) {
   fake_rtc_init(0, 0);
-  s_mode = DarkModeOff;
+  s_device_mode = DeviceModeNormal;
+  memset(s_dark_modes, 0, sizeof(s_dark_modes));
   s_schedule = (DarkModeSchedule){.from_hour = 19, .from_minute = 0, .to_hour = 7};
   s_theme_dark = false;
   s_num_events = 0;
@@ -127,7 +144,7 @@ PBL_TEST(dark_mode_updater, off_and_on) {
   pbl_test_assert(!s_theme_dark);
   pbl_test_assert(!prv_follows_minutes());
 
-  s_mode = DarkModeOn;
+  s_dark_modes[DeviceModeNormal] = DarkModeOn;
   dark_mode_updater_prefs_changed();
   pbl_test_assert(s_theme_dark);
   pbl_test_assert_eq(s_num_events, 1);
@@ -138,14 +155,14 @@ PBL_TEST(dark_mode_updater, off_and_on) {
   dark_mode_updater_prefs_changed();
   pbl_test_assert_eq(s_num_events, 1);
 
-  s_mode = DarkModeOff;
+  s_dark_modes[DeviceModeNormal] = DarkModeOff;
   dark_mode_updater_prefs_changed();
   pbl_test_assert(!s_theme_dark);
   pbl_test_assert_eq(s_num_events, 2);
 }
 
 PBL_TEST(dark_mode_updater, init_does_not_announce) {
-  s_mode = DarkModeOn;
+  s_dark_modes[DeviceModeNormal] = DarkModeOn;
   dark_mode_updater_init();
   pbl_test_assert(s_theme_dark);
   pbl_test_assert_eq(s_num_events, 0);
@@ -153,7 +170,7 @@ PBL_TEST(dark_mode_updater, init_does_not_announce) {
 
 PBL_TEST(dark_mode_updater, schedule_follows_minute_tick) {
   prv_set_time(18, 58);
-  s_mode = DarkModeScheduled;
+  s_dark_modes[DeviceModeNormal] = DarkModeScheduled;
   dark_mode_updater_init();
   pbl_test_assert(!s_theme_dark);
   pbl_test_assert(prv_follows_minutes());
@@ -174,7 +191,7 @@ PBL_TEST(dark_mode_updater, schedule_follows_minute_tick) {
   pbl_test_assert_eq(s_num_events, 2);
 
   // Leaving Scheduled mode stops following the clock
-  s_mode = DarkModeOff;
+  s_dark_modes[DeviceModeNormal] = DarkModeOff;
   dark_mode_updater_prefs_changed();
   pbl_test_assert(!prv_follows_minutes());
   pbl_test_assert_eq(s_num_events, 2);
@@ -182,7 +199,7 @@ PBL_TEST(dark_mode_updater, schedule_follows_minute_tick) {
 
 PBL_TEST(dark_mode_updater, schedule_change_applies_right_away) {
   prv_set_time(12, 0);
-  s_mode = DarkModeScheduled;
+  s_dark_modes[DeviceModeNormal] = DarkModeScheduled;
   dark_mode_updater_init();
   pbl_test_assert(!s_theme_dark);
 
@@ -190,4 +207,29 @@ PBL_TEST(dark_mode_updater, schedule_change_applies_right_away) {
   dark_mode_updater_prefs_changed();
   pbl_test_assert(s_theme_dark);
   pbl_test_assert_eq(s_num_events, 1);
+}
+
+PBL_TEST(dark_mode_updater, follows_the_device_mode) {
+  prv_set_time(12, 0);
+  s_dark_modes[DeviceModeSleep] = DarkModeOn;
+  s_dark_modes[DeviceModeTheater] = DarkModeScheduled;
+  dark_mode_updater_init();
+  pbl_test_assert(!s_theme_dark);
+
+  s_device_mode = DeviceModeSleep;
+  s_subscriber->fn(nullptr, nullptr);
+  pbl_test_assert(s_theme_dark);
+  pbl_test_assert_eq(s_num_events, 1);
+  pbl_test_assert(!prv_follows_minutes());
+
+  // The clock is only followed in the mode with the schedule
+  s_device_mode = DeviceModeTheater;
+  s_subscriber->fn(nullptr, nullptr);
+  pbl_test_assert(!s_theme_dark);
+  pbl_test_assert(prv_follows_minutes());
+
+  s_device_mode = DeviceModeNormal;
+  s_subscriber->fn(nullptr, nullptr);
+  pbl_test_assert(!s_theme_dark);
+  pbl_test_assert(!prv_follows_minutes());
 }
