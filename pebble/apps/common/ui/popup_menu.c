@@ -6,6 +6,7 @@
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/graphics/ui/menu_layer.h>
 #include <pebble/graphics/ui/window.h>
+#include <pebble/graphics/ui/window_private.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/app_window_stack.h>
 #include <pebble/ui/popup_frame.h>
@@ -24,12 +25,14 @@ typedef struct PopupMenu {
   uint16_t selected; //!< at first
   const PopupMenuConfig *config;
   void *context;
+  ClickConfigProvider list_clicks; //!< of the list, which Back is added to
+  void *list_clicks_context;
 } PopupMenu;
 
 static uint16_t prv_num_rows([[maybe_unused]] MenuLayer *menu_layer,
                              [[maybe_unused]] uint16_t section_index, void *context) {
   const PopupMenu *menu = context;
-  return menu->num_items;
+  return menu->config->get_count ? menu->config->get_count(menu->context) : menu->num_items;
 }
 
 static int16_t prv_row_height([[maybe_unused]] MenuLayer *menu_layer,
@@ -76,11 +79,19 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
 }
 
+static void prv_reload(PopupMenu *menu) {
+  if (menu->config->get_count) {
+    menu_layer_reload_data(&menu->menu_layer);
+  } else {
+    layer_mark_dirty(menu_layer_get_layer(&menu->menu_layer));
+  }
+}
+
 static void prv_select([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_index,
                        void *context) {
   PopupMenu *menu = context;
   if (!menu->config->select(cell_index->row, menu->context)) {
-    layer_mark_dirty(menu_layer_get_layer(&menu->menu_layer));
+    prv_reload(menu);
     return;
   }
   // A window that the selection opened takes the place of the popup
@@ -106,6 +117,27 @@ static void prv_selection_will_change([[maybe_unused]] MenuLayer *menu_layer, Me
   prv_update_accent(context, new_index->row);
 }
 
+static void prv_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  PopupMenu *menu = context;
+  if (menu->config->can_close(menu->context)) {
+    app_window_stack_remove(&menu->window, true /* animated */);
+  }
+}
+
+static void prv_click_config(void *context) {
+  PopupMenu *menu = context;
+  menu->list_clicks(menu->list_clicks_context);
+  window_set_click_context(BUTTON_ID_UP, menu->list_clicks_context);
+  window_set_click_context(BUTTON_ID_DOWN, menu->list_clicks_context);
+  window_single_click_subscribe(BUTTON_ID_BACK, prv_back);
+}
+
+static void prv_appear(Window *window) {
+  PopupMenu *menu = window_get_user_data(window);
+  // Another window may have changed the items
+  prv_reload(menu);
+}
+
 static void prv_load(Window *window) {
   PopupMenu *menu = window_get_user_data(window);
   Layer *root = window_get_root_layer(window);
@@ -129,6 +161,12 @@ static void prv_load(Window *window) {
   }
   prv_update_accent(menu, menu->selected);
   menu_layer_set_click_config_onto_window(&menu->menu_layer, window);
+  if (menu->config->can_close) {
+    menu->list_clicks = window->click_config_provider;
+    menu->list_clicks_context = window->click_config_context;
+    window_set_overrides_back_button(window, true);
+    window_set_click_config_provider_with_context(window, prv_click_config, menu);
+  }
   layer_add_child(root, menu_layer_get_layer(&menu->menu_layer));
 
   layer_add_child(root, &menu->frame.front);
@@ -161,7 +199,8 @@ void popup_menu_push_selected(const char *title, KinoReel *icon, uint16_t num_it
   Window *window = &menu->window;
   window_init(window, WINDOW_NAME("Popup Menu"));
   window_set_user_data(window, menu);
-  window_set_window_handlers(window, &(WindowHandlers){.load = prv_load, .unload = prv_unload});
+  window_set_window_handlers(
+      window, &(WindowHandlers){.load = prv_load, .appear = prv_appear, .unload = prv_unload});
   popup_frame_init(&menu->frame, &window_get_root_layer(window)->bounds, POPUP_FRAME_HEADER_H,
                    title, icon);
   popup_frame_set_header_color(&menu->frame, config->header_color);
