@@ -176,6 +176,19 @@ void light_set_lit_in_dark_modes(bool lit);
 #define LIGHT_PREVIEW_OFF 255
 void light_set_preview(uint8_t intensity);
 
+//! Keep reading the ambient light while the display is lit, for the user to choose a brightness.
+//! Starts with light_measure_live_ambient(). Ends with the app.
+void light_set_live_ambient(bool on);
+
+//! Turn the light off for a moment, for a reading without it. Changes of the ambient light are
+//! seen without this, but errors add up.
+void light_measure_live_ambient(void);
+
+//! Read the sensor. Call it a few times per second.
+//! @param[out] lux Ambient light, corrected for what the display shows
+//! @return False before the first reading, and while the light is off for one
+bool light_get_live_ambient(uint32_t *lux);
+
 //! At most this many levels are listed, unless they are fine ones
 #define LIGHT_MAX_COARSE_LEVELS 20
 //! Fine levels of an AW9364E with a ceiling of 25%
