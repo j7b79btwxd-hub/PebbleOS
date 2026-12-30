@@ -14,7 +14,7 @@ typedef enum {
   DeviceModeNormal,
   //! Quiet Time (Do Not Disturb). Uses the Quiet Time settings, schedule and calendar.
   DeviceModeQuiet,
-  //! No sound at all, including alarms. By default only buttons light the display.
+  //! No sound at all, including alarms, and no automatic backlight.
   DeviceModeTheater,
   //! Only alarm sound and alarm vibration. No automatic backlight, no notification or call alerts.
   DeviceModeSleep,

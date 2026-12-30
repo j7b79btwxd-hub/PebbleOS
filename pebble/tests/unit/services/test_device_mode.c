@@ -119,6 +119,15 @@ PBL_TEST(device_mode, light_time_defaults) {
   pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeSleep), 5000);
 }
 
+PBL_TEST(device_mode, theater_and_sleep_are_dim) {
+  pbl_test_assert_eq(device_mode_get_setting(DeviceModeNormal, ModeSettingBrightness),
+                     ModeBrightnessAuto);
+  pbl_test_assert_eq(device_mode_get_setting(DeviceModeTheater, ModeSettingBrightness),
+                     ModeBrightnessMin);
+  pbl_test_assert_eq(device_mode_get_setting(DeviceModeSleep, ModeSettingBrightness),
+                     ModeBrightnessMin);
+}
+
 PBL_TEST(device_mode, light_time_is_kept_for_each_mode) {
   device_mode_set_light_time_ms(DeviceModeSleep, 10000);
   device_mode_set_light_time_ms(DeviceModeTheater, 60000);
