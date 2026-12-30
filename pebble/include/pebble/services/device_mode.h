@@ -6,6 +6,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <pbl/wire/wire.h>
+
+#include <pebble/shell/prefs.h>
+
+//! The mode, or a setting it uses, changed
+PBL_WIRE_CHANNEL_DECLARE(device_mode_chan);
+
 //! The single mode the watch is in. Only one mode is active at a time.
 typedef enum {
   //! Nothing special. Stored as the default and set again on reboot.
@@ -70,6 +77,11 @@ void device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value
 uint32_t device_mode_get_light_time_ms(DeviceMode mode);
 //! @param time_ms Whole seconds, 1 to 255
 void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms);
+
+//! Dark mode in a mode. The same as Normal until it is set.
+DarkMode device_mode_get_dark_mode(DeviceMode mode);
+//! The schedule times are shared by all modes.
+void device_mode_set_dark_mode(DeviceMode mode, DarkMode dark_mode);
 
 //! @return The brightness of the current mode
 ModeBrightness device_mode_get_brightness(void);

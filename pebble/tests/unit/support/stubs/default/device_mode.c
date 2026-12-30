@@ -45,6 +45,13 @@ uint32_t PBL_WEAK device_mode_get_light_time_ms(DeviceMode mode) {
 void PBL_WEAK device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {
 }
 
+DarkMode PBL_WEAK device_mode_get_dark_mode(DeviceMode mode) {
+  return DarkModeOff;
+}
+
+void PBL_WEAK device_mode_set_dark_mode(DeviceMode mode, DarkMode dark_mode) {
+}
+
 ModeBrightness PBL_WEAK device_mode_get_brightness(void) {
   return ModeBrightnessAuto;
 }

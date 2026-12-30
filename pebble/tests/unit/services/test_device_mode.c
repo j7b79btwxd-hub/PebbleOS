@@ -14,13 +14,14 @@
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/shell/prefs.h>
 
-#define MAX_KEYS 4
+#define MAX_KEYS 5
 
 static struct {
   size_t len;
   uint8_t data[64];
 } s_store[MAX_KEYS];
 static uint32_t s_normal_time_ms;
+static DarkMode s_normal_dark_mode;
 
 void persist_service_client_open(const Uuid *uuid) {
 }
@@ -45,6 +46,14 @@ uint32_t backlight_get_manual_timeout_ms(void) {
 
 void backlight_set_manual_timeout_ms(uint32_t timeout_ms) {
   s_normal_time_ms = timeout_ms;
+}
+
+DarkMode shell_prefs_get_dark_mode(void) {
+  return s_normal_dark_mode;
+}
+
+void shell_prefs_set_dark_mode(DarkMode mode) {
+  s_normal_dark_mode = mode;
 }
 
 bool backlight_is_motion_enabled(void) {
@@ -92,6 +101,7 @@ void vibe_pattern_set_level(uint8_t level) {
 PBL_TEST_SETUP(device_mode) {
   memset(s_store, 0, sizeof(s_store));
   s_normal_time_ms = 15000;
+  s_normal_dark_mode = DarkModeOff;
   device_mode_init();
 }
 
@@ -124,4 +134,23 @@ PBL_TEST(device_mode, light_time_keeps_the_other_settings) {
   device_mode_init();
   pbl_test_assert_eq(device_mode_get_setting(DeviceModeSleep, ModeSettingBrightness),
                      ModeBrightnessMax);
+}
+
+PBL_TEST(device_mode, dark_mode_follows_normal_until_set) {
+  device_mode_set_dark_mode(DeviceModeNormal, DarkModeScheduled);
+  pbl_test_assert_eq(s_normal_dark_mode, DarkModeScheduled);
+  for (DeviceMode mode = 0; mode < DeviceModeCount; mode++) {
+    pbl_test_assert_eq(device_mode_get_dark_mode(mode), DarkModeScheduled);
+  }
+}
+
+PBL_TEST(device_mode, dark_mode_is_kept_for_each_mode) {
+  device_mode_set_dark_mode(DeviceModeSleep, DarkModeOn);
+  device_mode_set_dark_mode(DeviceModeTheater, DarkModeOff);
+  device_mode_set_dark_mode(DeviceModeNormal, DarkModeScheduled);
+  device_mode_init();
+  pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeSleep), DarkModeOn);
+  pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeTheater), DarkModeOff);
+  pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeQuiet), DarkModeScheduled);
+  pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeNormal), DarkModeScheduled);
 }

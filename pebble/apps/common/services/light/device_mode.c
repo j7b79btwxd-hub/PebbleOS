@@ -12,6 +12,8 @@
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/shell/prefs.h>
 
+PBL_WIRE_CHANNEL_DEFINE(device_mode_chan);
+
 //! Persist store for watch-local settings, not synced with the phone
 static const Uuid s_mode_store_uuid = {
   0x8d, 0x2b, 0x4e, 0x19, 0x7a, 0x3c, 0x4f, 0x60, 0xb1, 0x52, 0x0e, 0x9d, 0x6c, 0x37, 0x21, 0xf4,
@@ -19,6 +21,7 @@ static const Uuid s_mode_store_uuid = {
 #define DEVICE_MODE_KEY   1
 #define MODE_SETTINGS_KEY 2
 #define LIGHT_TIMES_KEY   3
+#define DARK_MODES_KEY    4
 
 //! Not changed by the user yet
 #define SETTING_DEFAULT UINT8_MAX
@@ -27,6 +30,8 @@ static uint8_t s_settings[DeviceModeCount][ModeSettingCount];
 #define SHORT_LIGHT_TIME_MS 5000U
 //! In seconds, 0 for the default
 static uint8_t s_light_times[DeviceModeCount];
+//! Each a DarkMode, or SETTING_DEFAULT. Normal is in the shell prefs.
+static uint8_t s_dark_modes[DeviceModeCount];
 static bool s_ready;
 
 // Quiet is never stored: it comes from Quiet Time. Stored modes are Normal, Theater or Sleep.
@@ -48,6 +53,10 @@ void device_mode_init(void) {
   if (persist_service_get(&s_mode_store_uuid, LIGHT_TIMES_KEY, s_light_times,
                           sizeof(s_light_times)) != 0) {
     memset(s_light_times, 0, sizeof(s_light_times));
+  }
+  if (persist_service_get(&s_mode_store_uuid, DARK_MODES_KEY, s_dark_modes, sizeof(s_dark_modes)) !=
+      0) {
+    memset(s_dark_modes, SETTING_DEFAULT, sizeof(s_dark_modes));
   }
   s_ready = true;
   prv_store(DeviceModeNormal);
@@ -181,6 +190,24 @@ void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {
   persist_service_set(&s_mode_store_uuid, LIGHT_TIMES_KEY, s_light_times, sizeof(s_light_times));
 }
 
+DarkMode device_mode_get_dark_mode(DeviceMode mode) {
+  if (mode != DeviceModeNormal && s_dark_modes[mode] < DarkModeCount) {
+    return (DarkMode)s_dark_modes[mode];
+  }
+  // Normal shares it with the phone
+  return shell_prefs_get_dark_mode();
+}
+
+void device_mode_set_dark_mode(DeviceMode mode, DarkMode dark_mode) {
+  if (mode == DeviceModeNormal) {
+    shell_prefs_set_dark_mode(dark_mode);
+    return;
+  }
+  s_dark_modes[mode] = (uint8_t)dark_mode;
+  persist_service_set(&s_mode_store_uuid, DARK_MODES_KEY, s_dark_modes, sizeof(s_dark_modes));
+  device_mode_changed();
+}
+
 ModeBrightness device_mode_get_brightness(void) {
   if (!s_ready) {
     return ModeBrightnessAuto;
@@ -208,4 +235,5 @@ void device_mode_changed(void) {
   accel_manager_set_motion_backlight_enabled(device_mode_wakes_on_motion());
   light_update_wake_gesture();
   vibe_pattern_set_level(device_mode_get_setting(device_mode_get(), ModeSettingVibration));
+  pbl_wire_publish(&device_mode_chan, nullptr);
 }
