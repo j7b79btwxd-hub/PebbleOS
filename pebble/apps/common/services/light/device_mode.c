@@ -184,7 +184,6 @@ static uint8_t prv_get_default(DeviceMode mode, ModeSetting setting) {
         case DeviceModeQuiet:
           return device_mode_get_setting(DeviceModeNormal, setting);
         case DeviceModeTheater:
-          return ModeBrightnessOff;
         case DeviceModeSleep:
           return ModeBrightnessMin;
         default:
