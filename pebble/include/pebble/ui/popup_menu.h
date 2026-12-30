@@ -18,10 +18,17 @@ typedef struct PopupMenuConfig {
   //! An item was selected.
   //! @return True to close the popup, false to keep it open, e.g. to change the value again
   bool (*select)(uint16_t index, void *context);
+  //! Optional. @return How many items there are now, when a selection can change it
+  uint16_t (*get_count)(void *context);
+  //! Optional. Back was pressed. @return False to keep the popup open, e.g. to ask something first
+  bool (*can_close)(void *context);
   //! Optional. The popup closed, with or without a selection: free the context.
   void (*closed)(void *context);
-  //! Optional. Color of the header, gray if not set.
+  //! Optional. Color of the header, made from the accent color if not set.
   PopupColor header_color;
+  //! Optional. @return The accent color to use while an item is selected, GColorClear for the
+  //! theme's
+  GColor (*get_accent)(uint16_t index, void *context);
 } PopupMenuConfig;
 
 //! @param title Name of what the menu is for. Copied.
@@ -29,3 +36,7 @@ typedef struct PopupMenuConfig {
 //! @param config Must stay valid while the popup is open, e.g. static
 void popup_menu_push(const char *title, KinoReel *icon, uint16_t num_items,
                      const PopupMenuConfig *config, void *context);
+
+//! As popup_menu_push(), with an item other than the first selected
+void popup_menu_push_selected(const char *title, KinoReel *icon, uint16_t num_items,
+                              uint16_t selected, const PopupMenuConfig *config, void *context);

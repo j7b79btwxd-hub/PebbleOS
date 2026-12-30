@@ -98,6 +98,10 @@ typedef struct {
   const AppInstallId never_evict[NEVER_EVICT_LIST_SIZE];
 } EachEvictData;
 
+static uint32_t prv_last_used(const AppCacheEntry *entry) {
+  return (uint32_t)PBL_MAX(entry->last_launch, entry->install_date);
+}
+
 //! Takes the information given in entry and calculates a new priority for the app.
 //!
 //! Policy rules:
@@ -105,7 +109,7 @@ typedef struct {
 //! 2. Each launch earns the app a day of grace, up to LAUNCH_BONUS_MAX_LAUNCHES, so an app used
 //!    regularly outlives one installed more recently but never opened.
 static uint32_t prv_calculate_priority(AppCacheEntry *entry) {
-  const uint32_t last_used = (uint32_t)PBL_MAX(entry->last_launch, entry->install_date);
+  const uint32_t last_used = prv_last_used(entry);
   const uint32_t launches = PBL_MIN(entry->launch_count, LAUNCH_BONUS_MAX_LAUNCHES);
   return last_used + (launches * LAUNCH_BONUS_PER_LAUNCH_S);
 }
@@ -327,6 +331,23 @@ int app_cache_app_launched(AppInstallId app_id) {
 unlock:
   pbl_mutex_unlock(&s_app_cache_mutex);
   return rv;
+}
+
+void app_cache_get_last_used(const AppInstallId *app_ids, uint32_t *times, size_t count) {
+  memset(times, 0, count * sizeof(*times));
+  pbl_mutex_lock(&s_app_cache_mutex, PBL_FOREVER);
+  struct pbl_settings_file file;
+  if (pbl_settings_open(&file, APP_CACHE_FILE_NAME, APP_CACHE_MAX_SIZE) >= 0) {
+    for (size_t i = 0; i < count; i++) {
+      AppCacheEntry entry;
+      if (pbl_settings_get(&file, (const uint8_t *)&app_ids[i], sizeof(app_ids[i]),
+                           (uint8_t *)&entry, sizeof(entry)) == 0) {
+        times[i] = prv_last_used(&entry);
+      }
+    }
+    pbl_settings_close(&file);
+  }
+  pbl_mutex_unlock(&s_app_cache_mutex);
 }
 
 //! Asks the app cache to remove 'bytes_needed' bytes of application binaries to free up space

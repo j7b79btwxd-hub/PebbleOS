@@ -15,58 +15,74 @@ int menu_name_compare(const char *a, const char *b) {
   return prv_lower((unsigned char)*a) - prv_lower((unsigned char)*b);
 }
 
-//! Insertion sort of indices by a name chosen per index; the lists are small.
-static void prv_sort_indices(size_t *idx, size_t n, const char *(*name_of)(size_t, const void *),
-                             const void *ctx) {
+//! What the rows are sorted by: the rank, then the group, then the name
+typedef struct {
+  int32_t rank;
+  int32_t group;
+  const char *name;
+} SortKey;
+
+static SortKey prv_sort_key(MenuOrder order, const MenuRow *row, const MenuApp *apps,
+                            const MenuFolder *folders) {
+  const bool is_folder = (row->kind == MenuRowFolder);
+  const MenuFolder *folder = is_folder ? &folders[row->index] : nullptr;
+  const MenuApp *app = is_folder ? nullptr : &apps[row->index];
+  const int16_t rank = is_folder ? folder->rank : app->rank;
+  SortKey key = {
+    .rank = (rank < 0 || order == MenuOrderAlphabetical) ? INT32_MAX : rank,
+    .name = is_folder ? folder->name : app->name,
+  };
+  if (order == MenuOrderCustom && (is_folder || !app->leads)) {
+    key.group = is_folder ? 1 : 2;
+  }
+  return key;
+}
+
+static bool prv_is_after(const SortKey *a, const SortKey *b) {
+  if (a->rank != b->rank) {
+    return a->rank > b->rank;
+  }
+  if (a->group != b->group) {
+    return a->group > b->group;
+  }
+  return menu_name_compare(a->name, b->name) > 0;
+}
+
+//! Insertion sort; the lists are small
+static void prv_sort_rows(MenuOrder order, MenuRow *rows, size_t n, const MenuApp *apps,
+                          const MenuFolder *folders) {
   for (size_t i = 1; i < n; i++) {
-    size_t cur = idx[i];
+    const MenuRow cur = rows[i];
+    const SortKey key = prv_sort_key(order, &cur, apps, folders);
     size_t j = i;
-    while (j > 0 && menu_name_compare(name_of(idx[j - 1], ctx), name_of(cur, ctx)) > 0) {
-      idx[j] = idx[j - 1];
-      j--;
+    for (; j > 0; j--) {
+      const SortKey before = prv_sort_key(order, &rows[j - 1], apps, folders);
+      if (!prv_is_after(&before, &key)) {
+        break;
+      }
+      rows[j] = rows[j - 1];
     }
-    idx[j] = cur;
+    rows[j] = cur;
   }
 }
 
-static const char *prv_folder_name(size_t i, const void *ctx) {
-  return ((const MenuFolder *)ctx)[i].name;
-}
-
-static const char *prv_app_name(size_t i, const void *ctx) {
-  return ((const MenuApp *)ctx)[i].name;
-}
-
-size_t menu_build_rows(const MenuApp *apps, size_t n_apps, const MenuFolder *folders,
-                       size_t n_folders, MenuRow *out, size_t max) {
+size_t menu_build_rows(MenuOrder order, const MenuApp *apps, size_t n_apps,
+                       const MenuFolder *folders, size_t n_folders, MenuRow *out, size_t max) {
   size_t n = 0;
   if (n == max) {
     return n;
   }
   out[n++] = (MenuRow){.kind = MenuRowWatchface, .index = -1};
-
-  size_t folder_idx[MENU_MAX_FOLDERS];
-  size_t nf = 0;
-  for (size_t i = 0; i < n_folders && i < MENU_MAX_FOLDERS; i++) {
+  for (size_t i = 0; i < n_folders && n < max; i++) {
     if (folders[i].used) {
-      folder_idx[nf++] = i;
+      out[n++] = (MenuRow){.kind = MenuRowFolder, .index = (int16_t)i};
     }
   }
-  prv_sort_indices(folder_idx, nf, prv_folder_name, folders);
-  for (size_t i = 0; i < nf && n < max; i++) {
-    out[n++] = (MenuRow){.kind = MenuRowFolder, .index = (int16_t)folder_idx[i]};
-  }
-
-  size_t app_idx[MENU_MAX_ROWS];
-  size_t na = 0;
-  for (size_t i = 0; i < n_apps && na < MENU_MAX_ROWS; i++) {
+  for (size_t i = 0; i < n_apps && n < max; i++) {
     if (apps[i].folder < 0) {
-      app_idx[na++] = i;
+      out[n++] = (MenuRow){.kind = MenuRowApp, .index = (int16_t)i};
     }
   }
-  prv_sort_indices(app_idx, na, prv_app_name, apps);
-  for (size_t i = 0; i < na && n < max; i++) {
-    out[n++] = (MenuRow){.kind = MenuRowApp, .index = (int16_t)app_idx[i]};
-  }
+  prv_sort_rows(order, &out[1], n - 1, apps, folders);
   return n;
 }

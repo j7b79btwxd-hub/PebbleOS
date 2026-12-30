@@ -8,3 +8,4 @@ set(sources
 )
 pbl_library()
 pbl_library_sources(${sources})
+pbl_library_sources_ifdef(CONFIG_TOUCH_EDGE_SWIPES edge_swipe.c)

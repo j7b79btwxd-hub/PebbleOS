@@ -20,6 +20,7 @@
 #include <pebble/applib/app_launch_reason.h>
 #include <pebble/applib/app_message/app_message_internal.h>
 #include <pebble/apps/system/lock_app.h>
+#include <pebble/apps/system_app_ids.h>
 #include <pebble/core/event_loop.h>
 #include <pebble/core/task_init.h>
 #include <pebble/graphics/fonts/fonts.h>
@@ -28,6 +29,7 @@
 #include <pebble/popups/timeline/peek.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_run_state.h>
+#include <pebble/process_management/launch_history.h>
 #include <pebble/process_management/pebble_process_md.h>
 #include <pebble/process_management/recent_apps.h>
 #include <pebble/process_state/app_state/app_state.h>
@@ -117,6 +119,21 @@ typedef struct {
 } AppCrashInfo;
 
 static NextApp s_next_app;
+
+//! The recovery firmware has no lock screen
+static bool prv_is_lock_app([[maybe_unused]] const PebbleProcessMd *md) {
+#ifdef CONFIG_SERVICE_LOCK
+  return md == lock_app_get_app_info();
+#else
+  return false;
+#endif
+}
+
+//! What the lock screen took the place of, to go on to once unlocked
+static struct {
+  AppInstallId id;
+  LaunchConfigCommon common;
+} s_after_unlock;
 
 #ifdef CONFIG_SHELL_WATCHFACE
 //! The default watchface that failed to start and hasn't started since
@@ -473,6 +490,11 @@ static void prv_app_cleanup(void) {
   // Back button may have been held down when this app quits.
   launcher_cancel_force_quit();
 
+  if (prv_is_lock_app(s_app_task_context.app_md)) {
+    // A notification hides while the passcode is asked from it
+    modal_manager_set_hidden(ModalPriorityNotification, false);
+  }
+
   // Always notify the phone that the application is not running
   app_run_state_send_update(&s_app_task_context.app_md->uuid, NOT_RUNNING);
 
@@ -806,8 +828,8 @@ void app_manager_put_launch_app_event(const AppLaunchEventConfig *config) {
 }
 
 // ---------------------------------------------------------------------------------------------
-//! Track user-launched installed apps for the recent list. Watchfaces, the lock screen
-//! and system apps (no install ID) are not tracked.
+//! Track user-launched installed apps for the recent list. Watchfaces, Notifications, the lock
+//! screen and system apps (no install ID) are not tracked.
 static void prv_record_recent_launch(const PebbleProcessMd *app_md, AppLaunchReason reason) {
 #ifdef CONFIG_SHELL_NORMAL
   if (reason != APP_LAUNCH_USER) {
@@ -817,8 +839,55 @@ static void prv_record_recent_launch(const PebbleProcessMd *app_md, AppLaunchRea
   if (id == INSTALL_ID_INVALID || app_install_is_watchface(id)) {
     return;
   }
+  // The launcher and the control center, which are not listed anywhere
+  if (app_md->visibility == ProcessVisibilityHidden ||
+      app_md->visibility == ProcessVisibilityQuickLaunch) {
+    return;
+  }
+  launch_history_record(&app_md->uuid);
+  // Notifications is a panel of the system, like the control center
+  if (id == APP_ID_NOTIFICATIONS) {
+    return;
+  }
   recent_apps_record_launch(&app_md->uuid);
 #endif
+}
+
+//! Remember a launch that the lock screen takes the place of, if it is one that the user asked for
+static void prv_remember_for_unlock(const AppLaunchConfig *config) {
+  switch (config->common.reason) {
+    case APP_LAUNCH_SYSTEM: // also the buttons of the watchface
+    case APP_LAUNCH_USER:
+    case APP_LAUNCH_QUICK_LAUNCH:
+    case APP_LAUNCH_TIMELINE_ACTION:
+      s_after_unlock.id = app_install_get_id_for_uuid(&config->md->uuid);
+      s_after_unlock.common = config->common;
+      // Made for the way from the watchface
+      s_after_unlock.common.transition = nullptr;
+      break;
+    default:
+      break;
+  }
+}
+
+//! Go on to what the lock screen took the place of, once it closes
+//! @return False if there is nothing to go on to, or the watch is still locked
+static bool prv_launch_after_unlock(bool gracefully) {
+  if (!prv_is_lock_app(s_app_task_context.app_md)) {
+    return false;
+  }
+  const AppInstallId id = s_after_unlock.id;
+  s_after_unlock.id = INSTALL_ID_INVALID;
+  if (id == INSTALL_ID_INVALID || lock_service_is_locked()) {
+    return false;
+  }
+  app_manager_set_minimum_run_level(ProcessAppRunLevelNormal);
+  process_manager_launch_process(&(ProcessLaunchConfig){
+    .id = id,
+    .common = s_after_unlock.common,
+    .forcefully = !gracefully,
+  });
+  return true;
 }
 
 //! @return True for the apps that may run while the watch is locked
@@ -846,10 +915,16 @@ bool app_manager_launch_new_app(const AppLaunchConfig *config) {
 
   const PebbleProcessMd *app_md = config->md;
 
+  // Opened by itself, the lock screen goes back to the watchface
+  if (prv_is_lock_app(app_md)) {
+    s_after_unlock.id = INSTALL_ID_INVALID;
+  }
+
   // Locked: only the watchface and the lock screen may run. Anything else gets the lock screen.
   if (lock_service_is_locked() && !prv_allowed_while_locked(app_md)) {
     PBL_LOG_DBG("Locked: redirecting launch of <%s> to the lock screen",
                 process_metadata_get_name(app_md));
+    prv_remember_for_unlock(config);
     app_install_release_md(app_md);
     app_md = lock_app_get_app_info();
   }
@@ -967,6 +1042,9 @@ void app_manager_close_current_app(bool gracefully) {
   if (destination_app_id == INSTALL_ID_INVALID) {
     // If we get here, the app exit reason didn't override the destination app ID
     if (!s_next_app.md) {
+      if (prv_launch_after_unlock(gracefully)) {
+        return;
+      }
       destination_app_id = system_app_state_machine_get_last_registered_app();
     } else {
       // If we get here, s_next_app is already setup and so we can call prv_app_switch() directly

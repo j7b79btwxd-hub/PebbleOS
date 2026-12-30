@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <pbl/device.h>
@@ -73,6 +74,40 @@ int pbl_backlight_set_brightness(const struct pbl_backlight *bl, uint8_t brightn
  * @return Hardware level identifier.
  */
 uint8_t pbl_backlight_get_level(const struct pbl_backlight *bl, uint8_t brightness);
+
+/** @brief Maximum brightness of pbl_backlight_set_dithered(), in hundredths of a percent. */
+#define PBL_BACKLIGHT_DITHERED_MAX 10000U
+
+/**
+ * @brief Check whether the backlight can dither.
+ *
+ * @param bl Backlight.
+ * @return True if pbl_backlight_set_dithered() is supported.
+ */
+bool pbl_backlight_can_dither(const struct pbl_backlight *bl);
+
+/**
+ * @brief Set the brightness, switching quickly between two hardware levels to show one in between.
+ *
+ * For backlights with few levels. It also shows some below the dimmest one. It costs power, as the
+ * CPU keeps waking up while such a level is shown.
+ *
+ * @param bl Backlight.
+ * @param brightness Brightness from 0 (off) to @ref PBL_BACKLIGHT_DITHERED_MAX; larger values are
+ *                   clamped.
+ * @return 0, -ENOTSUP if the backlight cannot dither, -ENODEV if it is not ready, or a negative
+ *         errno.
+ */
+int pbl_backlight_set_dithered(const struct pbl_backlight *bl, uint16_t brightness);
+
+/**
+ * @brief Map a brightness to what pbl_backlight_set_dithered() shows for it.
+ *
+ * @param bl Backlight, which must be able to dither.
+ * @param brightness Brightness from 0 to @ref PBL_BACKLIGHT_DITHERED_MAX.
+ * @return Level, proportional to the light.
+ */
+uint16_t pbl_backlight_get_dithered_level(const struct pbl_backlight *bl, uint16_t brightness);
 
 /**
  * @brief Re-apply the brightness and color to the hardware.

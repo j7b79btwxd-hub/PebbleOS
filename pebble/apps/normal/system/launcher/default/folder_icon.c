@@ -19,15 +19,22 @@ static void prv_fill(GBitmap *bitmap, GRect rect, GColor color) {
     }
   }
 }
+
+static GBitmap *prv_create_clear(void) {
+  GBitmap *bitmap = gbitmap_create_blank(GSize(ICON_SIZE, ICON_SIZE), GBitmapFormat8Bit);
+  if (bitmap) {
+    prv_fill(bitmap, GRect(0, 0, ICON_SIZE, ICON_SIZE), GColorClear);
+  }
+  return bitmap;
+}
 #endif
 
 KinoReel *folder_icon_create(void) {
 #ifdef CONFIG_GRAPHICS_DRAW_FORMAT_8BIT
-  GBitmap *bitmap = gbitmap_create_blank(GSize(ICON_SIZE, ICON_SIZE), GBitmapFormat8Bit);
+  GBitmap *bitmap = prv_create_clear();
   if (!bitmap) {
     return nullptr;
   }
-  prv_fill(bitmap, GRect(0, 0, ICON_SIZE, ICON_SIZE), GColorClear);
   // The tab, then the front over it: outlines first, then their insides
   prv_fill(bitmap, GRect(1, 4, 11, 6), GColorBlack);
   prv_fill(bitmap, GRect(1, 7, 23, 15), GColorBlack);

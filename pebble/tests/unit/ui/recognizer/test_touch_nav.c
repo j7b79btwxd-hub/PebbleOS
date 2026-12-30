@@ -1180,6 +1180,114 @@ PBL_TEST(touch_nav, widget_can_start_decline_then_accept) {
   touch_nav_registry_remove(&s_state, TouchNavWidgetType_Menu, &node);
 }
 
+static bool s_slide_allowed;
+static int s_slide_updates;
+static int s_slide_ends;
+static int16_t s_slide_x;
+static int16_t s_slide_velocity;
+
+static bool prv_w_slide_can_start(void *w, GPoint point) {
+  return s_slide_allowed;
+}
+static void prv_w_slide_update(void *w, int16_t delta_x) {
+  s_slide_updates++;
+}
+static void prv_w_slide_end(void *w, int16_t delta_x, int16_t velocity_x) {
+  s_slide_ends++;
+  s_slide_x = delta_x;
+  s_slide_velocity = velocity_x;
+}
+
+static void prv_slide_left(void) {
+  prv_dispatch(TouchEvent_Touchdown, 100, 90, false);
+  prv_advance_ms(20);
+  prv_dispatch(TouchEvent_PositionUpdate, 80, 90, false); // starts here
+  prv_advance_ms(20);
+  prv_dispatch(TouchEvent_PositionUpdate, 50, 90, false);
+  prv_advance_ms(20);
+  prv_dispatch(TouchEvent_PositionUpdate, 20, 90, false);
+  prv_dispatch(TouchEvent_Liftoff, 0, 0, false);
+}
+
+// A widget that lets a slide start gets the horizontal movement instead of a swipe.
+PBL_TEST(touch_nav, widget_slide_or_swipe) {
+  static TouchNavWidgetNode node;
+  prv_register_fake_widget(&node);
+  TouchNavWidgetOps ops = s_fake_widget_ops;
+  ops.slide_can_start = prv_w_slide_can_start;
+  ops.slide_update = prv_w_slide_update;
+  ops.slide_end = prv_w_slide_end;
+  node.ops = &ops;
+  s_slide_updates = 0;
+  s_slide_ends = 0;
+
+  s_slide_allowed = true;
+  prv_slide_left();
+  pbl_test_assert_eq(s_slide_updates, 2);
+  pbl_test_assert_eq(s_slide_ends, 1);
+  pbl_test_assert_eq(s_slide_x, -60);
+  pbl_test_assert(s_slide_velocity < 0);
+  pbl_test_assert_eq(s_widget.swipe_calls, 0);
+  pbl_test_assert_eq(s_widget.pan_started_calls, 0);
+  pbl_test_assert_ptr_eq(s_state.latched_target, nullptr);
+
+  s_slide_allowed = false;
+  prv_slide_left();
+  pbl_test_assert_eq(s_slide_ends, 1);
+  pbl_test_assert_eq(s_widget.swipe_calls, 1);
+
+  touch_nav_registry_remove(&s_state, TouchNavWidgetType_Menu, &node);
+}
+
+static int s_holds;
+static int s_hold_ends;
+
+static void prv_w_long_press(void *w, GPoint point) {
+}
+static void prv_w_hold(void *w, GPoint point, bool held) {
+  *(held ? &s_holds : &s_hold_ends) += 1;
+}
+
+GraphicsTimer *graphics_timer_register(uint32_t timeout_ms, GraphicsTimerCallback callback,
+                                       void *data) {
+  return (GraphicsTimer *)&s_holds;
+}
+
+// A widget is told when a press starts, and when it ends without a long press.
+PBL_TEST(touch_nav, widget_hold) {
+  static TouchNavWidgetNode node;
+  prv_register_fake_widget(&node);
+  TouchNavWidgetOps ops = s_fake_widget_ops;
+  ops.long_press = prv_w_long_press;
+  ops.hold = prv_w_hold;
+  node.ops = &ops;
+  s_holds = 0;
+  s_hold_ends = 0;
+
+  prv_dispatch(TouchEvent_Touchdown, 50, 90, false);
+  prv_dispatch(TouchEvent_PositionUpdate, 50, 88, false); // held still
+  pbl_test_assert_eq(s_holds, 1);
+  pbl_test_assert_eq(s_hold_ends, 0);
+  prv_dispatch(TouchEvent_Liftoff, 0, 0, false);
+  pbl_test_assert_eq(s_hold_ends, 1);
+
+  prv_dispatch(TouchEvent_Touchdown, 50, 90, false);
+  prv_dispatch(TouchEvent_PositionUpdate, 50, 60, false); // moves away
+  pbl_test_assert_eq(s_holds, 2);
+  pbl_test_assert_eq(s_hold_ends, 2);
+  prv_dispatch(TouchEvent_Liftoff, 0, 0, false);
+  pbl_test_assert_eq(s_hold_ends, 2);
+
+  touch_nav_registry_remove(&s_state, TouchNavWidgetType_Menu, &node);
+}
+
+// An on-screen Back does what the button does.
+PBL_TEST(touch_nav, press_back_pops) {
+  const int pops = s_fake.pop_count;
+  touch_nav_press_back(&s_state);
+  pbl_test_assert_eq(s_fake.pop_count, pops + 1);
+}
+
 // A non-navigational (wake / DnD) Touchdown pre-empting an in-flight pan drops the gesture cleanly:
 // the latch and `declined` are cleared and NO snap runs, so the pan is not committed. It does NOT
 // run ops->pan_cancel -- the pan recognizer's cancel op returns false (pan.c) and it never

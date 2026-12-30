@@ -21,6 +21,7 @@
 #include <pebble/services/activity/activity.h>
 #include <pebble/services/activity/activity_insights.h>
 #include <pebble/services/alarms/alarm.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/shell/normal/quick_launch.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
@@ -190,6 +191,19 @@ static uint8_t prv_read_u8(const char *key) {
   uint8_t value;
   prv_read(key, &value, sizeof(value));
   return value;
+}
+
+static bool s_custom_curve;
+
+ModeCurve device_mode_get_curve_choice(DeviceMode mode) {
+  return s_custom_curve ? ModeCurveCustom : (ModeCurve)backlight_get_dynamic_mode();
+}
+
+void device_mode_set_curve_choice(DeviceMode mode, ModeCurve curve) {
+  s_custom_curve = (curve == ModeCurveCustom);
+  if (!s_custom_curve) {
+    backlight_set_dynamic_mode((BacklightDynamicMode)curve);
+  }
 }
 
 PBL_TEST_SETUP(shell_prefs) {
@@ -396,6 +410,12 @@ PBL_TEST(shell_prefs, backlight_presets) {
   pbl_test_assert_eq(backlight_get_intensity(), CONFIG_BACKLIGHT_BATTERY_SAVER_INTENSITY);
   pbl_test_assert_eq(backlight_get_dynamic_mode(), BacklightDynamicMode_Dim);
 
+  // a custom curve is not part of any preset
+  device_mode_set_curve_choice(DeviceModeNormal, ModeCurveCustom);
+  pbl_test_assert_eq(backlight_get_preset(), BacklightPreset_Advanced);
+  backlight_set_preset(BacklightPreset_BatterySaver);
+  pbl_test_assert_eq(backlight_get_preset(), BacklightPreset_BatterySaver);
+
   // drifting from the preset makes it Advanced
   backlight_set_intensity(26);
   pbl_test_assert_eq(backlight_get_preset(), BacklightPreset_Advanced);
@@ -517,6 +537,12 @@ PBL_TEST(shell_prefs, simple_flags) {
   pbl_test_assert(!shell_prefs_get_vibe_log_info_enabled());
   shell_prefs_set_settings_dbs_compacted_v1(true);
   pbl_test_assert(shell_prefs_get_settings_dbs_compacted_v1());
+
+  pbl_test_assert_eq(shell_prefs_get_recent_apps_count(), RECENT_APPS_COUNT_DEFAULT);
+  shell_prefs_set_recent_apps_count(0);
+  pbl_test_assert_eq(shell_prefs_get_recent_apps_count(), 0);
+  shell_prefs_set_recent_apps_count(RECENT_APPS_COUNT_MAX);
+  pbl_test_assert_eq(shell_prefs_get_recent_apps_count(), RECENT_APPS_COUNT_MAX);
 
   shell_prefs_set_menu_scroll_wrap_around_enable(true);
   pbl_test_assert(shell_prefs_get_menu_scroll_wrap_around_enable());

@@ -14,7 +14,7 @@
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/shell/prefs.h>
 
-#define MAX_KEYS 5
+#define MAX_KEYS 16
 
 static struct {
   size_t len;
@@ -38,6 +38,16 @@ int persist_service_set(const Uuid *uuid, uint32_t key, const void *val, size_t 
   s_store[key].len = len;
   memcpy(s_store[key].data, val, len);
   return 0;
+}
+
+static BacklightDynamicMode s_dynamic_mode;
+
+BacklightDynamicMode backlight_get_dynamic_mode(void) {
+  return s_dynamic_mode;
+}
+
+void backlight_set_dynamic_mode(BacklightDynamicMode mode) {
+  s_dynamic_mode = mode;
 }
 
 uint32_t backlight_get_manual_timeout_ms(void) {
@@ -102,6 +112,7 @@ PBL_TEST_SETUP(device_mode) {
   memset(s_store, 0, sizeof(s_store));
   s_normal_time_ms = 15000;
   s_normal_dark_mode = DarkModeOff;
+  s_dynamic_mode = BacklightDynamicMode_Standard;
   device_mode_init();
 }
 
@@ -153,4 +164,44 @@ PBL_TEST(device_mode, dark_mode_is_kept_for_each_mode) {
   pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeTheater), DarkModeOff);
   pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeQuiet), DarkModeScheduled);
   pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeNormal), DarkModeScheduled);
+}
+
+PBL_TEST(device_mode, curves_follow_normal_until_set) {
+  const LightCurve *custom;
+  device_mode_set_curve_choice(DeviceModeNormal, ModeCurveBright);
+  pbl_test_assert_eq(s_dynamic_mode, BacklightDynamicMode_Bright);
+  pbl_test_assert_eq(device_mode_get_curve_choice(DeviceModeSleep), ModeCurveSame);
+  pbl_test_assert_eq(device_mode_get_curve(DeviceModeSleep, &custom), ModeCurveBright);
+
+  device_mode_set_curve_choice(DeviceModeSleep, ModeCurveDim);
+  device_mode_init();
+  pbl_test_assert_eq(device_mode_get_curve(DeviceModeSleep, &custom), ModeCurveDim);
+  pbl_test_assert_eq(device_mode_get_curve(DeviceModeQuiet, &custom), ModeCurveBright);
+}
+
+PBL_TEST(device_mode, custom_curves_are_kept_for_each_mode) {
+  const LightCurve normal = {.count = 1, .points = {{.lux = 10, .intensity = 50}}};
+  const LightCurve quiet = {.count = 1, .points = {{.lux = 10, .intensity = 20}}};
+  device_mode_set_custom_curve(DeviceModeNormal, &normal);
+  device_mode_set_curve_choice(DeviceModeNormal, ModeCurveCustom);
+  device_mode_set_custom_curve(DeviceModeQuiet, &quiet);
+  device_mode_init();
+
+  const LightCurve *custom;
+  pbl_test_assert_eq(device_mode_get_curve(DeviceModeNormal, &custom), ModeCurveCustom);
+  pbl_test_assert_eq(custom->points[0].intensity, 50);
+  // Not chosen in Quiet yet
+  pbl_test_assert_eq(device_mode_get_curve(DeviceModeQuiet, &custom), ModeCurveCustom);
+  pbl_test_assert_eq(custom->points[0].intensity, 50);
+  device_mode_set_curve_choice(DeviceModeQuiet, ModeCurveCustom);
+  pbl_test_assert_eq(device_mode_get_curve(DeviceModeQuiet, &custom), ModeCurveCustom);
+  pbl_test_assert_eq(custom->points[0].intensity, 20);
+}
+
+PBL_TEST(device_mode, the_phone_can_replace_a_custom_curve) {
+  const LightCurve *custom;
+  device_mode_set_curve_choice(DeviceModeNormal, ModeCurveCustom);
+  pbl_test_assert_eq(s_dynamic_mode, BacklightDynamicMode_Standard);
+  s_dynamic_mode = BacklightDynamicMode_Dim;
+  pbl_test_assert_eq(device_mode_get_curve(DeviceModeNormal, &custom), ModeCurveDim);
 }

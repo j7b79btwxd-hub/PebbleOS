@@ -22,6 +22,9 @@ static const Uuid s_mode_store_uuid = {
 #define MODE_SETTINGS_KEY 2
 #define LIGHT_TIMES_KEY   3
 #define DARK_MODES_KEY    4
+#define CURVES_KEY        6
+//! One for each mode, from this one
+#define CUSTOM_CURVE_KEY 10
 
 //! Not changed by the user yet
 #define SETTING_DEFAULT UINT8_MAX
@@ -32,6 +35,12 @@ static uint8_t s_settings[DeviceModeCount][ModeSettingCount];
 static uint8_t s_light_times[DeviceModeCount];
 //! Each a DarkMode, or SETTING_DEFAULT. Normal is in the shell prefs.
 static uint8_t s_dark_modes[DeviceModeCount];
+
+static struct {
+  uint8_t choices[DeviceModeCount]; //!< for Normal, ModeCurveCustom or ModeCurveSame
+  uint8_t replaced; //!< setting that Custom replaces in Normal, until the phone changes it
+} s_curves;
+static LightCurve s_custom_curves[DeviceModeCount];
 static bool s_ready;
 
 // Quiet is never stored: it comes from Quiet Time. Stored modes are Normal, Theater or Sleep.
@@ -41,6 +50,20 @@ static void prv_store(DeviceMode mode) {
   s_stored = mode;
   uint8_t value = (uint8_t)mode;
   persist_service_set(&s_mode_store_uuid, DEVICE_MODE_KEY, &value, sizeof(value));
+}
+
+static void prv_load_curves(void) {
+  if (persist_service_get(&s_mode_store_uuid, CURVES_KEY, &s_curves, sizeof(s_curves)) != 0) {
+    memset(&s_curves, ModeCurveSame, sizeof(s_curves));
+  }
+  for (DeviceMode mode = 0; mode < DeviceModeCount; mode++) {
+    LightCurve *curve = &s_custom_curves[mode];
+    if (persist_service_get(&s_mode_store_uuid, CUSTOM_CURVE_KEY + mode, curve, sizeof(*curve)) !=
+            0 ||
+        curve->count > LIGHT_CURVE_MAX_POINTS) {
+      *curve = (LightCurve){0};
+    }
+  }
 }
 
 void device_mode_init(void) {
@@ -58,6 +81,7 @@ void device_mode_init(void) {
       0) {
     memset(s_dark_modes, SETTING_DEFAULT, sizeof(s_dark_modes));
   }
+  prv_load_curves();
   s_ready = true;
   prv_store(DeviceModeNormal);
   if (do_not_disturb_is_manually_enabled()) {
@@ -206,6 +230,58 @@ void device_mode_set_dark_mode(DeviceMode mode, DarkMode dark_mode) {
   s_dark_modes[mode] = (uint8_t)dark_mode;
   persist_service_set(&s_mode_store_uuid, DARK_MODES_KEY, s_dark_modes, sizeof(s_dark_modes));
   device_mode_changed();
+}
+
+static ModeCurve prv_get_shared_curve(void) {
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+  static_assert((int)ModeCurveOff == (int)BacklightDynamicMode_Off, "");
+  static_assert((int)ModeCurveBright == (int)BacklightDynamicMode_Bright, "");
+  static_assert((int)ModeCurveStandard == (int)BacklightDynamicMode_Standard, "");
+  static_assert((int)ModeCurveDim == (int)BacklightDynamicMode_Dim, "");
+  return (ModeCurve)backlight_get_dynamic_mode();
+#else
+  return ModeCurveOff;
+#endif
+}
+
+ModeCurve device_mode_get_curve_choice(DeviceMode mode) {
+  const ModeCurve choice = s_ready ? s_curves.choices[mode] : ModeCurveSame;
+  if (mode != DeviceModeNormal) {
+    return choice;
+  }
+  const ModeCurve shared = prv_get_shared_curve();
+  return (choice == ModeCurveCustom && s_curves.replaced == shared) ? ModeCurveCustom : shared;
+}
+
+void device_mode_set_curve_choice(DeviceMode mode, ModeCurve curve) {
+  if (mode == DeviceModeNormal && curve != ModeCurveCustom) {
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+    backlight_set_dynamic_mode((BacklightDynamicMode)curve);
+#endif
+    curve = ModeCurveSame;
+  }
+  s_curves.choices[mode] = curve;
+  if (mode == DeviceModeNormal) {
+    s_curves.replaced = prv_get_shared_curve();
+  }
+  persist_service_set(&s_mode_store_uuid, CURVES_KEY, &s_curves, sizeof(s_curves));
+}
+
+const LightCurve *device_mode_get_custom_curve(DeviceMode mode) {
+  return &s_custom_curves[mode];
+}
+
+void device_mode_set_custom_curve(DeviceMode mode, const LightCurve *curve) {
+  s_custom_curves[mode] = *curve;
+  persist_service_set(&s_mode_store_uuid, CUSTOM_CURVE_KEY + mode, curve, sizeof(*curve));
+}
+
+ModeCurve device_mode_get_curve(DeviceMode mode, const LightCurve **custom) {
+  if (device_mode_get_curve_choice(mode) == ModeCurveSame) {
+    mode = DeviceModeNormal;
+  }
+  *custom = &s_custom_curves[mode];
+  return device_mode_get_curve_choice(mode);
 }
 
 ModeBrightness device_mode_get_brightness(void) {

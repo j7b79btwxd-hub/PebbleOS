@@ -9,6 +9,7 @@
 #include <pbl/wire/wire.h>
 
 #include <pebble/core/pebble_tasks.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/shell/prefs.h>
 
 /**
@@ -165,9 +166,56 @@ RaiseInfo light_get_raise_info(void);
 //! Light the display because the watch moved. The caller checks that the mode allows it.
 void light_motion_wake(void);
 
-//! Let the running app light the display, at the minimum brightness, in modes that keep it dark.
+//! Let the running app light the display, at the minimum brightness, in modes that keep it dark
+//! or with the backlight disabled.
 //! Ends with the app.
 void light_set_lit_in_dark_modes(bool lit);
+
+//! Show an intensity while the user chooses one, whatever the mode, the settings and the ambient
+//! light are. Ends with the app.
+//! @param intensity 1 to 100 percent, LIGHT_PREVIEW_OFF, or 0 to go back to the normal brightness
+#define LIGHT_PREVIEW_OFF 255
+void light_set_preview(uint8_t intensity);
+
+//! @return The intensity that Auto uses in a mode for an ambient light
+uint8_t light_get_auto_intensity(DeviceMode mode, uint32_t lux);
+
+//! Keep reading the ambient light while the display is lit, for the user to choose a brightness.
+//! Starts with light_measure_live_ambient(). Ends with the app.
+void light_set_live_ambient(bool on);
+
+//! Turn the light off for a moment, for a reading without it. Changes of the ambient light are
+//! seen without this, but errors add up.
+void light_measure_live_ambient(void);
+
+//! Read the sensor. Call it a few times per second.
+//! @param[out] lux Ambient light, corrected for what the display shows
+//! @return False before the first reading, and while the light is off for one
+bool light_get_live_ambient(uint32_t *lux);
+
+//! At most this many levels are listed, unless they are fine ones
+#define LIGHT_MAX_COARSE_LEVELS 20
+//! Fine levels of an AW9364E with a ceiling of 25%
+#define LIGHT_MAX_FINE_LEVELS 34
+
+//! Get the intensities that look different on this backlight, from the dimmest to the brightest.
+//! @param levels Set to the intensities, in percent
+//! @param max_levels Size of levels. They are spread evenly if the backlight has more.
+//! @return How many there are, at least 1
+uint8_t light_get_levels(uint8_t *levels, uint8_t max_levels);
+
+//! Same as light_get_levels(), but only the levels that the backlight has by itself
+uint8_t light_get_hardware_levels(uint8_t *levels, uint8_t max_levels);
+
+//! @return The light that an intensity gives, in percent of the brightest one
+uint8_t light_get_output_percent(uint8_t intensity);
+
+//! @return True if the backlight can show levels between and below the ones it has
+bool light_can_set_fine_levels(void);
+
+//! Show levels between and below the ones of the backlight, by switching quickly between two of
+//! them. It may flicker, and uses more battery.
+void light_set_fine_levels(bool enable);
 
 //! @internal
 //! Light the screen as the watch is held up, and keep it on until it is lowered. Lowering it turns
@@ -239,18 +287,6 @@ void light_toggle_enabled(void);
  * @brief Toggle the user's ambient light sensor setting.
  */
 void light_toggle_ambient_sensor_enabled(void);
-
-#ifdef CONFIG_DYNAMIC_BACKLIGHT
-/**
- * @ingroup services_light
- * @brief Set the dynamic backlight mode.
- *
- * Briefly turns the light on so the user sees the effect.
- *
- * @param mode New mode.
- */
-void light_set_dynamic_mode(BacklightDynamicMode mode);
-#endif
 
 /**
  * @ingroup services_light

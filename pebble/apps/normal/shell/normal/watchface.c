@@ -246,18 +246,25 @@ static void prv_launch_launcher_app(ClickRecognizerRef recognizer, void *data) {
       recognizer);
 }
 
-static void prv_dismiss_timeline_peek(ClickRecognizerRef recognizer, void *data) {
+//! Back dismisses the timeline peek if there is one, and opens the launcher otherwise
+static void prv_back_click(ClickRecognizerRef recognizer, void *data) {
   if (prv_is_any_combo_active()) {
     return;
   }
-  timeline_peek_dismiss();
+  TimelineItemId peek_id;
+  timeline_peek_get_item_id(&peek_id);
+  if (!uuid_is_invalid(&peek_id)) {
+    timeline_peek_dismiss();
+    return;
+  }
+  prv_launch_launcher_app(recognizer, data);
 }
 
 static void prv_watchface_configure_click_handlers(void) {
   prv_configure_click_handler(BUTTON_ID_UP, prv_launch_up_down);
   prv_configure_click_handler(BUTTON_ID_DOWN, prv_launch_up_down);
   prv_configure_click_handler(BUTTON_ID_SELECT, prv_launch_launcher_app);
-  prv_configure_click_handler(BUTTON_ID_BACK, prv_dismiss_timeline_peek);
+  prv_configure_click_handler(BUTTON_ID_BACK, prv_back_click);
 }
 
 void watchface_init(void) {

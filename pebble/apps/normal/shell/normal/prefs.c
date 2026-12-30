@@ -119,6 +119,12 @@ static uint8_t s_backlight_wake_gesture = BacklightWakeGestureRaise;
 #define PREF_KEY_BACKLIGHT_RAISE_TUNING "lightRaiseTuning"
 static RaiseTuning s_backlight_raise_tuning = RAISE_TUNING_DEFAULT;
 
+#define PREF_KEY_BACKLIGHT_FINE_LEVELS "lightFineLevels"
+static bool s_backlight_fine_levels = true;
+
+#define PREF_KEY_BACKLIGHT_MAX_SCALES "lightMaxScales"
+static bool s_backlight_max_scales = false;
+
 #define PREF_KEY_BACKLIGHT_TOUCH "lightTouch"
 static uint8_t s_backlight_touch_wake = BacklightTouchWake_DoubleTap;
 
@@ -382,8 +388,10 @@ static GColor s_theme_highlight_color = GColorVividCerulean;
 static uint8_t s_dark_mode = DarkModeOff;
 #define PREF_KEY_KEYBOARD_LAYOUT "keyboardLayout"
 static uint8_t s_keyboard_layout = KeyboardLayoutAlphabetical;
+#define PREF_KEY_RECENT_APPS_COUNT "recentAppsCount"
+static uint8_t s_recent_apps_count = RECENT_APPS_COUNT_DEFAULT;
 #define PREF_KEY_ROUNDED_SEPARATOR "roundedSeparator"
-static bool s_rounded_separator = PBL_IF_ROUND_ELSE(true, false);
+static bool s_rounded_separator = false;
 #define DEFAULT_DARK_MODE_SCHEDULE {.from_hour = 19, .from_minute = 0, .to_hour = 7, .to_minute = 0}
 static DarkModeSchedule s_dark_mode_schedule = DEFAULT_DARK_MODE_SCHEDULE;
 
@@ -571,6 +579,17 @@ static bool prv_set_s_backlight_motion_enabled(bool *enabled) {
   s_backlight_motion_enabled = *enabled;
   accel_manager_set_motion_backlight_enabled(*enabled);
   device_mode_changed();
+  return true;
+}
+
+static bool prv_set_s_backlight_fine_levels(bool *enabled) {
+  s_backlight_fine_levels = *enabled;
+  light_set_fine_levels(*enabled);
+  return true;
+}
+
+static bool prv_set_s_backlight_max_scales(bool *enabled) {
+  s_backlight_max_scales = *enabled;
   return true;
 }
 
@@ -1100,6 +1119,12 @@ static bool prv_set_s_keyboard_layout(uint8_t *layout) {
   return valid;
 }
 
+static bool prv_set_s_recent_apps_count(uint8_t *count) {
+  const bool valid = (*count <= RECENT_APPS_COUNT_MAX);
+  s_recent_apps_count = valid ? *count : RECENT_APPS_COUNT_DEFAULT;
+  return valid;
+}
+
 static bool prv_set_s_rounded_separator(bool *rounded) {
   s_rounded_separator = *rounded;
   return true;
@@ -1383,6 +1408,7 @@ void shell_prefs_init(void) {
 #endif
 
   light_set_dark_threshold(s_backlight_ambient_threshold);
+  light_set_fine_levels(s_backlight_fine_levels);
 
   // Initialize prefs sync (must be after prefs are loaded)
   prefs_sync_init();
@@ -1802,6 +1828,22 @@ void backlight_set_motion_enabled(bool enable) {
   prv_pref_set(PREF_KEY_BACKLIGHT_MOTION, &enable, sizeof(enable));
 }
 
+bool backlight_has_fine_levels(void) {
+  return s_backlight_fine_levels;
+}
+
+void backlight_set_fine_levels(bool enable) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_FINE_LEVELS, &enable, sizeof(enable));
+}
+
+bool backlight_max_scales(void) {
+  return s_backlight_max_scales;
+}
+
+void backlight_set_max_scales(bool enable) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_MAX_SCALES, &enable, sizeof(enable));
+}
+
 BacklightTouchWake backlight_get_touch_wake(void) {
   return (BacklightTouchWake)s_backlight_touch_wake;
 }
@@ -1849,7 +1891,7 @@ void backlight_set_dynamic_mode(BacklightDynamicMode mode) {
 }
 
 bool backlight_is_dynamic_intensity_enabled(void) {
-  return s_backlight_dynamic_mode != BacklightDynamicMode_Off;
+  return device_mode_get_curve_choice(DeviceModeNormal) != ModeCurveOff;
 }
 #endif
 
@@ -1866,6 +1908,7 @@ BacklightPreset backlight_get_preset(void) {
       (s_backlight_ambient_sensor_enabled != settings->ambient_sensor_enabled) ||
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
       (s_backlight_dynamic_mode != settings->dynamic_mode) ||
+      (device_mode_get_curve_choice(DeviceModeNormal) == ModeCurveCustom) ||
 #endif
       (s_backlight_intensity != settings->intensity) ||
       (s_backlight_timeout_ms != settings->timeout_ms) ||
@@ -1893,7 +1936,8 @@ void backlight_set_preset(BacklightPreset preset) {
   const BacklightPresetSettings *settings = &s_backlight_preset_settings[preset];
   backlight_set_ambient_sensor_enabled(settings->ambient_sensor_enabled);
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
-  backlight_set_dynamic_mode(settings->dynamic_mode);
+  // Also ends a custom curve
+  device_mode_set_curve_choice(DeviceModeNormal, (ModeCurve)settings->dynamic_mode);
 #endif
   backlight_set_intensity(settings->intensity);
   backlight_set_timeout_ms(settings->timeout_ms);
@@ -2624,6 +2668,14 @@ KeyboardLayout shell_prefs_get_keyboard_layout(void) {
 void shell_prefs_set_keyboard_layout(KeyboardLayout layout) {
   const uint8_t value = (uint8_t)layout;
   prv_pref_set(PREF_KEY_KEYBOARD_LAYOUT, &value, sizeof(value));
+}
+
+uint8_t shell_prefs_get_recent_apps_count(void) {
+  return s_recent_apps_count;
+}
+
+void shell_prefs_set_recent_apps_count(uint8_t count) {
+  prv_pref_set(PREF_KEY_RECENT_APPS_COUNT, &count, sizeof(count));
 }
 
 bool shell_prefs_get_rounded_separator(void) {

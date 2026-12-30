@@ -4,6 +4,7 @@
 #include "window.h"
 
 #include "bluetooth.h"
+#include "place.h"
 #include "settings.h"
 #include "system.h"
 
@@ -19,6 +20,9 @@
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/option_menu_window.h>
 #include <pebble/ui/ui.h>
+
+//! Row to open the next page at, or -1
+static int32_t s_initial_page_row = -1;
 
 typedef struct SettingsData {
   Window window;
@@ -82,6 +86,13 @@ static void prv_set_sub_menu_colors(GContext *ctx, const Layer *cell_layer, bool
 // Menu Layer Handling
 //////////////////////
 
+static void prv_save_page_row(const SettingsData *data) {
+  // Not for the submenus of a page
+  if (!data->title_override) {
+    settings_place_set_page_row(menu_layer_get_selected_index(&data->menu_layer).row);
+  }
+}
+
 static void prv_select_callback(MenuLayer *menu_layer, MenuIndex *cell_index, void *context) {
   SettingsData *data = context;
 
@@ -103,6 +114,7 @@ static void prv_selection_changed_callback(MenuLayer *menu_layer, MenuIndex new_
   if (callbacks->selection_changed) {
     callbacks->selection_changed(callbacks, new_row, old_row);
   }
+  prv_save_page_row(data);
 }
 
 static void prv_selection_will_change_callback(MenuLayer *menu_layer, MenuIndex *new_index,
@@ -204,11 +216,15 @@ static void prv_settings_window_load(Window *window) {
                              status_bar_layer_get_layer(status_layer));
 
   SettingsCallbacks *callbacks = prv_get_current_callbacks(data);
-  if (callbacks->get_initial_selection) {
-    const uint16_t selected_row = callbacks->get_initial_selection(data->callbacks);
+  const uint16_t num_rows = callbacks->num_rows ? callbacks->num_rows(callbacks) : 0;
+  const bool restore = s_initial_page_row >= 0 && s_initial_page_row < num_rows;
+  if (restore || callbacks->get_initial_selection) {
+    const uint16_t selected_row =
+        restore ? (uint16_t)s_initial_page_row : callbacks->get_initial_selection(data->callbacks);
     menu_layer_set_selected_index(menu_layer, MenuIndex(0, selected_row), MenuRowAlignCenter,
                                   false /* animated */);
   }
+  prv_save_page_row(data);
 
   if (callbacks->expand) {
     callbacks->expand(data->callbacks);
@@ -298,6 +314,12 @@ Window *settings_window_create(SettingsMenuItem category, SettingsCallbacks *cal
 Window *settings_window_create_with_title(SettingsMenuItem category, const char *title,
                                           SettingsCallbacks *callbacks) {
   return prv_create(category, title, callbacks);
+}
+
+void settings_menu_push_at_row(SettingsMenuItem category, uint16_t row) {
+  s_initial_page_row = row;
+  settings_menu_push(category);
+  s_initial_page_row = -1;
 }
 
 void settings_menu_mark_dirty(SettingsMenuItem category) {

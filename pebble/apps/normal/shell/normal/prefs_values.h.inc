@@ -21,6 +21,8 @@
   PREFS_MACRO(PREF_KEY_VIBE_LEVEL, s_vibe_level)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_MOTION, s_backlight_motion_enabled)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_WAKE_GESTURE, s_backlight_wake_gesture)
+  PREFS_MACRO(PREF_KEY_BACKLIGHT_FINE_LEVELS, s_backlight_fine_levels)
+  PREFS_MACRO(PREF_KEY_BACKLIGHT_MAX_SCALES, s_backlight_max_scales)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_RAISE_TUNING, s_backlight_raise_tuning)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_TOUCH, s_backlight_touch_wake)
   PREFS_MACRO(PREF_KEY_TOUCH_ENABLED, s_touch_enabled)
@@ -84,6 +86,7 @@
   PREFS_MACRO(PREF_KEY_THEME_HIGHLIGHT_COLOR, s_theme_highlight_color)
   PREFS_MACRO(PREF_KEY_DARK_MODE, s_dark_mode)
   PREFS_MACRO(PREF_KEY_KEYBOARD_LAYOUT, s_keyboard_layout)
+  PREFS_MACRO(PREF_KEY_RECENT_APPS_COUNT, s_recent_apps_count)
   PREFS_MACRO(PREF_KEY_ROUNDED_SEPARATOR, s_rounded_separator)
   PREFS_MACRO(PREF_KEY_DARK_MODE_SCHEDULE, s_dark_mode_schedule)
 

@@ -6,49 +6,34 @@
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/graphics/ui/menu_layer.h>
 #include <pebble/graphics/ui/window.h>
+#include <pebble/graphics/ui/window_private.h>
+#include <pebble/shell/prefs.h>
 #include <pebble/ui/app_window_stack.h>
 #include <pebble/ui/popup_frame.h>
 #include <pebble/ui/popup_menu.h>
 
-#define HEADER_H PBL_IF_ROUND_ELSE(64, 38)
-#define ROW_H    40
-#define TEXT_PAD PBL_IF_ROUND_ELSE(12, 10)
+#define ROW_H 40
+//! A row with less room than this is at the round edge, scrolling in or out
+#define MIN_TEXT_W 60
+#define TEXT_PAD   PBL_IF_ROUND_ELSE(12, 10)
 
 typedef struct PopupMenu {
   Window window;
   PopupFrame frame;
   MenuLayer menu_layer;
   uint16_t num_items;
+  uint16_t selected; //!< at first
   const PopupMenuConfig *config;
   void *context;
+  ClickConfigProvider list_clicks; //!< of the list, which Back is added to
+  void *list_clicks_context;
 } PopupMenu;
 
-static uint16_t prv_num_rows([[maybe_unused]] MenuLayer *menu_layer, uint16_t section_index,
-                             void *context) {
+static uint16_t prv_num_rows([[maybe_unused]] MenuLayer *menu_layer,
+                             [[maybe_unused]] uint16_t section_index, void *context) {
   const PopupMenu *menu = context;
-  return (section_index == 0) ? menu->num_items : 0;
+  return menu->config->get_count ? menu->config->get_count(menu->context) : menu->num_items;
 }
-
-#if PBL_ROUND
-//! A blank section after the items of a list that scrolls, so its last item clears the round edge
-#define END_H 28
-
-static uint16_t prv_num_sections([[maybe_unused]] MenuLayer *menu_layer, void *context) {
-  const PopupMenu *menu = context;
-  return (menu->num_items * ROW_H > popup_frame_get_content(&menu->frame).size.h - END_H) ? 2 : 1;
-}
-
-static int16_t prv_header_height([[maybe_unused]] MenuLayer *menu_layer, uint16_t section_index,
-                                 [[maybe_unused]] void *context) {
-  return (section_index == 1) ? END_H : 0;
-}
-
-static void prv_draw_header([[maybe_unused]] GContext *ctx,
-                            [[maybe_unused]] const Layer *cell_layer,
-                            [[maybe_unused]] uint16_t section_index,
-                            [[maybe_unused]] void *context) {
-}
-#endif
 
 static int16_t prv_row_height([[maybe_unused]] MenuLayer *menu_layer,
                               [[maybe_unused]] MenuIndex *cell_index,
@@ -77,6 +62,9 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
                          void *context) {
   const PopupMenu *menu = context;
   GRect text = prv_text_box(menu, cell_layer);
+  if (text.size.w < MIN_TEXT_W) {
+    return;
+  }
   if (menu->config->get_value) {
     const char *value = menu->config->get_value(cell_index->row, menu->context);
     const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
@@ -91,11 +79,19 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
 }
 
+static void prv_reload(PopupMenu *menu) {
+  if (menu->config->get_count) {
+    menu_layer_reload_data(&menu->menu_layer);
+  } else {
+    layer_mark_dirty(menu_layer_get_layer(&menu->menu_layer));
+  }
+}
+
 static void prv_select([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_index,
                        void *context) {
   PopupMenu *menu = context;
   if (!menu->config->select(cell_index->row, menu->context)) {
-    layer_mark_dirty(menu_layer_get_layer(&menu->menu_layer));
+    prv_reload(menu);
     return;
   }
   // A window that the selection opened takes the place of the popup
@@ -103,36 +99,84 @@ static void prv_select([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_i
   app_window_stack_remove(&menu->window, animated);
 }
 
+static void prv_update_accent(PopupMenu *menu, uint16_t index) {
+  if (!menu->config->get_accent) {
+    return;
+  }
+  const GColor accent = menu->config->get_accent(index, menu->context);
+  popup_frame_set_accent(&menu->frame, accent);
+#if PBL_COLOR
+  const GColor color =
+      gcolor_is_transparent(accent) ? shell_prefs_get_theme_highlight_color() : accent;
+  menu_layer_set_highlight_colors(&menu->menu_layer, color, gcolor_legible_over(color));
+#endif
+}
+
+static void prv_selection_will_change([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *new_index,
+                                      [[maybe_unused]] MenuIndex old_index, void *context) {
+  prv_update_accent(context, new_index->row);
+}
+
+static void prv_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  PopupMenu *menu = context;
+  if (menu->config->can_close(menu->context)) {
+    app_window_stack_remove(&menu->window, true /* animated */);
+  }
+}
+
+static void prv_click_config(void *context) {
+  PopupMenu *menu = context;
+  menu->list_clicks(menu->list_clicks_context);
+  window_set_click_context(BUTTON_ID_UP, menu->list_clicks_context);
+  window_set_click_context(BUTTON_ID_DOWN, menu->list_clicks_context);
+  window_single_click_subscribe(BUTTON_ID_BACK, prv_back);
+}
+
+static void prv_appear(Window *window) {
+  PopupMenu *menu = window_get_user_data(window);
+  // Another window may have changed the items
+  prv_reload(menu);
+}
+
 static void prv_load(Window *window) {
   PopupMenu *menu = window_get_user_data(window);
   Layer *root = window_get_root_layer(window);
   layer_add_child(root, &menu->frame.back);
 
-  const GRect content = popup_frame_get_content(&menu->frame);
+  const GRect content = popup_frame_get_list_frame(&menu->frame);
   menu_layer_init(&menu->menu_layer, &content);
-  menu_layer_set_center_focused(&menu->menu_layer, false);
+  // The list moves, not the selection, even if it is short
+  menu_layer_set_center_focused(&menu->menu_layer, true);
   menu_layer_set_callbacks(&menu->menu_layer, menu,
                            &(MenuLayerCallbacks){
-#if PBL_ROUND
-                             .get_num_sections = prv_num_sections,
-                             .get_header_height = prv_header_height,
-                             .draw_header = prv_draw_header,
-#endif
                              .get_num_rows = prv_num_rows,
                              .get_cell_height = prv_row_height,
                              .draw_row = prv_draw_row,
                              .select_click = prv_select,
+                             .selection_will_change = prv_selection_will_change,
                            });
+  if (menu->selected > 0) {
+    menu_layer_set_selected_index(&menu->menu_layer, MenuIndex(0, menu->selected),
+                                  MenuRowAlignCenter, false /* animated */);
+  }
+  prv_update_accent(menu, menu->selected);
   menu_layer_set_click_config_onto_window(&menu->menu_layer, window);
+  if (menu->config->can_close) {
+    menu->list_clicks = window->click_config_provider;
+    menu->list_clicks_context = window->click_config_context;
+    window_set_overrides_back_button(window, true);
+    window_set_click_config_provider_with_context(window, prv_click_config, menu);
+  }
   layer_add_child(root, menu_layer_get_layer(&menu->menu_layer));
 
   layer_add_child(root, &menu->frame.front);
+  popup_frame_attach_list(&menu->frame, &menu->menu_layer, root, nullptr, nullptr);
 }
 
 static void prv_unload(Window *window) {
   PopupMenu *menu = window_get_user_data(window);
-  menu_layer_deinit(&menu->menu_layer);
   popup_frame_deinit(&menu->frame);
+  menu_layer_deinit(&menu->menu_layer);
   if (menu->config->closed) {
     menu->config->closed(menu->context);
   }
@@ -141,16 +185,24 @@ static void prv_unload(Window *window) {
 
 void popup_menu_push(const char *title, KinoReel *icon, uint16_t num_items,
                      const PopupMenuConfig *config, void *context) {
+  popup_menu_push_selected(title, icon, num_items, 0, config, context);
+}
+
+void popup_menu_push_selected(const char *title, KinoReel *icon, uint16_t num_items,
+                              uint16_t selected, const PopupMenuConfig *config, void *context) {
   PopupMenu *menu = app_zalloc_check(sizeof(*menu));
   menu->num_items = num_items;
+  menu->selected = selected;
   menu->config = config;
   menu->context = context;
 
   Window *window = &menu->window;
   window_init(window, WINDOW_NAME("Popup Menu"));
   window_set_user_data(window, menu);
-  window_set_window_handlers(window, &(WindowHandlers){.load = prv_load, .unload = prv_unload});
-  popup_frame_init(&menu->frame, &window_get_root_layer(window)->bounds, HEADER_H, title, icon);
+  window_set_window_handlers(
+      window, &(WindowHandlers){.load = prv_load, .appear = prv_appear, .unload = prv_unload});
+  popup_frame_init(&menu->frame, &window_get_root_layer(window)->bounds, POPUP_FRAME_HEADER_H,
+                   title, icon);
   popup_frame_set_header_color(&menu->frame, config->header_color);
   popup_frame_set_header_in_front(&menu->frame);
   app_window_stack_push(window, true /* animated */);

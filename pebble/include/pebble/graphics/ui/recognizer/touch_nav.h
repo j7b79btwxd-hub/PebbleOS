@@ -85,8 +85,19 @@ typedef struct TouchNavWidgetOps {
   //! Optional. The finger was held still on the widget for \ref TOUCH_NAV_LONG_PRESS_MS. The
   //! gesture ends there: no tap follows the liftoff.
   void (*long_press)(void *w, GPoint point_on_screen);
+  //! Optional. A press that may become a long press starts (\a held) at the Touchdown, and ends
+  //! once the finger moves or lifts, or with the long press.
+  void (*hold)(void *w, GPoint point_on_screen, bool held);
   //! A horizontal swipe completed. Called only for SwipeDirection_Left / SwipeDirection_Right.
   void (*swipe)(void *w, SwipeDirection dir);
+  //! Optional. @return true to get the horizontal movement of a gesture that starts at \a
+  //! point_on_screen through slide_update and slide_end, which then have to be set, instead of
+  //! swipe.
+  bool (*slide_can_start)(void *w, GPoint point_on_screen);
+  //! Live slide: how far the finger is from where the slide started (throttled by the core).
+  void (*slide_update)(void *w, int16_t delta_x);
+  //! Liftoff after a slide, with the velocity in px/s.
+  void (*slide_end)(void *w, int16_t delta_x, int16_t velocity_x);
 } TouchNavWidgetOps;
 
 //! Intrusive registry node embedded by value in a Tier-1 widget. `layer` identifies the widget for
@@ -167,9 +178,11 @@ typedef struct TouchNavState {
   alignas(void *) uint8_t widget_tap_storage[TAP_RECOGNIZER_STATIC_SIZE];
   alignas(void *) uint8_t widget_pan_storage[PAN_RECOGNIZER_STATIC_SIZE];
   alignas(void *) uint8_t widget_swipe_storage[SWIPE_RECOGNIZER_STATIC_SIZE];
+  alignas(void *) uint8_t widget_slide_storage[PAN_RECOGNIZER_STATIC_SIZE];
   Recognizer *widget_tap;
   Recognizer *widget_pan;
   Recognizer *widget_swipe;
+  Recognizer *widget_slide; //!< horizontal pan, for widgets with the slide ops
 
   //! Tier-1 widget registry heads; the type is implied by which head a node hangs off.
   TouchNavWidgetNode *menu_head;
@@ -224,6 +237,9 @@ void touch_nav_state_deinit(TouchNavState *state);
 //! Touch-service system-slot handler. Conforms to the touch service handler prototype
 //! (\ref TouchServiceHandler). \a context is the \ref TouchNavState.
 void touch_nav_dispatch(const TouchEvent *touch_event, void *context);
+
+//! Do what the Back button does, for an on-screen control that stands for it.
+void touch_nav_press_back(TouchNavState *state);
 
 //! Store the foreground ActionBarLayer snapshot into \a state. A NULL \a frame clears the snapshot
 //! (bar removed / no window); otherwise \a frame is the bar's global-coordinate rectangle and

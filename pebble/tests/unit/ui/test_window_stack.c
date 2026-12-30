@@ -844,6 +844,37 @@ PBL_TEST(window_stack, modal_properties_enable_disable) {
                      ModalProperty_Exists | ModalProperty_CompositorTransitions);
 }
 
+// A hidden priority keeps its window, off screen, and gets it back.
+PBL_TEST(window_stack, modal_hidden_priority) {
+  Window *window = window_create();
+  modal_window_push(window, ModalPriorityNotification, false);
+  modal_manager_event_loop_upkeep();
+  pbl_test_assert(window->on_screen);
+
+  modal_manager_set_hidden(ModalPriorityNotification, true);
+  modal_manager_event_loop_upkeep();
+  pbl_test_assert(!window->on_screen);
+  pbl_test_assert(!modal_manager_is_window_visible(window));
+  pbl_test_assert_eq(modal_manager_get_properties(),
+                     ModalProperty_Transparent | ModalProperty_Unfocused);
+
+  // Other priorities still show
+  Window *other = window_create();
+  modal_window_push(other, ModalPriorityGeneric, false);
+  modal_manager_event_loop_upkeep();
+  pbl_test_assert(other->on_screen);
+  pbl_test_assert(!window->on_screen);
+
+  modal_manager_set_hidden(ModalPriorityNotification, false);
+  modal_manager_event_loop_upkeep();
+  pbl_test_assert(window->on_screen);
+  pbl_test_assert(modal_manager_is_window_visible(window));
+
+  // The properties outlive a test
+  modal_manager_pop_all();
+  modal_manager_event_loop_upkeep();
+}
+
 // Description:
 // This test ensures that when we push a window onto the modal window stack, then
 // we push another window onto the modal window stack at a lower priority, then

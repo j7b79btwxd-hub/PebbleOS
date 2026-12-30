@@ -71,8 +71,32 @@ int pbl_backlight_set_brightness(const struct pbl_backlight *bl, uint8_t brightn
   return 0;
 }
 
+//! How many levels the hardware has, 0 for one per percent
+static uint8_t s_hw_levels;
+
 uint8_t pbl_backlight_get_level(const struct pbl_backlight *bl, uint8_t brightness) {
-  return brightness;
+  return s_hw_levels ? PBL_DIV_ROUND_UP(brightness * s_hw_levels, 100U) : brightness;
+}
+
+bool pbl_backlight_can_dither(const struct pbl_backlight *bl) {
+  return true;
+}
+
+//! Last dithered brightness, 0 if none
+static uint16_t s_dithered;
+
+int pbl_backlight_set_dithered(const struct pbl_backlight *bl, uint16_t brightness) {
+  s_dithered = brightness;
+  return 0;
+}
+
+// As the AW9364E does, in 18ths of its 16 levels
+uint16_t pbl_backlight_get_dithered_level(const struct pbl_backlight *bl, uint16_t brightness) {
+  const uint16_t units = (brightness * 288U + 5000U) / 10000U;
+  if (units <= 16U) {
+    return brightness ? PBL_CLAMP(units | 1U, 5U, 15U) : 0U;
+  }
+  return units < 18U ? 18U : units - units % 18U % 2U;
 }
 
 int pbl_backlight_refresh(const struct pbl_backlight *bl) {
@@ -84,6 +108,8 @@ bool backlight_is_motion_enabled(void) {
 }
 
 static uint32_t s_als_raw;
+//! What the backlight adds to the reading
+static uint32_t s_als_bleed;
 static int s_als_read_ret;
 static uint32_t s_als_compensation_gain;
 
@@ -91,8 +117,18 @@ int pbl_als_read(const struct pbl_als *als, uint32_t *level) {
   if (s_als_read_ret != 0) {
     return s_als_read_ret;
   }
-  *level = s_als_raw;
+  *level = s_als_raw + (s_backlight_brightness ? s_als_bleed : 0U);
   return 0;
+}
+
+static int s_als_suspend_count;
+
+void pbl_als_suspend(const struct pbl_als *als) {
+  s_als_suspend_count++;
+}
+
+void pbl_als_resume(const struct pbl_als *als) {
+  s_als_suspend_count--;
 }
 
 uint32_t als_compensation_correct(uint32_t raw_level) {
@@ -108,6 +144,12 @@ static ModeBrightness s_mode_brightness;
 ModeBrightness device_mode_get_brightness(void) {
   return s_mode_brightness;
 }
+static ModeCurve s_mode_curve;
+static LightCurve s_custom_curve;
+ModeCurve device_mode_get_curve(DeviceMode mode, const LightCurve **custom) {
+  *custom = &s_custom_curve;
+  return s_mode_curve;
+}
 static bool s_mode_allows_button_light;
 bool device_mode_allows_button_light(void) {
   return s_mode_allows_button_light;
@@ -122,6 +164,12 @@ void backlight_set_timeout_ms(uint32_t timeout_ms) {
 }
 
 uint16_t s_backlight_intensity;
+
+static bool s_max_scales;
+
+bool backlight_max_scales(void) {
+  return s_max_scales;
+}
 
 uint8_t backlight_get_intensity(void) {
   return s_backlight_intensity;
@@ -235,6 +283,10 @@ PBL_TEST_SETUP(light) {
   s_backlight_color = 0;
   s_ambient_sensor_enabled = false;
   s_als_raw = 0;
+  s_als_bleed = 0;
+  s_als_suspend_count = 0;
+  s_mode_curve = ModeCurveOff;
+  s_max_scales = false;
   s_als_read_ret = 0;
   s_als_compensation_gain = 1;
   prv_set_schedule(false, 6, 18);
@@ -739,4 +791,198 @@ PBL_TEST(light, mode_brightness_max_and_min) {
   light_enable_interaction(true);
   pbl_test_assert_eq(light_get_current_brightness_percent(), 1);
   s_mode_brightness = ModeBrightnessAuto;
+}
+
+PBL_TEST(light, mode_brightness_fixed) {
+  s_mode_brightness = ModeBrightnessFixed + 40;
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 40);
+  s_mode_brightness = ModeBrightnessAuto;
+}
+
+PBL_TEST(light, preview_shows_until_cleared) {
+  light_enable_interaction(true);
+  light_set_preview(48);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 48);
+  light_set_preview(72);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 72);
+  light_set_preview(0);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), backlight_get_intensity());
+  pbl_test_assert(fake_work_is_scheduled(s_light_timer));
+}
+
+PBL_TEST(light, preview_lights_a_dark_mode_until_the_app_ends) {
+  s_mode_brightness = ModeBrightnessOff;
+  light_set_preview(24);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 24);
+  light_reset_user_controlled_by_task(PebbleTask_App);
+  pbl_test_assert(!light_is_on());
+  s_mode_brightness = ModeBrightnessAuto;
+}
+
+PBL_TEST(light, app_lights_a_disabled_backlight) {
+  backlight_set_enabled(false);
+  light_enable_interaction(true);
+  pbl_test_assert(!light_is_on());
+  light_set_lit_in_dark_modes(true);
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 1);
+  light_set_lit_in_dark_modes(false);
+  pbl_test_assert(!light_is_on());
+  backlight_set_enabled(true);
+}
+
+PBL_TEST(light, preview_off_is_dark_until_cleared) {
+  light_set_preview(48);
+  pbl_test_assert(light_is_on());
+  light_set_preview(LIGHT_PREVIEW_OFF);
+  pbl_test_assert(!light_is_on());
+  light_button_pressed();
+  light_button_released();
+  pbl_test_assert(!light_is_on());
+  light_set_preview(24);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 24);
+  light_set_preview(LIGHT_PREVIEW_OFF);
+  light_set_preview(0);
+  light_button_pressed();
+  pbl_test_assert(light_is_on());
+  light_button_released();
+}
+
+PBL_TEST(light, levels_are_the_ones_of_the_hardware) {
+  uint8_t levels[20];
+  // 16 levels, of which the ceiling of 25% leaves 4
+  s_hw_levels = 16;
+  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), 4);
+  pbl_test_assert_eq(levels[0], 24);
+  pbl_test_assert_eq(levels[1], 48);
+  pbl_test_assert_eq(levels[2], 72);
+  pbl_test_assert_eq(levels[3], 100);
+
+  // 25 levels, more than asked for
+  s_hw_levels = 0;
+  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), 20);
+  pbl_test_assert_eq(levels[0], 5);
+  pbl_test_assert_eq(levels[19], 100);
+}
+
+PBL_TEST(light, fine_levels) {
+  uint8_t levels[LIGHT_MAX_FINE_LEVELS];
+  s_hw_levels = 16;
+  light_set_preview(100);
+  s_dithered = 0;
+  // Applied at once
+  light_set_fine_levels(true);
+  pbl_test_assert_eq(s_dithered, 2500);
+  light_set_preview(7);
+  pbl_test_assert_eq(s_dithered, 175);
+  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), PBL_ARRAY_SIZE(levels));
+  pbl_test_assert_eq(levels[0], 7);
+  pbl_test_assert_eq(levels[PBL_ARRAY_SIZE(levels) - 1], 100);
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(levels); i++) {
+    pbl_test_assert(i == 0 || levels[i] > levels[i - 1]);
+    pbl_test_assert_eq(light_get_output_percent(levels[i]), levels[i]);
+  }
+  pbl_test_assert_eq(light_get_output_percent(7), 7);
+  pbl_test_assert_eq(light_get_hardware_levels(levels, PBL_ARRAY_SIZE(levels)), 4);
+  for (size_t i = 0; i < 4; i++) {
+    pbl_test_assert_eq(levels[i], (i + 1) * 25);
+    pbl_test_assert_eq(light_get_output_percent(levels[i]), levels[i]);
+  }
+
+  light_set_fine_levels(false);
+  s_dithered = 0;
+  light_set_preview(48);
+  pbl_test_assert_eq(s_dithered, 0);
+  pbl_test_assert_eq(light_get_output_percent(48), 50);
+  light_set_preview(0);
+  s_hw_levels = 0;
+}
+
+PBL_TEST(light, auto_follows_the_curve_of_the_mode) {
+  light_set_fine_levels(false);
+  s_mode_curve = ModeCurveStandard;
+  pbl_test_assert_eq(light_get_auto_intensity(DeviceModeNormal, 0), 20);
+  pbl_test_assert_eq(light_get_auto_intensity(DeviceModeNormal, 125), 60);
+  s_mode_curve = ModeCurveBright;
+  pbl_test_assert_eq(light_get_auto_intensity(DeviceModeNormal, 125), 100);
+
+  s_mode_curve = ModeCurveCustom;
+  s_custom_curve = (LightCurve){
+    .count = 2,
+    .points = {{.lux = 0, .intensity = 40}, {.lux = 100, .intensity = 90}}
+  };
+  s_als_raw = 100;
+  fake_rtc_set_ticks(100000);
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 90);
+  // The maximum cuts it, or scales all of it
+  backlight_set_intensity(50);
+  pbl_test_assert_eq(light_get_auto_intensity(DeviceModeNormal, 100), 50);
+  pbl_test_assert_eq(light_get_auto_intensity(DeviceModeNormal, 0), 40);
+  s_max_scales = true;
+  pbl_test_assert_eq(light_get_auto_intensity(DeviceModeNormal, 100), 45);
+  pbl_test_assert_eq(light_get_auto_intensity(DeviceModeNormal, 0), 20);
+}
+
+static void prv_wait_ms(uint32_t ms) {
+  fake_rtc_increment_ticks(pbl_ms_to_ticks(ms) + 1);
+}
+
+PBL_TEST(light, live_ambient_leaves_out_the_backlight) {
+  uint32_t lux = 0;
+  fake_rtc_set_ticks(100000);
+  s_als_raw = 100;
+  s_als_bleed = 40;
+  light_set_preview(50);
+  pbl_test_assert(s_backlight_brightness > 0);
+  pbl_test_assert_eq(s_als_suspend_count, 1);
+  pbl_test_assert(!light_get_live_ambient(&lux));
+
+  // Dark until the first reading, whatever is shown meanwhile
+  light_set_live_ambient(true);
+  pbl_test_assert_eq(s_als_suspend_count, 0);
+  pbl_test_assert_eq(s_backlight_brightness, 0);
+  light_set_preview(60);
+  pbl_test_assert_eq(s_backlight_brightness, 0);
+  pbl_test_assert(!light_get_live_ambient(&lux));
+  prv_wait_ms(400);
+  pbl_test_assert(light_get_live_ambient(&lux));
+  pbl_test_assert_eq(lux, 100);
+  pbl_test_assert(s_backlight_brightness > 0);
+  pbl_test_assert_eq(s_als_suspend_count, 0);
+
+  // Changes are seen with the light on
+  prv_wait_ms(400);
+  pbl_test_assert(light_get_live_ambient(&lux));
+  pbl_test_assert_eq(lux, 100);
+  s_als_raw = 130;
+  pbl_test_assert(light_get_live_ambient(&lux));
+  pbl_test_assert_eq(lux, 130);
+
+  // Another brightness adds another amount
+  light_set_preview(100);
+  s_als_bleed = 90;
+  pbl_test_assert(light_get_live_ambient(&lux));
+  pbl_test_assert_eq(lux, 130);
+  prv_wait_ms(400);
+  light_get_live_ambient(&lux);
+  pbl_test_assert_eq(lux, 130);
+  s_als_raw = 0;
+  light_get_live_ambient(&lux);
+  pbl_test_assert_eq(lux, 0);
+
+  light_set_live_ambient(false);
+  pbl_test_assert_eq(s_als_suspend_count, 1);
+  light_reset_user_controlled_by_task(PebbleTask_App);
+}
+
+PBL_TEST(light, live_ambient_ends_with_the_app) {
+  fake_rtc_set_ticks(100000);
+  light_set_preview(50);
+  light_set_live_ambient(true);
+  pbl_test_assert_eq(s_backlight_brightness, 0);
+  light_reset_user_controlled_by_task(PebbleTask_App);
+  pbl_test_assert(s_backlight_brightness > 0);
+  pbl_test_assert_eq(s_als_suspend_count, 1);
 }

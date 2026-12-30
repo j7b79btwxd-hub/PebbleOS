@@ -30,24 +30,14 @@
 
 GColor launcher_app_glance_structured_get_highlight_color(
     LauncherAppGlanceStructured *structured_glance) {
-  return structured_glance->glance.is_highlighted
-             ? gcolor_legible_over(shell_prefs_get_theme_highlight_color())
-             : system_theme_get_fg_color();
-}
-
-static GColor prv_get_icon_tint_color(LauncherAppGlanceStructured *structured_glance) {
-  // Highlighted icons match the highlighted title, which only depends on the accent color
-  if (structured_glance->glance.is_highlighted) {
-    return PBL_IF_COLOR_ELSE(gcolor_legible_over(shell_prefs_get_theme_highlight_color()),
-                             system_theme_get_bg_color());
-  }
-  return system_theme_get_fg_color();
+  return structured_glance->glance.text_color;
 }
 
 void launcher_app_glance_structured_draw_icon(LauncherAppGlanceStructured *structured_glance,
                                               GContext *ctx, KinoReel *icon, GPoint origin) {
   // Tint the colors of the glance's icon according to its highlight
-  kino_reel_draw_tinted(icon, ctx, origin, prv_get_icon_tint_color(structured_glance));
+  kino_reel_draw_tinted(icon, ctx, origin,
+                        launcher_app_glance_structured_get_highlight_color(structured_glance));
 }
 
 static void prv_structured_glance_icon_node_draw_cb(
@@ -375,25 +365,8 @@ static void prv_draw_processed(KinoReel *reel, GContext *ctx, GPoint offset,
 
   GRect glance_frame = (GRect){.origin = offset, .size = structured_glance->glance.size};
   const LauncherMenuLayerStyle *style = launcher_menu_layer_get_style();
-#if PBL_ROUND && PBL_DISPLAY_HEIGHT >= 200
-  // For a circle: x = R - sqrt(R^2 - (y - R)^2), where R = display_size / 2
-  const int16_t radius = PBL_DISPLAY_HEIGHT / 2;
-
-  // Use actual screen Y position for smooth arc during scroll animations
-  const int16_t y_offset_from_center = structured_glance->glance.screen_center_y - radius;
-
-  // Calculate how far the circle edge is from the display edge at this Y
-  // circle_x = R - sqrt(R^2 - y_offset^2)
-  const int32_t y_offset_sq = (int32_t)y_offset_from_center * y_offset_from_center;
-  const int32_t radius_sq = (int32_t)radius * radius;
-  // Clamp to avoid negative sqrt when row is outside the circle (during scroll animations)
-  const int32_t sqrt_arg = PBL_MAX(0, radius_sq - y_offset_sq);
-  const int16_t circle_inset = radius - integer_sqrt(sqrt_arg);
-  // The style's inset pads the glance from the actual circle edge
-  const int16_t horizontal_inset = style->glance_inset + circle_inset;
-#else
-  const int16_t horizontal_inset = style->glance_inset;
-#endif
+  // The style's inset pads the glance from the round edge
+  const int16_t horizontal_inset = style->glance_inset + structured_glance->glance.round_inset;
   glance_frame = grect_inset_internal(glance_frame, horizontal_inset, 0);
   // A row dragged to the display edge can be entirely outside the circle; grect_inset then
   // returns GRectZero (origin included), so drawing would misplace the icon at (0, 0)

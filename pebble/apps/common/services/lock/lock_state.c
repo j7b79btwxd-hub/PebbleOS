@@ -5,47 +5,37 @@
 
 void pin_entry_reset(PinEntry *entry) {
   memset(entry, 0, sizeof(*entry));
-  entry->digits[0] = '0';
+  entry->cursor = PIN_CURSOR_NONE;
 }
 
-static void prv_set_digit(PinEntry *entry, char digit) {
-  entry->digits[entry->count] = digit;
-  entry->cursor = 0;
+//! Take a digit and go to the next one, which is empty
+static PinOutcome prv_enter_digit(PinEntry *entry, char digit) {
+  entry->digits[entry->count++] = digit;
+  entry->cursor = PIN_CURSOR_NONE;
+  return (entry->count == LOCK_PIN_LEN) ? PinOutcomeSubmitted : PinOutcomeEditing;
 }
 
 PinOutcome pin_entry_handle(PinEntry *entry, PinEvent event, char digit) {
+  const bool chosen = (entry->cursor != PIN_CURSOR_NONE);
   switch (event) {
     case PinEventUp:
-      entry->cursor = (uint8_t)((entry->cursor + 1) % 10);
-      entry->digits[entry->count] = (char)('0' + entry->cursor);
+      entry->cursor = chosen ? (uint8_t)((entry->cursor + 1) % 10) : 0;
       break;
 
     case PinEventDown:
-      entry->cursor = (uint8_t)((entry->cursor + 9) % 10);
-      entry->digits[entry->count] = (char)('0' + entry->cursor);
+      entry->cursor = chosen ? (uint8_t)((entry->cursor + 9) % 10) : 9;
       break;
 
     case PinEventSelect:
-      prv_set_digit(entry, (char)('0' + entry->cursor));
-      entry->count++;
-      if (entry->count == LOCK_PIN_LEN) {
-        return PinOutcomeSubmitted;
+      if (chosen) {
+        return prv_enter_digit(entry, (char)('0' + entry->cursor));
       }
-      entry->digits[entry->count] = '0';
       break;
 
     case PinEventTapDigit:
-      if (digit < '0' || digit > '9') {
-        break;
+      if (digit >= '0' && digit <= '9') {
+        return prv_enter_digit(entry, digit);
       }
-      entry->digits[entry->count] = digit;
-      entry->cursor = (uint8_t)(digit - '0');
-      entry->count++;
-      if (entry->count == LOCK_PIN_LEN) {
-        return PinOutcomeSubmitted;
-      }
-      entry->digits[entry->count] = '0';
-      entry->cursor = 0;
       break;
 
     case PinEventBack:
@@ -54,8 +44,8 @@ PinOutcome pin_entry_handle(PinEntry *entry, PinEvent event, char digit) {
         return event == PinEventBack ? PinOutcomeCancelled : PinOutcomeEditing;
       }
       entry->count--;
-      entry->digits[entry->count] = '0';
-      entry->cursor = 0;
+      entry->digits[entry->count] = '\0';
+      entry->cursor = PIN_CURSOR_NONE;
       break;
   }
   return PinOutcomeEditing;

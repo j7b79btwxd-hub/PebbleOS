@@ -52,6 +52,17 @@ DarkMode PBL_WEAK device_mode_get_dark_mode(DeviceMode mode) {
 void PBL_WEAK device_mode_set_dark_mode(DeviceMode mode, DarkMode dark_mode) {
 }
 
+ModeCurve PBL_WEAK device_mode_get_curve_choice(DeviceMode mode) {
+  return ModeCurveOff;
+}
+
+void PBL_WEAK device_mode_set_curve_choice(DeviceMode mode, ModeCurve curve) {
+}
+
+ModeCurve PBL_WEAK device_mode_get_curve(DeviceMode mode, const LightCurve **custom) {
+  return ModeCurveOff;
+}
+
 ModeBrightness PBL_WEAK device_mode_get_brightness(void) {
   return ModeBrightnessAuto;
 }

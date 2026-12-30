@@ -3,6 +3,8 @@
 
 #include "settings.h"
 
+#include "place.h"
+
 #include <pbl/i18n/i18n.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/util/size.h>
@@ -100,7 +102,17 @@ static void prv_draw_row_callback(GContext *ctx, const Layer *cell_layer, MenuIn
 }
 
 static void prv_select_callback(MenuLayer *menu_layer, MenuIndex *cell_index, void *context) {
+  settings_place_set_page(cell_index->row);
   settings_menu_push(cell_index->row);
+}
+
+static void prv_selection_changed_callback(MenuLayer *menu_layer, MenuIndex new_index,
+                                           MenuIndex old_index, void *context) {
+  const SettingsAppData *data = context;
+  // The selection can still be moving when a page opens
+  if (app_window_stack_get_top_window() == &data->window) {
+    settings_place_set_menu(new_index.row);
+  }
 }
 
 static int16_t prv_get_cell_height_callback(MenuLayer *menu_layer, MenuIndex *cell_index,
@@ -153,6 +165,7 @@ static void prv_window_load(Window *window) {
                              .get_cell_height = prv_get_cell_height_callback,
                              .draw_row = prv_draw_row_callback,
                              .select_click = prv_select_callback,
+                             .selection_changed = prv_selection_changed_callback,
                              .get_separator_height = prv_get_separator_height_callback
                            });
   menu_layer_set_click_config_onto_window(menu_layer, &data->window);
@@ -161,6 +174,8 @@ static void prv_window_load(Window *window) {
       menu_layer, shell_prefs_get_menu_scroll_vibe_behavior() == MenuScrollVibeOnWrapAround);
   menu_layer_set_scroll_vibe_on_blocked(
       menu_layer, shell_prefs_get_menu_scroll_vibe_behavior() == MenuScrollVibeOnLocked);
+  menu_layer_set_selected_index(menu_layer, MenuIndex(0, settings_place_get_launch().menu_row),
+                                MenuRowAlignCenter, false /* animated */);
 
   layer_add_child(&data->window.layer, menu_layer_get_layer(menu_layer));
 
@@ -190,6 +205,11 @@ static void prv_window_unload(Window *window) {
   app_free(data);
 }
 
+static void prv_window_appear(Window *window) {
+  SettingsAppData *data = window_get_user_data(window);
+  settings_place_set_menu(menu_layer_get_selected_index(&data->menu_layer).row);
+}
+
 static void handle_init(void) {
   SettingsAppData *data = app_zalloc_check(sizeof(SettingsAppData));
 
@@ -198,9 +218,15 @@ static void handle_init(void) {
   window_set_user_data(window, data);
   window_set_window_handlers(window, &(WindowHandlers){
                                        .load = prv_window_load,
+                                       .appear = prv_window_appear,
                                        .unload = prv_window_unload,
                                      });
-  app_window_stack_push(window, true);
+  const SettingsPlace place = settings_place_get_launch();
+  app_window_stack_push(window, !place.in_page);
+  if (place.in_page) {
+    settings_place_set_page(place.menu_row);
+    settings_menu_push_at_row(place.menu_row, place.page_row);
+  }
 }
 
 static void handle_deinit(void) {

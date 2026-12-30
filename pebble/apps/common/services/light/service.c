@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <string.h>
+
 #include <pbl/drivers/als.h>
 #include <pbl/drivers/backlight.h>
 
@@ -21,6 +23,7 @@
 #include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
 #include <pbl/util/math.h>
+#include <pbl/util/size.h>
 #include <pbl/util/units.h>
 
 #include <pebble/core/low_power.h>
@@ -85,8 +88,14 @@ static bool s_user_controlled_state;
 static bool s_user_lit;
 // The watch is held up to be read, which keeps the light on
 static bool s_raised;
-//! The app may light the display even in a mode that keeps it dark
+//! The app may light the display even in a mode that keeps it dark, or with the backlight disabled
 static bool s_lit_in_dark_modes;
+
+//! Intensity to show whatever the settings are, 0 for none
+static uint8_t s_preview;
+
+//! Show levels between and below the ones of the hardware
+static bool s_fine_levels;
 //! A button turned the light on, which some dark modes allow
 static bool s_button_lit;
 static PebbleTask s_user_controlled_task;
@@ -169,19 +178,37 @@ static void prv_als_prime_release_callback(struct pbl_work *work);
 static PBL_DELAYED_WORK_DEFINE(s_als_prime_release_timer, prv_als_prime_release_callback);
 static bool s_als_primed;
 #define ALS_PRIME_HOLDOFF_MS (5000)
+
+//! The sensor is suspended while the display is lit, except for a live reading
+static bool s_als_suspended;
+
+//! Live reading of the ambient light with the display lit. The backlight adds to what the sensor
+//! sees, so a reading in the dark gives the level, and changes at a constant brightness update it.
+static struct {
+  bool on;
+  bool dark; //!< the light is held off for a reading
+  bool has_level;
+  bool has_baseline;      //!< there is a reading at the current brightness
+  uint32_t level;         //!< corrected ambient level, last known
+  uint32_t dark_level;    //!< the same, when the baseline was read
+  uint32_t baseline;      //!< raw reading, with what the backlight adds
+  uint64_t changed_ticks; //!< when the brightness last changed
+} s_live;
+//! A sample that started before a change of brightness is over after this time
+#define LIVE_SETTLE_MS (350)
 #endif
 
 #if defined(CONFIG_DYNAMIC_BACKLIGHT) && defined(CONFIG_SHELL_PREFS)
 //! Lux level at which the dynamic backlight ramp reaches the user's max
 //! intensity, per mode. Deliberately decoupled from the dark threshold that
 //! gates backlight wakes: ramps topping out past it just stay dimmer.
-static uint32_t prv_dynamic_mode_full_lux(BacklightDynamicMode mode) {
-  switch (mode) {
-    case BacklightDynamicMode_Bright:
+static uint32_t prv_curve_full_lux(ModeCurve curve) {
+  switch (curve) {
+    case ModeCurveBright:
       return 125;
-    case BacklightDynamicMode_Dim:
+    case ModeCurveDim:
       return 500;
-    case BacklightDynamicMode_Standard:
+    case ModeCurveStandard:
     default:
       return 250;
   }
@@ -190,16 +217,32 @@ static uint32_t prv_dynamic_mode_full_lux(BacklightDynamicMode mode) {
 //! Intensity floor at 0 lux, per mode. Distinct floors keep the modes
 //! visually distinguishable in a dark room, where the ramp contributes
 //! nothing.
-static uint8_t prv_dynamic_mode_floor_intensity(BacklightDynamicMode mode) {
-  switch (mode) {
-    case BacklightDynamicMode_Bright:
-      return 30;
-    case BacklightDynamicMode_Dim:
-      return 10;
-    case BacklightDynamicMode_Standard:
+static uint8_t prv_curve_floor_intensity(ModeCurve curve) {
+  // Fine levels go darker
+  switch (curve) {
+    case ModeCurveBright:
+      return s_fine_levels ? 18 : 30;
+    case ModeCurveDim:
+      return s_fine_levels ? 7 : 10;
+    case ModeCurveStandard:
     default:
-      return 20;
+      return s_fine_levels ? 10 : 20;
   }
+}
+
+//! Linear ramp from the floor at 0 lux to 100% at the full lux level
+static uint8_t prv_ramp(ModeCurve curve, uint32_t lux) {
+  const uint32_t floor_intensity = prv_curve_floor_intensity(curve);
+  const uint32_t full_lux = prv_curve_full_lux(curve);
+  return (uint8_t)(floor_intensity + (100U - floor_intensity) * PBL_MIN(lux, full_lux) / full_lux);
+}
+
+static uint8_t prv_apply_max(uint8_t intensity, uint8_t max) {
+  return backlight_max_scales() ? PBL_DIV_ROUND_UP(intensity * max, 100U) : PBL_MIN(intensity, max);
+}
+
+static uint8_t prv_standard_ramp(uint32_t lux) {
+  return prv_ramp(ModeCurveStandard, lux);
 }
 #endif
 
@@ -230,6 +273,18 @@ static void prv_als_prime_for_interaction(void) {
   }
   pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_als_prime_release_timer,
                               PBL_MSEC(ALS_PRIME_HOLDOFF_MS));
+}
+
+static void prv_als_set_suspended(bool suspended) {
+  if (suspended == s_als_suspended) {
+    return;
+  }
+  s_als_suspended = suspended;
+  if (suspended) {
+    pbl_als_suspend(ALS);
+  } else {
+    pbl_als_resume(ALS);
+  }
 }
 
 static void prv_als_sample(void) {
@@ -295,6 +350,14 @@ uint32_t light_get_ambient_gate_lux(void) {
   return prv_get_als_gate_level();
 }
 
+bool light_can_set_fine_levels(void) {
+#ifdef CONFIG_BACKLIGHT
+  return pbl_backlight_can_dither(BACKLIGHT);
+#else
+  return false;
+#endif
+}
+
 void light_set_dark_threshold(uint32_t threshold) {
 #ifdef CONFIG_ALS
   s_dark_threshold = threshold;
@@ -345,6 +408,22 @@ static void light_timer_callback(struct pbl_work *work) {
   pbl_mutex_unlock(&s_mutex);
 }
 
+uint8_t light_get_auto_intensity(DeviceMode mode, uint32_t lux) {
+  const uint8_t max = backlight_get_intensity();
+#if defined(CONFIG_DYNAMIC_BACKLIGHT) && defined(CONFIG_SHELL_PREFS)
+  // prv_light_allowed() independently rejects wakes above the dark threshold
+  const LightCurve *custom;
+  const ModeCurve curve = device_mode_get_curve(mode, &custom);
+  if (curve == ModeCurveCustom) {
+    return prv_apply_max(light_curve_get_intensity(custom, lux, prv_standard_ramp), max);
+  }
+  if (curve != ModeCurveOff) {
+    return prv_apply_max(prv_ramp(curve, lux), max);
+  }
+#endif
+  return max;
+}
+
 static uint8_t prv_get_user_intensity(void) {
   // low_power_mode backlight intensity (25% of max brightness)
   const uint8_t backlight_low_power_intensity = 25;
@@ -353,38 +432,26 @@ static uint8_t prv_get_user_intensity(void) {
     return backlight_low_power_intensity;
   }
 
-#if defined(CONFIG_DYNAMIC_BACKLIGHT) && defined(CONFIG_SHELL_PREFS)
-  // Dynamic backlight: linear ramp from the mode's floor intensity at 0 lux up
-  // to 100% at the mode's full-brightness lux level, then clamped to user_max.
-  // This keeps the slope independent of the user's brightness preference, so a
-  // user who caps their max at e.g. 60% still hits that cap partway up the ALS
-  // range rather than only at the brightest end. prv_light_allowed()
-  // independently rejects wakes above the dark threshold; paths that bypass it
-  // (app-driven force-on, ambient-sensor pref off) sensibly land at user_max
-  // here.
-  const BacklightDynamicMode mode = backlight_get_dynamic_mode();
-  if (mode != BacklightDynamicMode_Off) {
-    const uint8_t floor_intensity = prv_dynamic_mode_floor_intensity(mode);
-    const uint8_t user_max = backlight_get_intensity();
-    const uint32_t als = prv_get_als_level();
-    const uint32_t full_lux = prv_dynamic_mode_full_lux(mode);
-
-    if (user_max <= floor_intensity) {
-      return user_max;
-    }
-    if (als >= full_lux) {
-      return user_max;
-    }
-    const uint32_t ramped = floor_intensity + ((100 - floor_intensity) * als) / full_lux;
-    return (ramped > user_max) ? user_max : (uint8_t)ramped;
-  }
-#endif
-
-  return backlight_get_intensity();
+  const DeviceMode mode = device_mode_get();
+  const LightCurve *custom;
+  // Reading the sensor takes time
+  const bool needs_lux = (device_mode_get_curve(mode, &custom) != ModeCurveOff);
+  return light_get_auto_intensity(mode, needs_lux ? prv_get_als_level() : 0U);
 }
 
 static uint8_t prv_backlight_get_intensity(void) {
-  switch (device_mode_get_brightness()) {
+  const ModeBrightness brightness = device_mode_get_brightness();
+  uint8_t fixed = (s_preview == LIGHT_PREVIEW_OFF) ? 0U : s_preview;
+  if (fixed == 0U && brightness > ModeBrightnessFixed) {
+    fixed = (uint8_t)(brightness - ModeBrightnessFixed);
+  }
+  if (fixed == 0U && s_lit_in_dark_modes && !backlight_is_enabled()) {
+    return 1;
+  }
+  if (fixed != 0U) {
+    return low_power_is_active() ? PBL_MIN(fixed, prv_get_user_intensity()) : fixed;
+  }
+  switch (brightness) {
     case ModeBrightnessMax:
       return low_power_is_active() ? prv_get_user_intensity() : 100;
     case ModeBrightnessMin:
@@ -397,6 +464,9 @@ static uint8_t prv_backlight_get_intensity(void) {
 
 //! The mode keeps the display dark, whatever asks for light
 static bool prv_mode_is_dark(void) {
+  if (s_preview != 0U) {
+    return s_preview == LIGHT_PREVIEW_OFF;
+  }
   return !s_lit_in_dark_modes && device_mode_get_brightness() == ModeBrightnessOff;
 }
 
@@ -530,18 +600,26 @@ static void prv_change_brightness(uint8_t new_brightness) {
   prv_update_intensity_analytics(scaled_brightness);
 
 #ifdef CONFIG_ALS
-  if (turning_on) {
-    pbl_als_suspend(ALS);
+  if (turning_on && !s_live.on) {
+    prv_als_set_suspended(true);
   }
 #endif
 #ifdef CONFIG_BACKLIGHT
-  int ret = pbl_backlight_set_brightness(BACKLIGHT, scaled_brightness);
+  int ret =
+      s_fine_levels
+          ? pbl_backlight_set_dithered(
+                BACKLIGHT, new_brightness * (uint16_t)CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT)
+          : pbl_backlight_set_brightness(BACKLIGHT, scaled_brightness);
 #else
   int ret = 0;
 #endif
 #ifdef CONFIG_ALS
   if (turning_off) {
-    pbl_als_resume(ALS);
+    prv_als_set_suspended(false);
+  }
+  if (new_brightness != s_current_brightness) {
+    s_live.has_baseline = false;
+    s_live.changed_ticks = pbl_uptime_ticks();
   }
 #endif
   s_current_brightness = new_brightness;
@@ -563,11 +641,11 @@ static void prv_change_brightness(uint8_t new_brightness) {
 }
 
 //! Hardware backlight level a given intensity would produce.
-static uint8_t prv_hw_level(uint8_t intensity) {
+static uint16_t prv_hw_level(uint8_t intensity, bool fine) {
 #ifdef CONFIG_BACKLIGHT
-  return pbl_backlight_get_level(
-      BACKLIGHT,
-      PBL_DIV_ROUND_UP(intensity * (uint16_t)CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT, 100U));
+  const uint16_t scaled = intensity * (uint16_t)CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT;
+  return fine ? pbl_backlight_get_dithered_level(BACKLIGHT, scaled)
+              : pbl_backlight_get_level(BACKLIGHT, PBL_DIV_ROUND_UP(scaled, 100U));
 #else
   return 0U;
 #endif
@@ -585,10 +663,10 @@ static uint8_t prv_build_fade_ladder(uint8_t from, uint8_t *levels) {
 
   const uint8_t step = PBL_DIV_ROUND_UP(from, LIGHT_FADE_MAX_STEPS);
   uint8_t count = 0;
-  uint8_t prev_hw = prv_hw_level(from);
+  uint16_t prev_hw = prv_hw_level(from, s_fine_levels);
 
   for (int16_t candidate = (int16_t)from - step; candidate > 0; candidate -= step) {
-    const uint8_t hw = prv_hw_level((uint8_t)candidate);
+    const uint16_t hw = prv_hw_level((uint8_t)candidate, s_fine_levels);
     if (hw != prev_hw) {
       levels[count++] = (uint8_t)candidate;
       prev_hw = hw;
@@ -654,6 +732,12 @@ static void prv_change_state(BacklightState new_state) {
       break;
   }
 
+#ifdef CONFIG_ALS
+  if (s_live.dark) {
+    new_brightness = 0;
+  }
+#endif
+
   if (s_light_state == LIGHT_STATE_OFF) {
     s_touch_lit = false;
     s_button_lit = false;
@@ -684,19 +768,14 @@ static bool prv_light_allowed(void) {
     return false;
   }
 
-  if (backlight_is_enabled()) {
-    if (backlight_is_ambient_sensor_enabled()) {
-      // If the light is off and it's bright outside, don't allow the light to turn on
-      // (we don't need it!). Grab the mutex here so that the timer state machine doesn't change
-      // the light brightness while we're checking the ambient light levels.
-      bool allowed = !((s_current_brightness == 0) && prv_als_is_light());
-      return allowed;
-    } else {
-      return true;
-    }
-  } else {
-    return false;
+  if (!backlight_is_enabled()) {
+    return s_lit_in_dark_modes;
   }
+
+  // If the light is off and it's bright outside, don't allow the light to turn on
+  // (we don't need it!). Grab the mutex here so that the timer state machine doesn't change
+  // the light brightness while we're checking the ambient light levels.
+  return !backlight_is_ambient_sensor_enabled() || s_current_brightness > 0 || !prv_als_is_light();
 }
 
 void light_init(void) {
@@ -709,6 +788,7 @@ void light_init(void) {
   s_user_controlled_state = false;
   s_touch_holding = false;
   s_touch_lit = false;
+  s_preview = 0;
   s_button_lit = false;
   s_fade_level_count = 0;
   s_fade_level_idx = 0;
@@ -724,6 +804,9 @@ void light_init(void) {
   s_als_cached_ticks = 0;
 
   s_als_primed = false;
+  s_als_suspended = false;
+  s_live.on = false;
+  s_live.dark = false;
 #endif
 }
 
@@ -843,11 +926,194 @@ void light_motion_wake(void) {
 void light_set_lit_in_dark_modes(bool lit) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
   s_lit_in_dark_modes = lit;
-  if (!lit && s_light_state != LIGHT_STATE_OFF && prv_mode_is_dark() &&
-      !prv_button_lights_dark_mode()) {
+  if (!lit && s_light_state != LIGHT_STATE_OFF &&
+      ((prv_mode_is_dark() && !prv_button_lights_dark_mode()) || !backlight_is_enabled())) {
     prv_change_state(LIGHT_STATE_OFF);
   }
   pbl_mutex_unlock(&s_mutex);
+}
+
+void light_set_preview(uint8_t intensity) {
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  const bool changed = (s_preview != intensity);
+  s_preview = intensity;
+  if (intensity == LIGHT_PREVIEW_OFF) {
+    if (s_light_state != LIGHT_STATE_OFF && !s_user_controlled_state) {
+      prv_change_state(LIGHT_STATE_OFF);
+    }
+  } else if (intensity != 0U) {
+    if (s_backlight_allowed && !s_user_controlled_state) {
+      s_touch_lit = false;
+      s_user_lit = true;
+      prv_change_state((s_num_buttons_down > 0) ? LIGHT_STATE_ON : LIGHT_STATE_ON_TIMED);
+    }
+  } else if (changed &&
+             (s_light_state == LIGHT_STATE_ON || s_light_state == LIGHT_STATE_ON_TIMED)) {
+    prv_change_state(s_light_state);
+  }
+  pbl_mutex_unlock(&s_mutex);
+}
+
+#ifdef CONFIG_ALS
+static void prv_live_relight(void) {
+  s_live.dark = false;
+  if (s_light_state == LIGHT_STATE_ON || s_light_state == LIGHT_STATE_ON_TIMED) {
+    prv_change_brightness(prv_backlight_get_intensity());
+  }
+}
+
+static void prv_live_measure(void) {
+  s_live.dark = true;
+  if (s_current_brightness > 0U) {
+    prv_change_brightness(0);
+  } else {
+    s_live.changed_ticks = pbl_uptime_ticks();
+  }
+}
+
+static uint32_t prv_live_correct(uint32_t raw) {
+#if defined(CONFIG_ALS_SCREEN_COMPENSATION) && defined(CONFIG_SHELL_PREFS)
+  return als_compensation_correct(raw);
+#else
+  return raw;
+#endif
+}
+
+static void prv_live_sample(void) {
+  uint32_t raw;
+  if (pbl_ticks_to_ms(pbl_uptime_ticks() - s_live.changed_ticks) < LIVE_SETTLE_MS ||
+      pbl_als_read(ALS, &raw) != 0) {
+    return;
+  }
+  if (s_current_brightness == 0U) {
+    s_live.level = prv_live_correct(raw);
+    s_live.has_level = true;
+    if (s_live.dark) {
+      prv_live_relight();
+    }
+  } else if (!s_live.has_baseline) {
+    s_live.has_baseline = true;
+    s_live.baseline = raw;
+    s_live.dark_level = s_live.level;
+  } else if (raw >= s_live.baseline) {
+    s_live.level = s_live.dark_level + prv_live_correct(raw - s_live.baseline);
+  } else {
+    const uint32_t change = prv_live_correct(s_live.baseline - raw);
+    s_live.level = s_live.dark_level - PBL_MIN(change, s_live.dark_level);
+  }
+}
+#endif
+
+void light_set_live_ambient(bool on) {
+#ifdef CONFIG_ALS
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  if (on && !s_live.on) {
+    pbl_als_prime(ALS);
+    s_live.on = true;
+    s_live.has_level = false;
+    prv_als_set_suspended(false);
+    prv_live_measure();
+  } else if (!on && s_live.on) {
+    s_live.on = false;
+    if (s_live.has_level) {
+      // The light stays on for now, with this level
+      s_als_cached_level = pbl_als_to_lux(ALS, s_live.level);
+    }
+    if (s_live.dark) {
+      prv_live_relight();
+    }
+    prv_als_set_suspended(s_current_brightness > 0U);
+    pbl_als_release(ALS);
+  }
+  pbl_mutex_unlock(&s_mutex);
+#endif
+}
+
+void light_measure_live_ambient(void) {
+#ifdef CONFIG_ALS
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  if (s_live.on) {
+    prv_live_measure();
+  }
+  pbl_mutex_unlock(&s_mutex);
+#endif
+}
+
+bool light_get_live_ambient(uint32_t *lux) {
+  bool valid = false;
+#ifdef CONFIG_ALS
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  if (s_live.on) {
+    prv_live_sample();
+    valid = s_live.has_level && !s_live.dark;
+    *lux = pbl_als_to_lux(ALS, s_live.level);
+  }
+  pbl_mutex_unlock(&s_mutex);
+#endif
+  return valid;
+}
+
+void light_set_fine_levels(bool enable) {
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  enable = enable && light_can_set_fine_levels();
+  if (enable != s_fine_levels) {
+    s_fine_levels = enable;
+    if (s_current_brightness > 0U) {
+      prv_change_brightness(s_current_brightness);
+    }
+  }
+  pbl_mutex_unlock(&s_mutex);
+}
+
+uint8_t light_get_output_percent(uint8_t intensity) {
+  const uint16_t max = prv_hw_level(100U, s_fine_levels);
+  return max ? (uint8_t)((prv_hw_level(intensity, s_fine_levels) * 100U + max / 2U) / max) : 0U;
+}
+
+static void prv_spread_levels(uint8_t *levels, uint8_t count) {
+  for (uint8_t i = 0; i < count; i++) {
+    levels[i] = (uint8_t)((i + 1U) * 100U / count);
+  }
+}
+
+uint8_t light_get_hardware_levels(uint8_t *levels, uint8_t max_levels) {
+  uint8_t count = 0;
+  for (uint8_t intensity = 1; intensity <= 100U; intensity++) {
+    // The last intensity of each hardware level
+    if (intensity == 100U ||
+        prv_hw_level(intensity, false) != prv_hw_level(intensity + 1U, false)) {
+      if (count == max_levels) {
+        // More than asked for
+        prv_spread_levels(levels, max_levels);
+        return max_levels;
+      }
+      levels[count++] = intensity;
+    }
+  }
+  if (s_fine_levels) {
+    // The fine level at each of them
+    prv_spread_levels(levels, count);
+  }
+  return count;
+}
+
+uint8_t light_get_levels(uint8_t *levels, uint8_t max_levels) {
+  if (!s_fine_levels) {
+    return light_get_hardware_levels(levels, PBL_MIN(max_levels, LIGHT_MAX_COARSE_LEVELS));
+  }
+  uint8_t count = 0;
+  for (uint8_t intensity = 1; intensity <= 100U; intensity++) {
+    // What a fine level gives is also an intensity that selects it
+    const uint8_t percent = light_get_output_percent(intensity);
+    if (count == 0U || percent != levels[count - 1U]) {
+      if (count == max_levels) {
+        prv_spread_levels(levels, max_levels);
+        return max_levels;
+      }
+      levels[count++] = percent;
+    }
+  }
+  return count;
 }
 
 bool light_set_raised(bool raised) {
@@ -916,6 +1182,8 @@ void light_enable_respect_settings(bool enable) {
 
 void light_reset_user_controlled_by_task(PebbleTask task) {
   if (task == PebbleTask_App) {
+    light_set_live_ambient(false);
+    light_set_preview(0);
     light_set_lit_in_dark_modes(false);
   }
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
@@ -1029,18 +1297,6 @@ void light_toggle_ambient_sensor_enabled(void) {
   }
   pbl_mutex_unlock(&s_mutex);
 }
-
-#ifdef CONFIG_DYNAMIC_BACKLIGHT
-void light_set_dynamic_mode(BacklightDynamicMode mode) {
-  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
-  backlight_set_dynamic_mode(mode);
-  // Briefly turn the light on so the user sees the new mode's brightness.
-  if (prv_light_allowed()) {
-    prv_change_state(LIGHT_STATE_ON_TIMED);
-  }
-  pbl_mutex_unlock(&s_mutex);
-}
-#endif
 
 void light_allow(bool allowed) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);

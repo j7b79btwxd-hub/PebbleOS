@@ -9,19 +9,23 @@
 #include <pbl/util/trig.h>
 
 #include <pebble/applib/app.h>
+#include <pebble/applib/app_launch_reason.h>
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/applib/tick_timer_service.h>
 #include <pebble/applib/touch_service.h>
 #include <pebble/applib/ui/vibes.h>
+#include <pebble/apps/system/auto_curve.h>
+#include <pebble/apps/system/brightness_slider.h>
 #include <pebble/apps/system/control_center.h>
-#include <pebble/apps/system/launcher/launcher.h>
 #include <pebble/apps/system/lock_app.h>
+#include <pebble/apps/system_app_ids.h>
 #include <pebble/graphics/ui/input.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/pebble_process_md.h>
+#include <pebble/process_management/process_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/battery/battery_state.h>
 #include <pebble/services/clock.h>
@@ -29,6 +33,7 @@
 #include <pebble/services/light.h>
 #include <pebble/services/lock.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
+#include <pebble/services/touch/edge_swipe.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
@@ -286,10 +291,10 @@ static void prv_draw_battery(GContext *ctx, const GRect *bounds) {
   const uint8_t percent = battery_get_charge_state().charge_percent;
   char label[8];
   snprintf(label, sizeof(label), "%u%%", percent);
-  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
-  const GSize text = graphics_text_layout_get_max_used_size(ctx, label, font, GRect(0, 0, 60, 18),
-                                                            GTextOverflowModeTrailingEllipsis,
-                                                            GTextAlignmentLeft, nullptr);
+  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  const GSize text = graphics_text_layout_get_max_used_size(
+      ctx, label, font, GRect(0, 0, 60, TIME_H), GTextOverflowModeTrailingEllipsis,
+      GTextAlignmentLeft, nullptr);
   // The battery and its level, centered together
   const int16_t icon_w = 22;
   const int16_t x = (bounds->size.w - icon_w - 5 - text.w) / 2;
@@ -300,7 +305,7 @@ static void prv_draw_battery(GContext *ctx, const GRect *bounds) {
   graphics_fill_rect(ctx, &GRect(x + icon_w - 2, y + 7, 2, 5));
   graphics_fill_rect(ctx, &GRect(x + 2, y + 6, (int16_t)((icon_w - 6) * percent / 100), 7));
   graphics_context_set_text_color(ctx, GColorWhite);
-  graphics_draw_text(ctx, label, font, GRect(x + icon_w + 5, y - 1, text.w + 1, 18),
+  graphics_draw_text(ctx, label, font, GRect(x + icon_w + 5, y - 3, text.w + 1, TIME_H),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
 }
 
@@ -366,27 +371,74 @@ static void prv_set(ModeSetting setting, uint8_t value) {
   device_mode_set_setting(s_edited_mode, setting, value);
 }
 
+static bool prv_brightness_is_auto(void) {
+  return backlight_is_enabled() && prv_get(ModeSettingBrightness) == ModeBrightnessAuto;
+}
+
+//! @return The intensity, in percent, or 0 for a dark display
+static uint8_t prv_brightness_intensity(void) {
+  const uint8_t value = backlight_is_enabled() ? prv_get(ModeSettingBrightness) : ModeBrightnessOff;
+  switch (value) {
+    case ModeBrightnessAuto:
+      return backlight_get_intensity();
+    case ModeBrightnessMax:
+      return 100;
+    case ModeBrightnessMin:
+      return 1;
+    case ModeBrightnessOff:
+      return 0;
+    default:
+      return value - ModeBrightnessFixed;
+  }
+}
+
 static const char *prv_brightness_value(void) {
-  static const char *const s_names[ModeBrightnessCount] = {
-    [ModeBrightnessAuto] = "Auto",
-    [ModeBrightnessMax] = "Max",
-    [ModeBrightnessMin] = "Min",
-    [ModeBrightnessOff] = "Off",
-  };
-  return s_names[backlight_is_enabled() ? prv_get(ModeSettingBrightness) : ModeBrightnessOff];
+  static char s_value[8];
+  const uint8_t intensity = prv_brightness_intensity();
+  if (prv_brightness_is_auto()) {
+    return "Auto";
+  }
+  if (intensity == 0) {
+    return "Off";
+  }
+  snprintf(s_value, sizeof(s_value), "%u%%", brightness_slider_get_percent(intensity));
+  return s_value;
+}
+
+static void prv_brightness_save(uint8_t intensity, bool is_auto) {
+  if (!backlight_is_enabled() && (is_auto || intensity > 0)) {
+    // It was off for every mode, from the settings
+    backlight_set_enabled(true);
+  }
+  prv_set(ModeSettingBrightness, is_auto          ? ModeBrightnessAuto
+                                 : intensity == 0 ? ModeBrightnessOff
+                                                  : ModeBrightnessFixed + intensity);
 }
 
 static void prv_brightness_change(void) {
-  if (!backlight_is_enabled()) {
-    // Off for every mode, from the settings
-    backlight_set_enabled(true);
-    prv_set(ModeSettingBrightness, ModeBrightnessAuto);
-  } else {
-    prv_set(ModeSettingBrightness, (prv_get(ModeSettingBrightness) + 1) % ModeBrightnessCount);
-  }
-  // Show the new brightness
-  light_enable_interaction(true);
+  static const BrightnessSliderConfig s_config = {
+    .save = prv_brightness_save,
+    .has_auto = true,
+    .has_off = true,
+  };
+  brightness_slider_push("Brightness", nullptr, prv_brightness_intensity(),
+                         prv_brightness_is_auto(), &s_config);
 }
+
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+static const char *prv_curve_label(void) {
+  return "Auto curve";
+}
+
+static const char *prv_curve_value(void) {
+  return prv_brightness_is_auto() ? auto_curve_get_name(device_mode_get_curve_choice(s_edited_mode))
+                                  : "Not used";
+}
+
+static void prv_curve_change(void) {
+  auto_curve_menu_push(s_edited_mode);
+}
+#endif
 
 #ifdef CONFIG_SENSOR_ACCEL
 //! The gesture is chosen in the settings
@@ -454,6 +506,9 @@ static void prv_dark_mode_change(void) {
 
 static const QuickSetting s_screen_settings[] = {
   {prv_brightness_label, prv_brightness_value, prv_brightness_change},
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+  {prv_curve_label, prv_curve_value, prv_curve_change},
+#endif
 #ifdef CONFIG_SENSOR_ACCEL
   {prv_wake_label, prv_wake_value, prv_wake_change},
 #endif
@@ -688,9 +743,22 @@ static void prv_minute_tick([[maybe_unused]] struct pbl_tm *tick_time,
   layer_mark_dirty(&data->layer);
 }
 
+static bool prv_back_closes(void) {
+  return app_launch_reason() == APP_LAUNCH_USER &&
+         process_manager_get_current_process_args() == EDGE_SWIPE_LAUNCH_ARGS;
+}
+
+static void prv_close(void) {
+  app_window_stack_pop_all(false /* animated */);
+}
+
 static void prv_go_back(void) {
+  if (prv_back_closes()) {
+    prv_close();
+    return;
+  }
   // Back alternates between the launcher and the control center
-  app_manager_put_launch_system_app(launcher_menu_app_get_app_info());
+  app_manager_put_launch_app_event(&(AppLaunchEventConfig){.id = APP_ID_LAUNCHER_MENU});
 }
 
 static void prv_click_back([[maybe_unused]] ClickRecognizerRef recognizer,
@@ -734,7 +802,19 @@ static void prv_tap(GPoint point, void *context) {
 static void prv_swipe(SwipeDirection direction, [[maybe_unused]] void *context) {
   if (direction == SwipeDirection_Right) {
     prv_go_back();
+  } else if (direction == SwipeDirection_Left) {
+    // It is on the left of the watchface and the launcher
+    prv_close();
   }
+}
+
+// Not over the popups
+static void prv_window_appear([[maybe_unused]] Window *window) {
+  edge_swipe_set_app_edges(EdgeSwipeEdge_Right);
+}
+
+static void prv_window_disappear([[maybe_unused]] Window *window) {
+  edge_swipe_set_app_edges(EdgeSwipeEdge_None);
 }
 
 /////////////////////
@@ -743,10 +823,14 @@ static void prv_swipe(SwipeDirection direction, [[maybe_unused]] void *context) 
 static void prv_init(void) {
   ControlCenterData *data = app_zalloc_check(sizeof(*data));
   app_state_set_user_data(data);
-  data->focus = TileModes;
+  data->focus = TileLock;
 
   Window *window = &data->window;
   window_init(window, WINDOW_NAME("Control Center"));
+  window_set_window_handlers(window, &(WindowHandlers){
+                                       .appear = prv_window_appear,
+                                       .disappear = prv_window_disappear,
+                                     });
   // Opening the control center lights the screen, so the mode can be seen and changed in any mode
   // The way out of a mode that keeps the display dark
   light_set_lit_in_dark_modes(true);

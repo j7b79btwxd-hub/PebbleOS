@@ -33,6 +33,7 @@
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/app_run_state.h>
 #include <pebble/process_management/process_manager.h>
+#include <pebble/process_management/recent_apps.h>
 #include <pebble/process_management/worker_manager.h>
 #include <pebble/services/accel_manager.h>
 #include <pebble/services/battery/battery_charger.h>
@@ -55,6 +56,7 @@
 #include <pebble/services/mic_stream.h>
 #endif
 #ifdef CONFIG_TOUCH
+#include <pebble/services/touch/edge_swipe.h>
 #include <pebble/services/touch/touch.h>
 #include <pebble/services/touch/touch_session.h>
 #endif
@@ -77,6 +79,7 @@
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/shell_event_loop.h>
+#include <pebble/shell/system_shell.h>
 #include <pebble/system/die.h>
 
 static const uint32_t FORCE_QUIT_HOLD_MS = 1500;
@@ -168,6 +171,39 @@ static void prv_map_touch_to_app_framebuffer(TouchEvent *touch) {
   touch->x = (int16_t)PBL_CLAMP(x, 0, app_size.w - 1);
   touch->y = (int16_t)PBL_CLAMP(y, 0, app_size.h - 1);
 }
+
+//! @return True if the touch belongs to a swipe from an edge, and not to the app
+static bool prv_handle_edge_swipe([[maybe_unused]] const TouchEvent *touch,
+                                  [[maybe_unused]] bool app_masked) {
+#ifdef CONFIG_TOUCH_EDGE_SWIPES
+  uint8_t edges = EdgeSwipeEdge_None;
+  if (!app_masked && !touch->non_navigational && touch_nav_enabled() && !low_power_is_active()) {
+    edges = app_manager_is_watchface_running()
+                ? (EdgeSwipeEdge_Top | EdgeSwipeEdge_Left | EdgeSwipeEdge_Bottom)
+                : edge_swipe_get_app_edges();
+  }
+  const EdgeSwipeResult result = edge_swipe_handle_touch(touch, edges);
+  if (result == EdgeSwipeResult_Pass) {
+    return false;
+  }
+  if (result != EdgeSwipeResult_Swallow) {
+    // A touchdown that does not navigate makes the app drop the gesture it follows
+    const TouchEvent cancel = {
+      .type = TouchEvent_Touchdown,
+      .non_navigational = true,
+      .x = touch->x,
+      .y = touch->y,
+    };
+    touch_deliver(&cancel, app_masked);
+  }
+  if (result == EdgeSwipeResult_Complete) {
+    shell_handle_edge_swipe(edge_swipe_get_edge());
+  }
+  return true;
+#else
+  return false;
+#endif
+}
 #endif
 
 static void prv_motion_backlight_shake(void *data, void *context) {
@@ -252,6 +288,9 @@ static void prv_touch_raw(void *data, void *context) {
   const bool app_masked = compositor_is_animating() || is_modal_focused;
   // Stamp on every event so the whole gesture carries the Touchdown latch.
   touch_wake_gate_stamp(&touch, gate);
+  if (prv_handle_edge_swipe(&touch, app_masked)) {
+    return;
+  }
   if (!is_modal_focused && !app_manager_is_watchface_running()) {
     prv_map_touch_to_app_framebuffer(&touch);
   }
@@ -328,6 +367,7 @@ static void launcher_force_quit_app(void *data) {
   }
 
   PBL_LOG_DBG("Force killing app.");
+  recent_apps_restore_held_place();
   app_manager_force_quit_to_launcher();
 }
 
@@ -352,6 +392,7 @@ void launcher_handle_button(void *data) {
             ProcessAppRunLevelNormal) {
       // Start timer for force-quitting app
       s_force_quit_was_cancelled = false;
+      recent_apps_hold_place();
       pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_back_hold_timer,
                                   PBL_MSEC(FORCE_QUIT_HOLD_MS));
     }

@@ -165,6 +165,7 @@ pebble_unit_test(test_compass_cal
 
 pebble_unit_test(test_light
   SOURCES
+    pebble/apps/common/services/light/light_curve.c
     pebble/apps/common/services/light/service.c
     subsys/cron/cron.c
     tests/unit/support/fakes/fake_rtc.c
@@ -172,6 +173,7 @@ pebble_unit_test(test_light
   MODULES time
   DEFINES
     CONFIG_BACKLIGHT_HAS_COLOR
+    CONFIG_DYNAMIC_BACKLIGHT
     CONFIG_ALS_SCREEN_COMPENSATION
     CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT=25
     CONFIG_SERVICE_LIGHT_DARK_THRESHOLD=0
@@ -181,6 +183,11 @@ pebble_unit_test(test_light
 
 pebble_unit_test(test_device_mode
   SOURCES pebble/apps/common/services/light/device_mode.c
+  DEFINES CONFIG_DYNAMIC_BACKLIGHT
+)
+
+pebble_unit_test(test_light_curve
+  SOURCES pebble/apps/common/services/light/light_curve.c
 )
 
 pebble_unit_test(test_als_screen_compensation
@@ -557,6 +564,12 @@ pebble_unit_test(test_touch
   FUZZ
 )
 
+pebble_unit_test(test_edge_swipe
+  SOURCES
+    pebble/apps/common/services/touch/edge_swipe.c
+  DEFINES CONFIG_TOUCH_EDGE_SWIPES
+)
+
 pebble_unit_test(test_touch_session
   SOURCES
     pebble/apps/common/services/touch/touch_session.c
@@ -851,4 +864,25 @@ pebble_unit_test(test_mfg_serials
 pebble_unit_test(test_raise
   SOURCES
     pebble/apps/common/services/light/raise_core.c
+)
+
+pebble_unit_test(test_pin_entry
+  SOURCES
+    pebble/apps/common/services/lock/lock_core.c
+    pebble/apps/common/services/lock/lock_state.c
+  DEFINES CONFIG_SERVICE_LOCK
+)
+
+pebble_unit_test(test_recent_apps
+  MODULES graphics png pfs rand
+  SOURCES
+    pebble/apps/common/process_management/recent_apps.c
+    tests/unit/support/fakes/fake_pfs.c
+)
+
+pebble_unit_test(test_launch_history
+  MODULES graphics png pfs rand
+  SOURCES
+    pebble/apps/common/process_management/launch_history.c
+    tests/unit/support/fakes/fake_pfs.c
 )
