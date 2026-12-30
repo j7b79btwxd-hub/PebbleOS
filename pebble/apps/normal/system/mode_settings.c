@@ -12,6 +12,7 @@
 #include <pebble/applib/ui/vibes.h>
 #include <pebble/apps/system/auto_curve.h>
 #include <pebble/apps/system/brightness_slider.h>
+#include <pebble/apps/system/dark_mode_hours.h>
 #include <pebble/apps/system/mode_settings.h>
 #include <pebble/services/light.h>
 #include <pebble/shell/prefs.h>
@@ -27,6 +28,8 @@ typedef struct {
   //! Without these, the setting is On or Off
   const char *(*get_value)(void);
   void (*change)(void);
+  //! Optional, for an item that depends on another one
+  bool (*is_shown)(void);
   ModeSetting setting;
 } Item;
 
@@ -178,6 +181,20 @@ static void prv_dark_mode_change(void) {
                             (dark_mode == DarkModeScheduled) ? DarkModeOff : dark_mode + 1);
 }
 
+static bool prv_dark_hours_are_shown(void) {
+  return device_mode_get_dark_mode(s_edited_mode) == DarkModeScheduled;
+}
+
+static const char *prv_dark_hours_value(void) {
+  static char s_hours[32];
+  dark_mode_hours_format(s_edited_mode, s_hours, sizeof(s_hours));
+  return s_hours;
+}
+
+static void prv_dark_hours_change(void) {
+  dark_mode_hours_push(s_edited_mode);
+}
+
 static const Item s_screen_items[] = {
   {.label = "Brightness", .get_value = prv_brightness_value, .change = prv_brightness_change},
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
@@ -185,6 +202,8 @@ static const Item s_screen_items[] = {
 #endif
   {.label = "Light timeout", .get_value = prv_light_time_value, .change = prv_light_time_change},
   {s_line, "Dark mode", .get_value = prv_dark_mode_value, .change = prv_dark_mode_change},
+  {s_line, "Hours", .get_value = prv_dark_hours_value, .change = prv_dark_hours_change,
+   .is_shown = prv_dark_hours_are_shown},
 #ifdef CONFIG_TOUCH
   {s_line, "Touch", .setting = ModeSettingTouch},
 #endif
@@ -260,24 +279,42 @@ static const Item s_noise_items[] = {
 #endif
 };
 
+static uint16_t prv_get_count(void *context) {
+  const Page *page = context;
+  uint16_t count = 0;
+  for (uint16_t i = 0; i < page->count; i++) {
+    count += !page->items[i].is_shown || page->items[i].is_shown();
+  }
+  return count;
+}
+
+//! @param index Among the items that are shown
+static const Item *prv_get_item(uint16_t index, void *context) {
+  const Item *item = ((const Page *)context)->items;
+  while ((item->is_shown && !item->is_shown()) || index-- > 0) {
+    item++;
+  }
+  return item;
+}
+
 static const char *prv_get_label(uint16_t index, void *context) {
-  const Item *item = &((const Page *)context)->items[index];
+  const Item *item = prv_get_item(index, context);
   return item->get_label ? item->get_label() : item->label;
 }
 
 static const char *prv_get_value(uint16_t index, void *context) {
-  const Item *item = &((const Page *)context)->items[index];
+  const Item *item = prv_get_item(index, context);
   return item->get_value ? item->get_value() : prv_on_off(prv_get(item->setting));
 }
 
 static const char *prv_get_header(uint16_t index, void *context) {
-  const Item *items = ((const Page *)context)->items;
-  const bool same = (index > 0) && items[index].group == items[index - 1].group;
-  return same ? nullptr : items[index].group;
+  const char *group = prv_get_item(index, context)->group;
+  const bool same = (index > 0) && group == prv_get_item(index - 1, context)->group;
+  return same ? nullptr : group;
 }
 
 static bool prv_select(uint16_t index, void *context) {
-  const Item *item = &((const Page *)context)->items[index];
+  const Item *item = prv_get_item(index, context);
   if (item->change) {
     item->change();
   } else {
@@ -344,6 +381,7 @@ static void prv_push(DeviceMode mode, const Page *page) {
     .get_value = prv_get_value,
     .get_header = prv_get_header,
     .select = prv_select,
+    .get_count = prv_get_count,
   };
   static const KinoReelImpl s_icon_impl = {
     .reel_type = KinoReelTypeCustom,

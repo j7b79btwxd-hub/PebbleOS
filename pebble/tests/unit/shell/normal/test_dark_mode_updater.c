@@ -19,7 +19,7 @@
 
 static DeviceMode s_device_mode;
 static DarkMode s_dark_modes[DeviceModeCount];
-static DarkModeSchedule s_schedule;
+static DarkModeSchedule s_schedules[DeviceModeCount];
 
 DeviceMode device_mode_get(void) {
   return s_device_mode;
@@ -29,8 +29,8 @@ DarkMode device_mode_get_dark_mode(DeviceMode mode) {
   return s_dark_modes[mode];
 }
 
-void shell_prefs_get_dark_mode_schedule(DarkModeSchedule *schedule_out) {
-  *schedule_out = s_schedule;
+void device_mode_get_dark_mode_schedule(DeviceMode mode, DarkModeSchedule *schedule_out) {
+  *schedule_out = s_schedules[mode];
 }
 
 static bool s_theme_dark;
@@ -96,7 +96,9 @@ PBL_TEST_SETUP(dark_mode_updater) {
   fake_rtc_init(0, 0);
   s_device_mode = DeviceModeNormal;
   memset(s_dark_modes, 0, sizeof(s_dark_modes));
-  s_schedule = (DarkModeSchedule){.from_hour = 19, .from_minute = 0, .to_hour = 7};
+  for (DeviceMode mode = 0; mode < DeviceModeCount; mode++) {
+    s_schedules[mode] = (DarkModeSchedule){.from_hour = 19, .from_minute = 0, .to_hour = 7};
+  }
   s_theme_dark = false;
   s_num_events = 0;
 }
@@ -203,7 +205,8 @@ PBL_TEST(dark_mode_updater, schedule_change_applies_right_away) {
   dark_mode_updater_init();
   pbl_test_assert(!s_theme_dark);
 
-  s_schedule = (DarkModeSchedule){.from_hour = 11, .from_minute = 30, .to_hour = 13};
+  s_schedules[DeviceModeNormal] =
+      (DarkModeSchedule){.from_hour = 11, .from_minute = 30, .to_hour = 13};
   dark_mode_updater_prefs_changed();
   pbl_test_assert(s_theme_dark);
   pbl_test_assert_eq(s_num_events, 1);
@@ -232,4 +235,20 @@ PBL_TEST(dark_mode_updater, follows_the_device_mode) {
   s_subscriber->fn(nullptr, nullptr);
   pbl_test_assert(!s_theme_dark);
   pbl_test_assert(!prv_follows_minutes());
+}
+
+PBL_TEST(dark_mode_updater, each_mode_has_its_schedule) {
+  prv_set_time(12, 0);
+  s_dark_modes[DeviceModeNormal] = DarkModeScheduled;
+  s_dark_modes[DeviceModeQuiet] = DarkModeScheduled;
+  s_schedules[DeviceModeQuiet] = (DarkModeSchedule){.from_hour = 11, .to_hour = 13};
+  dark_mode_updater_init();
+  pbl_test_assert(!s_theme_dark);
+
+  s_device_mode = DeviceModeQuiet;
+  s_subscriber->fn(nullptr, nullptr);
+  pbl_test_assert(s_theme_dark);
+
+  prv_fire_minute(13, 0);
+  pbl_test_assert(!s_theme_dark);
 }

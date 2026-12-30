@@ -42,6 +42,8 @@ static struct {
   uint8_t replaced; //!< setting that Custom replaces in Normal, until the phone changes it
 } s_curves;
 static LightCurve s_custom_curves[DeviceModeCount];
+//! from_hour is SETTING_DEFAULT if not set. Normal is in the shell prefs.
+static DarkModeSchedule s_dark_hours[DeviceModeCount];
 static bool s_ready;
 
 // Quiet is never stored: it comes from Quiet Time. Stored modes are Normal, Theater or Sleep.
@@ -96,6 +98,9 @@ void device_mode_init(void) {
     memset(s_dark_modes, SETTING_DEFAULT, sizeof(s_dark_modes));
   }
   prv_load_curves();
+  if (!device_mode_store_get(DARK_HOURS_KEY, s_dark_hours, sizeof(s_dark_hours))) {
+    memset(s_dark_hours, SETTING_DEFAULT, sizeof(s_dark_hours));
+  }
   s_ready = true;
   prv_store(DeviceModeNormal);
   if (do_not_disturb_is_manually_enabled()) {
@@ -454,6 +459,25 @@ ModeCurve device_mode_get_curve(DeviceMode mode, const LightCurve **custom) {
   }
   *custom = &s_custom_curves[mode];
   return device_mode_get_curve_choice(mode);
+}
+
+void device_mode_get_dark_mode_schedule(DeviceMode mode, DarkModeSchedule *schedule_out) {
+  if (mode != DeviceModeNormal && s_dark_hours[mode].from_hour != SETTING_DEFAULT) {
+    *schedule_out = s_dark_hours[mode];
+    return;
+  }
+  // Normal shares it with the phone
+  shell_prefs_get_dark_mode_schedule(schedule_out);
+}
+
+void device_mode_set_dark_mode_schedule(DeviceMode mode, const DarkModeSchedule *schedule) {
+  if (mode == DeviceModeNormal) {
+    shell_prefs_set_dark_mode_schedule(schedule);
+    return;
+  }
+  s_dark_hours[mode] = *schedule;
+  device_mode_store_set(DARK_HOURS_KEY, s_dark_hours, sizeof(s_dark_hours));
+  device_mode_changed();
 }
 
 ModeBrightness device_mode_get_brightness(void) {

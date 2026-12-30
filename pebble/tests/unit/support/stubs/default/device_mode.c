@@ -59,6 +59,14 @@ ModeCurve PBL_WEAK device_mode_get_curve(DeviceMode mode, const LightCurve **cus
   return ModeCurveOff;
 }
 
+void PBL_WEAK device_mode_get_dark_mode_schedule(DeviceMode mode, DarkModeSchedule *schedule_out) {
+  *schedule_out = (DarkModeSchedule){.from_hour = 19, .to_hour = 7};
+}
+
+void PBL_WEAK device_mode_set_dark_mode_schedule(DeviceMode mode,
+                                                 const DarkModeSchedule *schedule) {
+}
+
 ModeBrightness PBL_WEAK device_mode_get_brightness(void) {
   return ModeBrightnessAuto;
 }

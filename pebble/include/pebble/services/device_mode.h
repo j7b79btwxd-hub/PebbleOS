@@ -113,7 +113,6 @@ void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms);
 //! Dark mode in a mode. Until it is set, it is on in Theater and Sleep, and the same as Normal in
 //! Quiet.
 DarkMode device_mode_get_dark_mode(DeviceMode mode);
-//! The schedule times are shared by all modes.
 void device_mode_set_dark_mode(DeviceMode mode, DarkMode dark_mode);
 
 //! How Auto follows the ambient light
@@ -140,6 +139,10 @@ void device_mode_set_custom_curve(DeviceMode mode, const LightCurve *curve);
 //! @param custom Set to the curve to use with ModeCurveCustom
 //! @return The curve that Auto uses in a mode, never ModeCurveSame
 ModeCurve device_mode_get_curve(DeviceMode mode, const LightCurve **custom);
+
+//! The hours that DarkModeScheduled uses in a mode. The same as Normal until they are set.
+void device_mode_get_dark_mode_schedule(DeviceMode mode, DarkModeSchedule *schedule_out);
+void device_mode_set_dark_mode_schedule(DeviceMode mode, const DarkModeSchedule *schedule);
 
 //! @return The brightness of the current mode
 ModeBrightness device_mode_get_brightness(void);

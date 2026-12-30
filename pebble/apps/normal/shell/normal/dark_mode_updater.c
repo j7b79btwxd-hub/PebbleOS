@@ -26,12 +26,13 @@ bool dark_mode_schedule_is_active(const DarkModeSchedule *schedule, int minute_o
 }
 
 static bool prv_is_dark(void) {
-  switch (device_mode_get_dark_mode(device_mode_get())) {
+  const DeviceMode mode = device_mode_get();
+  switch (device_mode_get_dark_mode(mode)) {
     case DarkModeOn:
       return true;
     case DarkModeScheduled: {
       DarkModeSchedule schedule;
-      shell_prefs_get_dark_mode_schedule(&schedule);
+      device_mode_get_dark_mode_schedule(mode, &schedule);
       struct pbl_tm now;
       clock_get_time_tm(&now);
       return dark_mode_schedule_is_active(&schedule, now.tm_hour * PBL_MIN_PER_HOUR + now.tm_min);

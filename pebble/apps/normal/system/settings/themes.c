@@ -3,7 +3,6 @@
 
 #include "themes.h"
 
-#include "dark_mode_menu.h"
 #include "window.h"
 
 #include <pbl/i18n/i18n.h>
@@ -22,7 +21,6 @@
 
 typedef struct SettingsThemesData {
   SettingsCallbacks callbacks;
-  DarkModeMenu dark_mode_menu;
 } SettingsThemesData;
 
 static const char *s_color_names[ACCENT_COLOR_COUNT];
@@ -106,7 +104,6 @@ static OptionMenu *prv_push_color_menu(void) {
 }
 
 typedef enum {
-  ThemesItemDarkHours,
 #if PBL_COLOR
   // Accent colors need a color display
   ThemesItemAccent,
@@ -116,10 +113,7 @@ typedef enum {
 } ThemesItem;
 
 static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
-  SettingsThemesData *data = (SettingsThemesData *)context;
-  if (row == ThemesItemDarkHours) {
-    dark_mode_menu_schedule_push(&data->dark_mode_menu);
-  } else if (row == ThemesItemSeparator) {
+  if (row == ThemesItemSeparator) {
     shell_prefs_set_rounded_separator(!shell_prefs_get_rounded_separator());
     settings_menu_mark_dirty(SettingsMenuItemThemes);
   } else {
@@ -131,13 +125,7 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
                             uint16_t row, bool selected) {
   const char *title = nullptr;
   const char *subtitle = nullptr;
-  char time_buf[32];
-  if (row == ThemesItemDarkHours) {
-    // Used by the modes with a dark mode on Schedule
-    title = pbl_i18n_noop("Dark Mode Hours");
-    dark_mode_menu_format_schedule(time_buf, sizeof(time_buf));
-    subtitle = time_buf;
-  } else if (row == ThemesItemSeparator) {
+  if (row == ThemesItemSeparator) {
     title = pbl_i18n_noop("Menu Separator");
     subtitle =
         shell_prefs_get_rounded_separator() ? pbl_i18n_noop("Rounded") : pbl_i18n_noop("Straight");
@@ -156,8 +144,6 @@ static uint16_t prv_num_rows_cb(SettingsCallbacks *context) {
 }
 
 static void prv_deinit_cb(SettingsCallbacks *context) {
-  SettingsThemesData *data = (SettingsThemesData *)context;
-  dark_mode_menu_deinit(&data->dark_mode_menu);
   pbl_i18n_free_all(context);
   app_free(context);
 }
@@ -172,8 +158,6 @@ static Window *prv_create_color_menu(void) {
       .num_rows = prv_num_rows_cb,
     },
   };
-  dark_mode_menu_init(&data->dark_mode_menu, SettingsMenuItemThemes,
-                      shell_prefs_get_theme_highlight_color);
   return settings_window_create(SettingsMenuItemThemes, &data->callbacks);
 }
 
