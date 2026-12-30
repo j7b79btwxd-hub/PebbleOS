@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include "../settings/system.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -15,11 +17,9 @@
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/applib/tick_timer_service.h>
 #include <pebble/applib/touch_service.h>
-#include <pebble/applib/ui/vibes.h>
-#include <pebble/apps/system/auto_curve.h>
-#include <pebble/apps/system/brightness_slider.h>
 #include <pebble/apps/system/control_center.h>
 #include <pebble/apps/system/lock_app.h>
+#include <pebble/apps/system/mode_settings.h>
 #include <pebble/apps/system_app_ids.h>
 #include <pebble/graphics/ui/input.h>
 #include <pebble/graphics/ui/window_private.h>
@@ -32,7 +32,6 @@
 #include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/services/lock.h>
-#include <pebble/services/notifications/alerts_preferences_private.h>
 #include <pebble/services/touch/edge_swipe.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
@@ -57,7 +56,7 @@
 
 typedef enum {
   TileLock,
-  TileReboot,
+  TilePower,
   TileModes,
   TileScreen,
   TileNoise,
@@ -69,17 +68,13 @@ typedef struct {
   Layer layer;
   TapArea tap_area;
   Tile focus;
-  bool confirm_reboot; //!< Reboot was pressed once
 } ControlCenterData;
 
-static const struct {
-  DeviceMode mode;
-  const char *name;
-} s_modes[] = {
-  {DeviceModeNormal, "Normal"},
-  {DeviceModeQuiet, "Quiet"},
-  {DeviceModeTheater, "Theater"},
-  {DeviceModeSleep, "Sleep"},
+static const DeviceMode s_modes[] = {
+  DeviceModeNormal,
+  DeviceModeQuiet,
+  DeviceModeTheater,
+  DeviceModeSleep,
 };
 
 static_assert(PBL_ARRAY_SIZE(s_modes) == DeviceModeCount, "every mode is in the row");
@@ -93,7 +88,7 @@ static GRect prv_tile_rect(const ControlCenterData *data, Tile tile) {
   if (tile == TileModes) {
     return GRect((size.w - MODES_W) / 2, modes_top, MODES_W, MODES_H);
   }
-  const bool right = (tile == TileReboot || tile == TileNoise);
+  const bool right = (tile == TilePower || tile == TileNoise);
   const bool bottom = (tile == TileScreen || tile == TileNoise);
   return GRect(size.w / 2 + (right ? GAP / 2 : -GAP / 2 - TILE_W),
                bottom ? modes_top + MODES_H + GAP : modes_top - GAP - TILE_H, TILE_W, TILE_H);
@@ -125,36 +120,12 @@ static void prv_draw_lock(GContext *ctx, GPoint c, GColor hole) {
   prv_fill_box(ctx, c, -1, 1, 3, 6);
 }
 
-static void prv_draw_reboot(GContext *ctx, GPoint c, GColor background) {
+static void prv_draw_power(GContext *ctx, GPoint c, GColor background) {
   // A power symbol
   graphics_draw_circle(ctx, GPoint(c.x, c.y + 1), 9);
   graphics_context_set_fill_color(ctx, background);
   prv_fill_box(ctx, c, -4, -12, 9, 10);
   graphics_draw_line(ctx, GPoint(c.x, c.y - 11), GPoint(c.x, c.y - 1));
-}
-
-static void prv_draw_screen(GContext *ctx, GPoint c) {
-  // A sun
-  graphics_fill_circle(ctx, c, 5);
-  for (int i = 0; i < 8; i++) {
-    const int32_t angle = TRIG_MAX_ANGLE * i / 8;
-    const int32_t dx = sin_lookup(angle);
-    const int32_t dy = -cos_lookup(angle);
-    graphics_draw_line(ctx, GPoint(c.x + dx * 8 / TRIG_MAX_RATIO, c.y + dy * 8 / TRIG_MAX_RATIO),
-                       GPoint(c.x + dx * 11 / TRIG_MAX_RATIO, c.y + dy * 11 / TRIG_MAX_RATIO));
-  }
-}
-
-static void prv_draw_noise(GContext *ctx, GPoint c) {
-  // A speaker and its waves
-  prv_fill_box(ctx, c, -11, -4, 5, 9);
-  for (int16_t i = 0; i < 6; i++) {
-    prv_fill_box(ctx, c, -6 + i, -4 - i, 1, 9 + 2 * i);
-  }
-  graphics_draw_arc(ctx, GRect(c.x - 6, c.y - 6, 13, 13), GOvalScaleModeFitCircle,
-                    TRIG_MAX_ANGLE / 8, 3 * TRIG_MAX_ANGLE / 8);
-  graphics_draw_arc(ctx, GRect(c.x - 11, c.y - 11, 23, 23), GOvalScaleModeFitCircle,
-                    TRIG_MAX_ANGLE / 8, 3 * TRIG_MAX_ANGLE / 8);
 }
 
 static void prv_draw_bell(GContext *ctx, GPoint c) {
@@ -219,19 +190,19 @@ static void prv_draw_tile(GContext *ctx, const ControlCenterData *data, Tile til
       prv_draw_lock(ctx, center, background);
       strcpy(label, lock_service_is_pin_set() ? "Lock" : "No code");
       break;
-    case TileReboot:
+    case TilePower:
       prv_set_icon_color(ctx, color);
-      prv_draw_reboot(ctx, center, background);
-      strcpy(label, data->confirm_reboot ? "Sure?" : "Restart");
+      prv_draw_power(ctx, center, background);
+      strcpy(label, "Power");
       break;
     case TileScreen:
       prv_set_icon_color(ctx, color);
-      prv_draw_screen(ctx, center);
+      mode_settings_draw_screen_icon(ctx, center);
       strcpy(label, "Screen");
       break;
     case TileNoise:
       prv_set_icon_color(ctx, color);
-      prv_draw_noise(ctx, center);
+      mode_settings_draw_noise_icon(ctx, center);
       strcpy(label, "Noise");
       break;
     default:
@@ -251,7 +222,7 @@ static void prv_draw_modes(GContext *ctx, const ControlCenterData *data) {
 
   for (size_t i = 0; i < PBL_ARRAY_SIZE(s_modes); i++) {
     const GRect rect = prv_mode_rect(data, i);
-    const bool active = (s_modes[i].mode == current);
+    const bool active = (s_modes[i] == current);
     const GColor background = active ? highlight : GColorDarkGray;
     const GColor color = active ? gcolor_legible_over(highlight) : GColorWhite;
     if (active) {
@@ -260,7 +231,7 @@ static void prv_draw_modes(GContext *ctx, const ControlCenterData *data) {
     }
     const GPoint center = prv_icon_center(rect);
     prv_set_icon_color(ctx, color);
-    switch (s_modes[i].mode) {
+    switch (s_modes[i]) {
       case DeviceModeQuiet:
         prv_draw_quiet(ctx, center, background);
         break;
@@ -274,7 +245,7 @@ static void prv_draw_modes(GContext *ctx, const ControlCenterData *data) {
         prv_draw_bell(ctx, center);
         break;
     }
-    prv_draw_label(ctx, s_modes[i].name, rect, color);
+    prv_draw_label(ctx, mode_settings_get_mode_name(s_modes[i]), rect, color);
   }
 }
 
@@ -329,349 +300,53 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   graphics_draw_round_rect(ctx, &focus, CORNER);
 }
 
-static const char *prv_mode_name(DeviceMode mode) {
-  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_modes); i++) {
-    if (s_modes[i].mode == mode) {
-      return s_modes[i].name;
-    }
-  }
-  return "";
-}
-
 /////////////////////
-// Quick settings: popups with the settings this watch has
+// The Power popup
 
-typedef struct {
-  const char *(*get_label)(void);
-  const char *(*get_value)(void);
-  void (*change)(void);
-} QuickSetting;
+typedef enum {
+  PowerItemRestart,
+  PowerItemShutDown,
+  PowerItemCount,
+} PowerItem;
 
-typedef struct {
-  const QuickSetting *settings;
-  uint16_t count;
-} QuickSettings;
-
-static const char *prv_on_off(bool on) {
-  return on ? "On" : "Off";
+static const char *prv_power_label(uint16_t index, [[maybe_unused]] void *context) {
+  return (index == PowerItemRestart) ? "Restart" : "Shut down";
 }
 
-static const char *prv_brightness_label(void) {
-  return "Brightness";
-}
-
-//! The mode whose settings the open popup changes
-static DeviceMode s_edited_mode;
-
-static uint8_t prv_get(ModeSetting setting) {
-  return device_mode_get_setting(s_edited_mode, setting);
-}
-
-static void prv_set(ModeSetting setting, uint8_t value) {
-  device_mode_set_setting(s_edited_mode, setting, value);
-}
-
-static bool prv_brightness_is_auto(void) {
-  return backlight_is_enabled() && prv_get(ModeSettingBrightness) == ModeBrightnessAuto;
-}
-
-//! @return The intensity, in percent, or 0 for a dark display
-static uint8_t prv_brightness_intensity(void) {
-  const uint8_t value = backlight_is_enabled() ? prv_get(ModeSettingBrightness) : ModeBrightnessOff;
-  switch (value) {
-    case ModeBrightnessAuto:
-      return backlight_get_intensity();
-    case ModeBrightnessMax:
-      return 100;
-    case ModeBrightnessMin:
-      return 1;
-    case ModeBrightnessOff:
-      return 0;
-    default:
-      return value - ModeBrightnessFixed;
+static bool prv_power_select(uint16_t index, [[maybe_unused]] void *context) {
+  if (index == PowerItemRestart) {
+    pbl_reboot();
   }
+  settings_system_ask_shut_down();
+  return true;
 }
 
-static const char *prv_brightness_value(void) {
-  static char s_value[8];
-  const uint8_t intensity = prv_brightness_intensity();
-  if (prv_brightness_is_auto()) {
-    return "Auto";
-  }
-  if (intensity == 0) {
-    return "Off";
-  }
-  snprintf(s_value, sizeof(s_value), "%u%%", brightness_slider_get_percent(intensity));
-  return s_value;
-}
-
-static void prv_brightness_save(uint8_t intensity, bool is_auto) {
-  if (!backlight_is_enabled() && (is_auto || intensity > 0)) {
-    // It was off for every mode, from the settings
-    backlight_set_enabled(true);
-  }
-  prv_set(ModeSettingBrightness, is_auto          ? ModeBrightnessAuto
-                                 : intensity == 0 ? ModeBrightnessOff
-                                                  : ModeBrightnessFixed + intensity);
-}
-
-static void prv_brightness_change(void) {
-  static const BrightnessSliderConfig s_config = {
-    .save = prv_brightness_save,
-    .has_auto = true,
-    .has_off = true,
-  };
-  brightness_slider_push("Brightness", nullptr, prv_brightness_intensity(),
-                         prv_brightness_is_auto(), &s_config);
-}
-
-#ifdef CONFIG_DYNAMIC_BACKLIGHT
-static const char *prv_curve_label(void) {
-  return "Auto curve";
-}
-
-static const char *prv_curve_value(void) {
-  return prv_brightness_is_auto() ? auto_curve_get_name(device_mode_get_curve_choice(s_edited_mode))
-                                  : "Not used";
-}
-
-static void prv_curve_change(void) {
-  auto_curve_menu_push(s_edited_mode);
-}
-#endif
-
-#ifdef CONFIG_SENSOR_ACCEL
-//! The gesture is chosen in the settings
-static const char *prv_wake_label(void) {
-  return (backlight_get_wake_gesture() == BacklightWakeGestureRaise) ? "Raise to wake"
-                                                                     : "Shake to wake";
-}
-
-static const char *prv_wake_value(void) {
-  return prv_on_off(prv_get(ModeSettingWake));
-}
-
-static void prv_wake_change(void) {
-  prv_set(ModeSettingWake, !prv_get(ModeSettingWake));
-}
-#endif
-
-//! The same choices as "Manual timeout" in the settings
-static const uint8_t s_light_times[] = {5, 10, 15, 30, 60};
-
-static uint8_t prv_light_time(void) {
-  return (uint8_t)(device_mode_get_light_time_ms(s_edited_mode) / 1000);
-}
-
-static const char *prv_light_time_label(void) {
-  return "Light timeout";
-}
-
-static const char *prv_light_time_value(void) {
-  static char s_value[8];
-  snprintf(s_value, sizeof(s_value), "%u s", prv_light_time());
-  return s_value;
-}
-
-static void prv_light_time_change(void) {
-  // The next longer one, then the shortest again
-  uint8_t next = s_light_times[0];
-  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_light_times); i++) {
-    if (s_light_times[i] > prv_light_time()) {
-      next = s_light_times[i];
-      break;
-    }
-  }
-  device_mode_set_light_time_ms(s_edited_mode, next * 1000U);
-  // Starts over with the new time
-  light_enable_interaction(true);
-}
-
-static const char *prv_dark_mode_label(void) {
-  return "Dark mode";
-}
-
-static bool prv_is_dark(void) {
-  const DarkMode dark_mode = device_mode_get_dark_mode(s_edited_mode);
-  return (dark_mode == DarkModeScheduled) ? system_theme_is_dark_mode() : dark_mode == DarkModeOn;
-}
-
-static const char *prv_dark_mode_value(void) {
-  return prv_on_off(prv_is_dark());
-}
-
-static void prv_dark_mode_change(void) {
-  device_mode_set_dark_mode(s_edited_mode, prv_is_dark() ? DarkModeOff : DarkModeOn);
-}
-
-static const QuickSetting s_screen_settings[] = {
-  {prv_brightness_label, prv_brightness_value, prv_brightness_change},
-#ifdef CONFIG_DYNAMIC_BACKLIGHT
-  {prv_curve_label, prv_curve_value, prv_curve_change},
-#endif
-#ifdef CONFIG_SENSOR_ACCEL
-  {prv_wake_label, prv_wake_value, prv_wake_change},
-#endif
-  {prv_light_time_label, prv_light_time_value, prv_light_time_change},
-  {prv_dark_mode_label, prv_dark_mode_value, prv_dark_mode_change},
-};
-
-static const struct {
-  uint8_t percent;
-  const char *name;
-} s_vibe_levels[] = {{0, "Off"}, {40, "Low"}, {60, "Medium"}, {100, "High"}};
-
-static size_t prv_vibe_level_index(void) {
-  size_t i = 0;
-  while (i + 1 < PBL_ARRAY_SIZE(s_vibe_levels) &&
-         s_vibe_levels[i].percent < prv_get(ModeSettingVibration)) {
-    i++;
-  }
-  return i;
-}
-
-static const char *prv_vibration_label(void) {
-  return "Vibration";
-}
-
-static const char *prv_vibration_value(void) {
-  return s_vibe_levels[prv_vibe_level_index()].name;
-}
-
-static void prv_vibration_change(void) {
-  const size_t next = (prv_vibe_level_index() + 1) % PBL_ARRAY_SIZE(s_vibe_levels);
-  prv_set(ModeSettingVibration, s_vibe_levels[next].percent);
-  // Feel the new level
-  vibes_short_pulse();
-}
-
-#ifdef CONFIG_SPEAKER
-#define VOLUME_STEP 25
-
-static const char *prv_speaker_label(void) {
-  return "Speaker";
-}
-
-static const char *prv_speaker_value(void) {
-  static char s_volume[8];
-  if (alerts_preferences_get_speaker_muted()) {
-    return prv_on_off(false);
-  }
-  snprintf(s_volume, sizeof(s_volume), "%u%%", alerts_preferences_get_speaker_volume());
-  return s_volume;
-}
-
-static void prv_speaker_change(void) {
-  // Off, 25%, 50%, 75%, 100%
-  const uint8_t volume = alerts_preferences_get_speaker_volume();
-  if (alerts_preferences_get_speaker_muted()) {
-    alerts_preferences_set_speaker_volume(VOLUME_STEP);
-    alerts_preferences_set_speaker_muted(false);
-  } else if (volume >= 100) {
-    alerts_preferences_set_speaker_muted(true);
-  } else {
-    alerts_preferences_set_speaker_volume((uint8_t)((volume / VOLUME_STEP + 1) * VOLUME_STEP));
-  }
-}
-#endif
-
-static const char *prv_alarms_label(void) {
-  return "Alarms";
-}
-
-static const char *prv_calls_label(void) {
-  return "Calls";
-}
-
-//! Without sound or vibration they still show
-static const char *prv_on_silent(ModeSetting setting) {
-  return prv_get(setting) ? "On" : "Silent";
-}
-
-static const char *prv_alarms_value(void) {
-  return prv_on_silent(ModeSettingAlarms);
-}
-
-static const char *prv_calls_value(void) {
-  return prv_on_silent(ModeSettingCalls);
-}
-
-static void prv_alarms_change(void) {
-  prv_set(ModeSettingAlarms, !prv_get(ModeSettingAlarms));
-}
-
-static void prv_calls_change(void) {
-  prv_set(ModeSettingCalls, !prv_get(ModeSettingCalls));
-}
-
-static const QuickSetting s_noise_settings[] = {
-  {prv_vibration_label, prv_vibration_value, prv_vibration_change},
-  {prv_alarms_label, prv_alarms_value, prv_alarms_change},
-  {prv_calls_label, prv_calls_value, prv_calls_change},
-#ifdef CONFIG_SPEAKER
-  {prv_speaker_label, prv_speaker_value, prv_speaker_change},
-#endif
-};
-
-static const QuickSettings s_screen = {s_screen_settings, PBL_ARRAY_SIZE(s_screen_settings)};
-static const QuickSettings s_noise = {s_noise_settings, PBL_ARRAY_SIZE(s_noise_settings)};
-
-static const char *prv_quick_label(uint16_t index, void *context) {
-  const QuickSettings *quick = context;
-  return quick->settings[index].get_label();
-}
-
-static const char *prv_quick_value(uint16_t index, void *context) {
-  const QuickSettings *quick = context;
-  return quick->settings[index].get_value();
-}
-
-static bool prv_quick_select(uint16_t index, void *context) {
-  const QuickSettings *quick = context;
-  quick->settings[index].change();
-  return false;
-}
-
-//! These settings are for this mode only
-static const char *prv_quick_note([[maybe_unused]] void *context) {
-  static char s_note[POPUP_FRAME_NOTE_LEN];
-  snprintf(s_note, sizeof(s_note), "(%s)", prv_mode_name(s_edited_mode));
-  return s_note;
-}
-
-static const PopupMenuConfig s_quick_config = {
-  .get_note = prv_quick_note,
-  .get_label = prv_quick_label,
-  .get_value = prv_quick_value,
-  .select = prv_quick_select,
-};
-
-// The icons of the tiles, for the header of their popups
-
-static GSize prv_icon_get_size([[maybe_unused]] KinoReel *reel) {
+static GSize prv_power_icon_get_size([[maybe_unused]] KinoReel *reel) {
   return GSize(25, 25);
 }
 
-static void prv_icon_draw(KinoReel *reel, GContext *ctx, GPoint offset,
-                          [[maybe_unused]] KinoReelProcessor *processor) {
+static void prv_power_icon_draw([[maybe_unused]] KinoReel *reel, GContext *ctx, GPoint offset,
+                                [[maybe_unused]] KinoReelProcessor *processor) {
   prv_set_icon_color(ctx, popup_frame_get_header_fg_color());
-  const GPoint center = GPoint(offset.x + 12, offset.y + 12);
-  if (kino_reel_custom_get_data(reel) == &s_screen) {
-    prv_draw_screen(ctx, center);
-  } else {
-    prv_draw_noise(ctx, center);
-  }
+  const GPoint c = GPoint(offset.x + 12, offset.y + 12);
+  // Open at the top, where the header has no color of its own to erase with
+  graphics_draw_arc(ctx, GRect(c.x - 10, c.y - 9, 21, 21), GOvalScaleModeFitCircle,
+                    TRIG_MAX_ANGLE / 9, 8 * TRIG_MAX_ANGLE / 9);
+  graphics_draw_line(ctx, GPoint(c.x, c.y - 11), GPoint(c.x, c.y - 1));
 }
 
-static void prv_open_quick_settings(const char *name, const QuickSettings *quick) {
-  s_edited_mode = device_mode_get();
+static void prv_open_power(void) {
+  static const PopupMenuConfig s_config = {
+    .get_label = prv_power_label,
+    .select = prv_power_select,
+  };
   static const KinoReelImpl s_icon_impl = {
     .reel_type = KinoReelTypeCustom,
-    .get_size = prv_icon_get_size,
-    .draw_processed = prv_icon_draw,
+    .get_size = prv_power_icon_get_size,
+    .draw_processed = prv_power_icon_draw,
   };
-  popup_menu_push(name, kino_reel_custom_create(&s_icon_impl, (void *)quick), quick->count,
-                  &s_quick_config, (void *)quick);
+  popup_menu_push("Power", kino_reel_custom_create(&s_icon_impl, nullptr), PowerItemCount,
+                  &s_config, nullptr);
 }
 
 /////////////////////
@@ -685,8 +360,6 @@ static void prv_launch_watchface(void) {
 }
 
 static void prv_press_tile(ControlCenterData *data, Tile tile) {
-  const bool confirmed_reboot = data->confirm_reboot;
-  data->confirm_reboot = false;
   switch (tile) {
     case TileLock:
       if (lock_service_is_pin_set()) {
@@ -694,17 +367,14 @@ static void prv_press_tile(ControlCenterData *data, Tile tile) {
         prv_launch_watchface();
       }
       break;
-    case TileReboot:
-      if (confirmed_reboot) {
-        pbl_reboot();
-      }
-      data->confirm_reboot = true;
+    case TilePower:
+      prv_open_power();
       break;
     case TileScreen:
-      prv_open_quick_settings("Screen", &s_screen);
+      mode_settings_push_screen(device_mode_get());
       break;
     case TileNoise:
-      prv_open_quick_settings("Noise", &s_noise);
+      mode_settings_push_noise(device_mode_get());
       break;
     default:
       break;
@@ -714,7 +384,6 @@ static void prv_press_tile(ControlCenterData *data, Tile tile) {
 
 static void prv_move_focus(ControlCenterData *data, int step) {
   data->focus = (Tile)((data->focus + TileCount + step) % TileCount);
-  data->confirm_reboot = false;
   layer_mark_dirty(&data->layer);
 }
 
@@ -780,8 +449,7 @@ static void prv_tap(GPoint point, void *context) {
     const GRect rect = prv_mode_rect(data, i);
     if (grect_contains_point(&rect, &point)) {
       data->focus = TileModes;
-      data->confirm_reboot = false;
-      device_mode_set(s_modes[i].mode);
+      device_mode_set(s_modes[i]);
       // Sleep mode has its own brightness
       light_enable_interaction(true);
       graphics_input_haptic(GraphicsHaptic_TouchTick);
