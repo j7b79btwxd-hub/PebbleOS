@@ -14,13 +14,13 @@
 
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/ui/action_menu_window.h>
+#include <pebble/apps/system/mode_settings.h>
 #include <pebble/apps/system/settings/menu.h>
 #include <pebble/graphics/ui/action_menu_window_private.h>
 #include <pebble/graphics/ui/menu_layer.h>
 #include <pebble/services/alarms/alarm.h>
 #include <pebble/services/clock.h>
 #include <pebble/services/notifications/alerts_preferences.h>
-#include <pebble/services/notifications/alerts_private.h>
 #include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
@@ -50,20 +50,13 @@ typedef struct {
   bool show_limit_reached_text;
 } SettingsQuietTimeScheduleData;
 
-typedef struct {
-  SettingsCallbacks callbacks;
-} SettingsQuietTimeBacklightData;
-
 enum QuietTimeItem {
   QuietTimeItemManual,
   QuietTimeItemSmartDnd,
   QuietTimeItemSchedule,
-  QuietTimeItemInterruptions,
-  QuietTimeItemNotifications,
-  QuietTimeItemBacklight,
-#ifdef CONFIG_SPEAKER
-  QuietTimeItemMuteSpeaker,
-#endif
+  QuietTimeItemAutoDismiss,
+  QuietTimeItemScreen,
+  QuietTimeItemNoise,
   QuietTimeItem_Count,
 };
 
@@ -71,50 +64,6 @@ static_assert((int)DoNotDisturbScheduleKindEveryday == (int)DayPickerKindEveryda
 static_assert((int)DoNotDisturbScheduleKindWeekdays == (int)DayPickerKindWeekdays);
 static_assert((int)DoNotDisturbScheduleKindWeekends == (int)DayPickerKindWeekends);
 static_assert((int)DoNotDisturbScheduleKindCustom == (int)DayPickerKindCustom);
-
-enum QuietTimeBacklightItem {
-  QuietTimeBacklightItemMotion,
-#ifdef CONFIG_TOUCH
-  QuietTimeBacklightItemTouch,
-#endif
-  QuietTimeBacklightItemNotifications,
-  QuietTimeBacklightItem_Count,
-};
-
-static const AlertMask s_dnd_mask_cycle[] = {
-  AlertMaskAllOff,
-  AlertMaskPhoneCalls,
-};
-
-static AlertMask prv_cycle_dnd_mask(void) {
-  AlertMask mask = alerts_get_dnd_mask();
-  int index = 0;
-  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_dnd_mask_cycle); i++) {
-    if (s_dnd_mask_cycle[i] == mask) {
-      index = i;
-      break;
-    }
-  }
-  mask = s_dnd_mask_cycle[(index + 1) % PBL_ARRAY_SIZE(s_dnd_mask_cycle)];
-  alerts_set_dnd_mask(mask);
-  return mask;
-}
-
-static const char *prv_get_dnd_mask_subtitle(void *i18n_key) {
-  const char *title = nullptr;
-  switch (alerts_get_dnd_mask()) {
-    case AlertMaskAllOff:
-      title = pbl_i18n_get("Quiet All Notifications", i18n_key);
-      break;
-    case AlertMaskPhoneCalls:
-      title = pbl_i18n_get("Allow Phone Calls", i18n_key);
-      break;
-    default:
-      title = "???";
-      break;
-  }
-  return title;
-}
 
 static void prv_get_dnd_time(const DoNotDisturbSchedule *schedule, char *time_string,
                              const uint8_t len) {
@@ -488,107 +437,6 @@ static void prv_schedule_submenu_push(void) {
   app_window_stack_push(window, true /* animated */);
 }
 
-static const char *prv_get_dnd_notifications_subtitle(void *i18n_key) {
-  if (alerts_preferences_dnd_get_show_notifications() == DndNotificationModeHide) {
-    return pbl_i18n_get("Off", i18n_key);
-  }
-  if (alerts_preferences_dnd_get_auto_dismiss()) {
-    return pbl_i18n_get("On - Auto Dismiss", i18n_key);
-  }
-  return pbl_i18n_get("On - Persistent", i18n_key);
-}
-
-static void prv_cycle_dnd_notifications(void) {
-  if (alerts_preferences_dnd_get_show_notifications() == DndNotificationModeHide) {
-    alerts_preferences_dnd_set_show_notifications(DndNotificationModeShow);
-    alerts_preferences_dnd_set_auto_dismiss(false);
-  } else if (!alerts_preferences_dnd_get_auto_dismiss()) {
-    alerts_preferences_dnd_set_auto_dismiss(true);
-  } else {
-    alerts_preferences_dnd_set_show_notifications(DndNotificationModeHide);
-    alerts_preferences_dnd_set_auto_dismiss(false);
-  }
-}
-
-///////////////////////////////
-// Backlight sub-menu
-///////////////////////////////
-
-static void prv_backlight_deinit_cb(SettingsCallbacks *context) {
-  SettingsQuietTimeBacklightData *data = (SettingsQuietTimeBacklightData *)context;
-  pbl_i18n_free_all(data);
-  app_free(data);
-}
-
-static void prv_backlight_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
-                                      const Layer *cell_layer, uint16_t row, bool selected) {
-  SettingsQuietTimeBacklightData *data = (SettingsQuietTimeBacklightData *)context;
-  const char *title = nullptr;
-  const char *subtitle = nullptr;
-  switch (row) {
-    case QuietTimeBacklightItemMotion:
-      title = pbl_i18n_noop("Motion");
-      subtitle = alerts_preferences_dnd_get_motion_backlight() ? pbl_i18n_noop("On")
-                                                               : pbl_i18n_noop("Off");
-      break;
-#ifdef CONFIG_TOUCH
-    case QuietTimeBacklightItemTouch:
-      title = pbl_i18n_noop("Touch");
-      subtitle =
-          alerts_preferences_dnd_get_touch_backlight() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
-      break;
-#endif
-    case QuietTimeBacklightItemNotifications:
-      title = pbl_i18n_noop("Notifications");
-      subtitle = alerts_preferences_dnd_get_notification_backlight() ? pbl_i18n_noop("On")
-                                                                     : pbl_i18n_noop("Off");
-      break;
-    default:
-      pbl_panic();
-  }
-  menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, data), pbl_i18n_get(subtitle, data),
-                       nullptr);
-}
-
-static void prv_backlight_select_click_cb(SettingsCallbacks *context, uint16_t row) {
-  switch (row) {
-    case QuietTimeBacklightItemMotion:
-      alerts_preferences_dnd_set_motion_backlight(!alerts_preferences_dnd_get_motion_backlight());
-      break;
-#ifdef CONFIG_TOUCH
-    case QuietTimeBacklightItemTouch:
-      alerts_preferences_dnd_set_touch_backlight(!alerts_preferences_dnd_get_touch_backlight());
-      break;
-#endif
-    case QuietTimeBacklightItemNotifications:
-      alerts_preferences_dnd_set_notification_backlight(
-          !alerts_preferences_dnd_get_notification_backlight());
-      break;
-    default:
-      pbl_panic();
-  }
-  settings_menu_reload_data(SettingsMenuItemQuietTime);
-}
-
-static uint16_t prv_backlight_num_rows_cb(SettingsCallbacks *context) {
-  return QuietTimeBacklightItem_Count;
-}
-
-static void prv_backlight_submenu_push(void) {
-  SettingsQuietTimeBacklightData *data = app_zalloc_check(sizeof(*data));
-
-  data->callbacks = (SettingsCallbacks){
-    .deinit = prv_backlight_deinit_cb,
-    .draw_row = prv_backlight_draw_row_cb,
-    .select_click = prv_backlight_select_click_cb,
-    .num_rows = prv_backlight_num_rows_cb,
-  };
-
-  Window *window = settings_window_create_with_title(SettingsMenuItemQuietTime,
-                                                     pbl_i18n_noop("Backlight"), &data->callbacks);
-  app_window_stack_push(window, true /* animated */);
-}
-
 ///////////////////////////////
 // Top-level Quiet Time menu
 ///////////////////////////////
@@ -619,24 +467,17 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
     case QuietTimeItemSchedule:
       title = pbl_i18n_get("Schedule", data);
       break;
-    case QuietTimeItemInterruptions:
-      title = pbl_i18n_get("Interruptions", data);
-      subtitle = prv_get_dnd_mask_subtitle(data);
-      break;
-    case QuietTimeItemNotifications:
-      title = pbl_i18n_get("Notifications", data);
-      subtitle = prv_get_dnd_notifications_subtitle(data);
-      break;
-    case QuietTimeItemBacklight:
-      title = pbl_i18n_get("Backlight", data);
-      break;
-#ifdef CONFIG_SPEAKER
-    case QuietTimeItemMuteSpeaker:
-      title = pbl_i18n_get("Mute Speaker", data);
-      subtitle = alerts_preferences_dnd_get_mute_speaker() ? pbl_i18n_get("On", data)
+    case QuietTimeItemAutoDismiss:
+      title = pbl_i18n_get("Auto Dismiss", data);
+      subtitle = alerts_preferences_dnd_get_auto_dismiss() ? pbl_i18n_get("On", data)
                                                            : pbl_i18n_get("Off", data);
       break;
-#endif
+    case QuietTimeItemScreen:
+      title = pbl_i18n_get("Screen", data);
+      break;
+    case QuietTimeItemNoise:
+      title = pbl_i18n_get("Noise", data);
+      break;
     default:
       pbl_panic();
   }
@@ -654,24 +495,30 @@ static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
     case QuietTimeItemSchedule:
       prv_schedule_submenu_push();
       break;
-    case QuietTimeItemInterruptions:
-      prv_cycle_dnd_mask();
+    case QuietTimeItemAutoDismiss:
+      alerts_preferences_dnd_set_auto_dismiss(!alerts_preferences_dnd_get_auto_dismiss());
       break;
-    case QuietTimeItemNotifications:
-      prv_cycle_dnd_notifications();
+    case QuietTimeItemScreen:
+      mode_settings_push_screen(DeviceModeQuiet);
       break;
-    case QuietTimeItemBacklight:
-      prv_backlight_submenu_push();
+    case QuietTimeItemNoise:
+      mode_settings_push_noise(DeviceModeQuiet);
       break;
-#ifdef CONFIG_SPEAKER
-    case QuietTimeItemMuteSpeaker:
-      alerts_preferences_dnd_set_mute_speaker(!alerts_preferences_dnd_get_mute_speaker());
-      break;
-#endif
     default:
       pbl_panic();
   }
   settings_menu_reload_data(SettingsMenuItemQuietTime);
+}
+
+static const char *prv_get_header_cb(SettingsCallbacks *context, uint16_t row) {
+  switch (row) {
+    case QuietTimeItemManual:
+      return pbl_i18n_noop("Turn on");
+    case QuietTimeItemAutoDismiss:
+      return pbl_i18n_noop("While it is on");
+    default:
+      return nullptr;
+  }
 }
 
 static uint16_t prv_num_rows_cb(SettingsCallbacks *context) {
@@ -686,6 +533,7 @@ static Window *prv_init(void) {
     .draw_row = prv_draw_row_cb,
     .select_click = prv_select_click_cb,
     .num_rows = prv_num_rows_cb,
+    .get_header = prv_get_header_cb,
   };
 
   return settings_window_create(SettingsMenuItemQuietTime, &data->callbacks);

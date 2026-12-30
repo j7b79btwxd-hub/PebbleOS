@@ -5,37 +5,13 @@
 
 #include <string.h>
 
-#include <pbl/i18n/i18n.h>
-#include <pbl/util/size.h>
-
-#include <pebble/apps/system/settings/option_menu.h>
 #include <pebble/services/clock.h>
-#include <pebble/services/device_mode.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/ui.h>
-
-static const char *const s_dark_mode_labels[] = {
-  [DarkModeOff] = pbl_i18n_noop("Off"),
-  [DarkModeOn] = pbl_i18n_noop("On"),
-  [DarkModeScheduled] = pbl_i18n_noop("Schedule"),
-};
 
 static void prv_refresh_parent(DarkModeMenu *menu) {
   settings_menu_reload_data(menu->menu_item);
   settings_menu_mark_dirty(menu->menu_item);
-}
-
-static void prv_menu_select(OptionMenu *option_menu, int selection, void *context) {
-  DarkModeMenu *menu = settings_option_menu_get_context(context);
-  const DarkMode mode = (DarkMode)selection;
-  device_mode_set_dark_mode(device_mode_get(), mode);
-  if (mode == DarkModeScheduled) {
-    app_window_stack_remove(&option_menu->window, false /* animated */);
-    dark_mode_menu_schedule_push(menu);
-  } else {
-    app_window_stack_remove(&option_menu->window, true /* animated */);
-  }
-  prv_refresh_parent(menu);
 }
 
 static void prv_complete_schedule(TimeRangeSelectionWindowData *schedule_window, void *context) {
@@ -69,17 +45,6 @@ void dark_mode_menu_deinit(DarkModeMenu *menu) {
   time_range_selection_window_deinit(&menu->schedule_window);
 }
 
-void dark_mode_menu_push(DarkModeMenu *menu) {
-  const int index = (int)device_mode_get_dark_mode(device_mode_get());
-  const OptionMenuCallbacks callbacks = {
-    .select = prv_menu_select,
-  };
-  const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("DARK MODE"), pbl_i18n_noop("Dark Mode"));
-  settings_option_menu_push(title, OptionMenuContentType_SingleLine, index, &callbacks,
-                            PBL_ARRAY_SIZE(s_dark_mode_labels), true /* icons_enabled */,
-                            (const char **)s_dark_mode_labels, menu);
-}
-
 void dark_mode_menu_schedule_push(DarkModeMenu *menu) {
   DarkModeSchedule schedule;
   shell_prefs_get_dark_mode_schedule(&schedule);
@@ -91,14 +56,6 @@ void dark_mode_menu_schedule_push(DarkModeMenu *menu) {
   schedule_window->to.hour = schedule.to_hour;
   schedule_window->to.minute = schedule.to_minute;
   app_window_stack_push(&schedule_window->window, true);
-}
-
-bool dark_mode_menu_has_schedule(void) {
-  return device_mode_get_dark_mode(device_mode_get()) == DarkModeScheduled;
-}
-
-const char *dark_mode_menu_get_mode_label(void) {
-  return s_dark_mode_labels[device_mode_get_dark_mode(device_mode_get())];
 }
 
 void dark_mode_menu_format_schedule(char *buf, size_t buf_size) {
