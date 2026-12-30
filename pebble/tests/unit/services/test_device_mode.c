@@ -6,6 +6,7 @@
 
 #include <pbl/cron/cron.h>
 #include <pbl/kernel/work.h>
+#include <pbl/util/size.h>
 
 #include <fake_rtc.h>
 #include <pbl_test.h>
@@ -314,6 +315,26 @@ PBL_TEST(device_mode, quiet_shares_the_quiet_time_preferences) {
   pbl_test_assert_eq(s_prefs.quiet_show, DndNotificationModeHide);
   device_mode_set_setting(DeviceModeQuiet, ModeSettingAppSound, false);
   pbl_test_assert(s_prefs.quiet_mute);
+}
+
+PBL_TEST(device_mode, only_the_user_lights_theater_by_default) {
+  static const ModeSetting settings[] = {
+    ModeSettingWake,       ModeSettingNotificationLight, ModeSettingCallLight,
+    ModeSettingAlarmLight, ModeSettingAppLight,
+  };
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(settings); i++) {
+    pbl_test_assert(!device_mode_get_setting(DeviceModeTheater, settings[i]));
+    device_mode_set_setting(DeviceModeTheater, settings[i], true);
+    pbl_test_assert(device_mode_get_setting(DeviceModeTheater, settings[i]));
+  }
+  pbl_test_assert(device_mode_get_setting(DeviceModeTheater, ModeSettingTouchLight));
+  pbl_test_assert(device_mode_get_setting(DeviceModeSleep, ModeSettingAlarmLight));
+  pbl_test_assert(!device_mode_get_setting(DeviceModeSleep, ModeSettingCallLight));
+
+  device_mode_set(DeviceModeTheater);
+  pbl_test_assert(device_mode_allows_auto_light());
+  device_mode_set_setting(DeviceModeTheater, ModeSettingAppLight, false);
+  pbl_test_assert(!device_mode_allows_auto_light());
 }
 
 PBL_TEST(device_mode, sleep_is_silent_by_default) {

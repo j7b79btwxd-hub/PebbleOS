@@ -1140,7 +1140,8 @@ bool light_set_raised(bool raised) {
   return lit;
 }
 
-void light_enable(bool enable) {
+//! @param allowed False to only keep a display that is already lit
+static void prv_enable(bool enable, bool allowed) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
 
   s_touch_lit = false;
@@ -1154,7 +1155,9 @@ void light_enable(bool enable) {
   s_user_controlled_task = pebble_task_get_current();
 
   if (enable) {
-    prv_change_state(LIGHT_STATE_ON);
+    if (allowed || s_light_state != LIGHT_STATE_OFF) {
+      prv_change_state(LIGHT_STATE_ON);
+    }
   } else if (s_num_buttons_down == 0) {
     // reset the state if someone calls light_enable(false);
     // (unless there are buttons pressed, then leave the backlight on)
@@ -1162,6 +1165,10 @@ void light_enable(bool enable) {
   }
 
   pbl_mutex_unlock(&s_mutex);
+}
+
+void light_enable(bool enable) {
+  prv_enable(enable, true);
 }
 
 void light_enable_respect_settings(bool enable) {
@@ -1174,7 +1181,8 @@ void light_enable_respect_settings(bool enable) {
 
   if (enable) {
     prv_als_prime_for_interaction();
-    if (prv_light_allowed()) {
+    if (prv_light_allowed() &&
+        (s_light_state != LIGHT_STATE_OFF || device_mode_allows_auto_light())) {
       prv_change_state(LIGHT_STATE_ON);
     }
   } else if (s_num_buttons_down == 0) {
@@ -1320,7 +1328,7 @@ PBL_SYSCALL(void, sys_light_enable_interaction) {
 }
 
 PBL_SYSCALL(void, sys_light_enable, (VAL, bool, enable)) {
-  light_enable(enable);
+  prv_enable(enable, device_mode_allows_auto_light());
 }
 
 PBL_SYSCALL(void, sys_light_enable_respect_settings, (VAL, bool, enable)) {

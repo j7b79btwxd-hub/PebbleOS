@@ -26,9 +26,10 @@ static const Uuid s_mode_store_uuid = {
 #define SETTING_DEFAULT UINT8_MAX
 //! The settings from this one are stored on their own, to keep the older ones
 #define FIRST_MORE_SETTING ModeSettingNotifications
+#define FIRST_LAST_SETTING ModeSettingAutoDismiss
 static uint8_t s_settings[DeviceModeCount][FIRST_MORE_SETTING];
-static uint8_t s_auto_dismiss[DeviceModeCount];
-static uint8_t s_more_settings[DeviceModeCount][ModeSettingAutoDismiss - FIRST_MORE_SETTING];
+static uint8_t s_more_settings[DeviceModeCount][FIRST_LAST_SETTING - FIRST_MORE_SETTING];
+static uint8_t s_last_settings[DeviceModeCount][ModeSettingCount - FIRST_LAST_SETTING];
 //! Default of Theater and Sleep
 #define SHORT_LIGHT_TIME_MS 5000U
 //! In seconds, 0 for the default
@@ -85,8 +86,8 @@ void device_mode_init(void) {
   if (!device_mode_store_get(MORE_SETTINGS_KEY, s_more_settings, sizeof(s_more_settings))) {
     memset(s_more_settings, SETTING_DEFAULT, sizeof(s_more_settings));
   }
-  if (!device_mode_store_get(AUTO_DISMISS_KEY, s_auto_dismiss, sizeof(s_auto_dismiss))) {
-    memset(s_auto_dismiss, SETTING_DEFAULT, sizeof(s_auto_dismiss));
+  if (!device_mode_store_get(LAST_SETTINGS_KEY, s_last_settings, sizeof(s_last_settings))) {
+    memset(s_last_settings, SETTING_DEFAULT, sizeof(s_last_settings));
   }
   if (!device_mode_store_get(LIGHT_TIMES_KEY, s_light_times, sizeof(s_light_times))) {
     memset(s_light_times, 0, sizeof(s_light_times));
@@ -160,8 +161,7 @@ bool device_mode_end_scheduled(DeviceMode mode) {
 }
 
 bool device_mode_allows_auto_light(void) {
-  const DeviceMode mode = device_mode_get();
-  return mode == DeviceModeNormal || mode == DeviceModeQuiet;
+  return device_mode_get_current_setting(ModeSettingAppLight);
 }
 
 bool device_mode_allows_button_light(void) {
@@ -169,8 +169,8 @@ bool device_mode_allows_button_light(void) {
 }
 
 static uint8_t *prv_get_stored(DeviceMode mode, ModeSetting setting) {
-  if (setting == ModeSettingAutoDismiss) {
-    return &s_auto_dismiss[mode];
+  if (setting >= FIRST_LAST_SETTING) {
+    return &s_last_settings[mode][setting - FIRST_LAST_SETTING];
   }
   return (setting < FIRST_MORE_SETTING) ? &s_settings[mode][setting]
                                         : &s_more_settings[mode][setting - FIRST_MORE_SETTING];
@@ -201,8 +201,13 @@ static uint8_t prv_get_default(DeviceMode mode, ModeSetting setting) {
     case ModeSettingNotifications:
       return mode != DeviceModeSleep;
     case ModeSettingNotificationLight:
+    case ModeSettingAppLight:
     case ModeSettingAppSound:
       return !dark;
+    case ModeSettingCallLight:
+      return mode != DeviceModeTheater && device_mode_get_setting(mode, ModeSettingCalls);
+    case ModeSettingAlarmLight:
+      return mode != DeviceModeTheater;
     case ModeSettingAlarmSound:
       // It was a single setting with the vibration
       return mode != DeviceModeTheater && device_mode_get_setting(mode, ModeSettingAlarms);
@@ -347,8 +352,8 @@ void device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value
                        (mode == DeviceModeQuiet && prv_set_quiet_pref(setting, value));
   if (!is_pref) {
     *prv_get_stored(mode, setting) = value;
-    if (setting == ModeSettingAutoDismiss) {
-      device_mode_store_set(AUTO_DISMISS_KEY, s_auto_dismiss, sizeof(s_auto_dismiss));
+    if (setting >= FIRST_LAST_SETTING) {
+      device_mode_store_set(LAST_SETTINGS_KEY, s_last_settings, sizeof(s_last_settings));
     } else if (setting < FIRST_MORE_SETTING) {
       device_mode_store_set(MODE_SETTINGS_KEY, s_settings, sizeof(s_settings));
     } else {

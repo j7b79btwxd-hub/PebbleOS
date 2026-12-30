@@ -31,6 +31,7 @@ extern const uint8_t LIGHT_FADE_STEPS;
 ///////////////////////////////////////////////////////////
 
 extern struct pbl_delayed_work *light_test_get_timer(void);
+extern void sys_light_enable(bool enable);
 
 static struct pbl_delayed_work *s_light_timer;
 
@@ -150,6 +151,11 @@ ModeCurve device_mode_get_curve(DeviceMode mode, const LightCurve **custom) {
   *custom = &s_custom_curve;
   return s_mode_curve;
 }
+static bool s_mode_allows_auto_light = true;
+bool device_mode_allows_auto_light(void) {
+  return s_mode_allows_auto_light;
+}
+
 static bool s_mode_allows_button_light;
 bool device_mode_allows_button_light(void) {
   return s_mode_allows_button_light;
@@ -280,6 +286,7 @@ PBL_TEST_SETUP(light) {
   s_backlight_enabled = true;
   s_mode_brightness = ModeBrightnessAuto;
   s_mode_allows_button_light = false;
+  s_mode_allows_auto_light = true;
   s_backlight_color = 0;
   s_ambient_sensor_enabled = false;
   s_als_raw = 0;
@@ -780,6 +787,31 @@ PBL_TEST(light, app_cannot_hold_the_light_in_theater_mode) {
   pbl_test_assert(fake_work_is_scheduled(s_light_timer));
   prv_expire_timers();
   check_off();
+  light_enable(false);
+}
+
+PBL_TEST(light, app_waits_for_the_user_when_the_mode_blocks_it) {
+  s_mode_allows_auto_light = false;
+  light_enable_interaction(false);
+  check_off();
+  sys_light_enable(true);
+  check_off();
+
+  // Once the user lights the display, the app holds it
+  light_button_pressed();
+  light_button_released();
+  pbl_test_assert(light_is_on());
+  pbl_test_assert(!fake_work_is_scheduled(s_light_timer));
+  sys_light_enable(false);
+  check_off();
+
+  light_enable_respect_settings(true);
+  check_off();
+  light_enable_respect_settings(false);
+
+  // Alarms have their own setting
+  light_enable(true);
+  pbl_test_assert(light_is_on());
   light_enable(false);
 }
 

@@ -195,7 +195,10 @@ static const Item s_screen_items[] = {
 #ifdef CONFIG_TOUCH
   {s_light_for, "Touch", .setting = ModeSettingTouchLight},
 #endif
+  {s_light_for, "Alarms", .setting = ModeSettingAlarmLight},
+  {s_light_for, "Calls", .setting = ModeSettingCallLight},
   {s_light_for, "Notifications", .setting = ModeSettingNotificationLight},
+  {s_light_for, "Apps", .setting = ModeSettingAppLight},
 };
 
 static const struct {

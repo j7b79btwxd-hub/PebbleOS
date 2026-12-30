@@ -59,13 +59,9 @@ bool alerts_should_notify_for_type(AlertType type) {
 }
 
 bool alerts_should_enable_backlight_for_type(AlertType type) {
-  bool allowed = device_mode_get_current_setting(ModeSettingNotificationLight);
-  if (type == AlertPhoneCall) {
-    // A call that rings also lights the display
-    allowed |= device_mode_get_current_setting(ModeSettingCalls) ||
-               device_mode_get_current_setting(ModeSettingCallSound);
-  }
-  return allowed && alerts_should_notify_for_type(type);
+  const ModeSetting setting =
+      (type == AlertPhoneCall) ? ModeSettingCallLight : ModeSettingNotificationLight;
+  return device_mode_get_current_setting(setting) && alerts_should_notify_for_type(type);
 }
 
 bool alerts_should_vibrate_for_type(AlertType type) {

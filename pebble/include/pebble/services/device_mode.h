@@ -58,7 +58,7 @@ int device_mode_set_schedule_slot(DeviceMode mode, unsigned int index,
 int device_mode_add_schedule_slot(DeviceMode mode, const DoNotDisturbScheduleSlot *slot);
 void device_mode_delete_schedule_slot(DeviceMode mode, unsigned int index);
 
-//! @return True if the backlight may light automatically (notifications, motion, wake gesture)
+//! @return True if apps and system events, such as the charger, may light the display
 bool device_mode_allows_auto_light(void);
 
 //! @return True if a button lights the display even with ModeBrightnessOff
@@ -82,8 +82,11 @@ typedef enum {
   ModeSettingCallSound,         //!< bool
   ModeSettingNotificationSound, //!< bool
   ModeSettingAppSound,          //!< bool: apps can use the speaker
-  // Stored on its own
+  // Stored apart too
   ModeSettingAutoDismiss, //!< bool: notifications close on their own after a while
+  ModeSettingCallLight,   //!< bool: calls light the display
+  ModeSettingAlarmLight,  //!< bool: alarms light the display
+  ModeSettingAppLight,    //!< bool: apps and system events light the display
   ModeSettingCount,
 } ModeSetting;
 

@@ -17,7 +17,7 @@ enum {
   DARK_MODES_KEY = 4,
   CURVES_KEY = 6,
   MORE_SETTINGS_KEY = 7,
-  AUTO_DISMISS_KEY = 8,
+  LAST_SETTINGS_KEY = 8,
   //! From here, one for each mode
   CUSTOM_CURVE_KEY = 10,
   SCHEDULE_KEY = 20,

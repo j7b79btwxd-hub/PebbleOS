@@ -107,6 +107,7 @@ typedef struct {
   uint32_t sound_count;
   struct pbl_wire_subscriber speaker_finish_subscriber;
 #endif
+  bool holds_light;
 } AlarmPopupData;
 
 AlarmPopupData *s_alarm_popup_data = nullptr;
@@ -340,7 +341,9 @@ static void prv_cleanup_alarm_popup(void *callback_context) {
 #ifdef CONFIG_SPEAKER
     prv_stop_sound();
 #endif
-    light_enable(false);
+    if (s_alarm_popup_data->holds_light) {
+      light_enable(false);
+    }
     // The action bar owns a redraw timer armed on button press; it must be
     // cancelled before the layer's memory goes away. actionable_dialog leaves
     // custom action bars to their owner.
@@ -416,5 +419,8 @@ void alarm_popup_push_window(time_t alarm_time) {
   }
 #endif
 
-  light_enable(true);
+  if (device_mode_get_current_setting(ModeSettingAlarmLight)) {
+    s_alarm_popup_data->holds_light = true;
+    light_enable(true);
+  }
 }

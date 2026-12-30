@@ -130,13 +130,13 @@ PBL_TEST(alerts, mode_silences_notifications) {
     pbl_test_assert(!alerts_should_enable_backlight_for_type(types[i]));
   }
   pbl_test_assert(alerts_should_vibrate_for_type(AlertPhoneCall));
-  // It lights the display to be answered
+  // Calls have their own setting for the light
   pbl_test_assert(alerts_should_enable_backlight_for_type(AlertPhoneCall));
 }
 
 PBL_TEST(alerts, mode_silences_calls) {
   s_settings[ModeSettingCalls] = false;
-  s_settings[ModeSettingNotificationLight] = false;
+  s_settings[ModeSettingCallLight] = false;
 
   pbl_test_assert(alerts_should_notify_for_type(AlertPhoneCall));
   pbl_test_assert(!alerts_should_vibrate_for_type(AlertPhoneCall));
