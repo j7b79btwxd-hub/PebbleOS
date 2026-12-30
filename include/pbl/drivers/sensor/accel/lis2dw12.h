@@ -67,6 +67,8 @@ struct pbl_lis2dw12_state {
   bool recovery_deferred;
   /** Watchdog timer detecting a stalled INT1 stream. */
   struct pbl_wallclock_work int1_wdt_timer;
+  /** Clears INT1 if it stays high after a threshold change. */
+  struct pbl_delayed_work int1_recheck_work;
   /** Time of the last FIFO read. */
   uint64_t last_fifo_read_tick;
   /** Expected INT1 period in milliseconds. */

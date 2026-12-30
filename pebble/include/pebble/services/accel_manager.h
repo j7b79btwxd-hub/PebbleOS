@@ -57,6 +57,9 @@ PBL_WIRE_CHANNEL_DECLARE(accel_double_tap_chan);
  */
 PBL_WIRE_CHANNEL_DECLARE(accel_motion_backlight_chan);
 
+/** @brief Movements weaker than a shake, see accel_manager_watch_movement(). No data. */
+PBL_WIRE_CHANNEL_DECLARE(accel_movement_chan);
+
 /**
  * @brief Pack a shake or double tap into subscriber data.
  *
@@ -117,6 +120,22 @@ void accel_manager_enable(bool on);
  * @param enabled true to subscribe, false to unsubscribe.
  */
 void accel_manager_set_motion_backlight_enabled(bool enabled);
+
+/**
+ * @brief Watch for the next movement, however gentle, while the motion backlight is enabled.
+ *
+ * It is published once on @ref accel_movement_chan. Shakes are only detected again from then on,
+ * at the motion sensitivity.
+ *
+ * @param on true to watch, false to stop.
+ */
+void accel_manager_watch_movement(bool on);
+
+/** @brief Set the change between samples that counts as a movement, in mm/s2. */
+void accel_manager_set_movement_threshold(int32_t mm_s2);
+
+/** @brief Get the shake threshold at the sensitivity in use, in mm/s2. */
+int32_t accel_manager_get_shake_threshold(void);
 
 /**
  * @brief Set whether the device is worn the other way up, inverting X and Y.

@@ -116,6 +116,8 @@ static uint16_t s_backlight_color_sunset_minute = BACKLIGHT_COLOR_DEFAULT_SUNSET
 static bool s_backlight_motion_enabled = true;
 #define PREF_KEY_BACKLIGHT_WAKE_GESTURE "lightWakeGesture"
 static uint8_t s_backlight_wake_gesture = BacklightWakeGestureRaise;
+#define PREF_KEY_BACKLIGHT_RAISE_TUNING "lightRaiseTuning"
+static RaiseTuning s_backlight_raise_tuning = RAISE_TUNING_DEFAULT;
 
 #define PREF_KEY_BACKLIGHT_FINE_LEVELS "lightFineLevels"
 static bool s_backlight_fine_levels = false;
@@ -472,6 +474,7 @@ static bool prv_set_s_units_temperature(uint8_t *new_unit) {
 
 static bool prv_set_s_backlight_enabled(bool *enabled) {
   s_backlight_enabled = *enabled;
+  light_update_wake_gesture();
   return true;
 }
 
@@ -557,6 +560,15 @@ static bool prv_set_s_backlight_color_sunset_minute(uint16_t *minute) {
 static bool prv_set_s_backlight_wake_gesture(uint8_t *gesture) {
   const bool valid = (*gesture < BacklightWakeGestureCount);
   s_backlight_wake_gesture = valid ? *gesture : BacklightWakeGestureRaise;
+  light_update_wake_gesture();
+  return valid;
+}
+
+static bool prv_set_s_backlight_raise_tuning(RaiseTuning *tuning) {
+  const bool valid = tuning->tilt_min <= 90 && tuning->side_max <= 90 && tuning->trigger >= 1 &&
+                     tuning->trigger <= RAISE_TRIGGER_MAX;
+  s_backlight_raise_tuning = valid ? *tuning : RAISE_TUNING_DEFAULT;
+  light_update_wake_gesture();
   return valid;
 }
 
@@ -1785,6 +1797,14 @@ void shell_prefs_set_vibe_level(uint8_t percent) {
 
 BacklightWakeGesture backlight_get_wake_gesture(void) {
   return (BacklightWakeGesture)s_backlight_wake_gesture;
+}
+
+RaiseTuning backlight_get_raise_tuning(void) {
+  return s_backlight_raise_tuning;
+}
+
+void backlight_set_raise_tuning(RaiseTuning tuning) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_RAISE_TUNING, &tuning, sizeof(tuning));
 }
 
 void backlight_set_wake_gesture(BacklightWakeGesture gesture) {

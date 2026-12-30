@@ -172,6 +172,21 @@ void backlight_set_wake_gesture(BacklightWakeGesture gesture);
 bool backlight_has_fine_levels(void);
 void backlight_set_fine_levels(bool enable);
 
+//! How a raise is detected
+typedef struct RaiseTuning {
+  uint8_t tilt_min; //!< least tilt towards the face, in degrees
+  uint8_t side_max; //!< most tilt to a side, in degrees
+  uint8_t trigger;  //!< movement that starts a check, in steps of the accelerometer
+} RaiseTuning;
+
+//! A step of the accelerometers at their 4 g range: a 16th of a g
+#define RAISE_TRIGGER_STEP_MM_S2 613
+#define RAISE_TRIGGER_MAX        8
+#define RAISE_TUNING_DEFAULT     ((RaiseTuning){.tilt_min = 12, .side_max = 30, .trigger = 1})
+
+RaiseTuning backlight_get_raise_tuning(void);
+void backlight_set_raise_tuning(RaiseTuning tuning);
+
 bool backlight_is_motion_enabled(void);
 void backlight_set_motion_enabled(bool enable);
 

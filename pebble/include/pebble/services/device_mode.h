@@ -12,7 +12,7 @@ typedef enum {
   DeviceModeNormal,
   //! Quiet Time (Do Not Disturb). Uses the Quiet Time settings, schedule and calendar.
   DeviceModeQuiet,
-  //! No sound at all, including alarms. By default nothing lights the display.
+  //! No sound at all, including alarms. By default only buttons light the display.
   DeviceModeTheater,
   //! Only alarm sound and alarm vibration. No automatic backlight, no notification or call alerts.
   DeviceModeSleep,
@@ -38,6 +38,9 @@ bool device_mode_allows_sound(bool critical);
 //! @return True if the backlight may light automatically (notifications, motion, wake gesture)
 bool device_mode_allows_auto_light(void);
 
+//! @return True if a button lights the display even with ModeBrightnessOff
+bool device_mode_allows_button_light(void);
+
 //! @return True if notification vibration is allowed in the current mode. Calls have a setting.
 bool device_mode_allows_alert_vibration(void);
 
@@ -55,13 +58,19 @@ typedef enum {
   ModeBrightnessAuto, //!< as in the backlight settings
   ModeBrightnessMax,
   ModeBrightnessMin,
-  ModeBrightnessOff, //!< nothing lights the display
+  ModeBrightnessOff, //!< nothing lights the display, except buttons in Theater
   ModeBrightnessCount,
   ModeBrightnessFixed = 100, //!< added to an intensity of 1 to 100 percent
 } ModeBrightness;
 
 uint8_t device_mode_get_setting(DeviceMode mode, ModeSetting setting);
 void device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value);
+
+//! How long a button or touch lights the display in a mode. Until it is set, it is
+//! short in Theater and Sleep, and the same as Normal in Quiet.
+uint32_t device_mode_get_light_time_ms(DeviceMode mode);
+//! @param time_ms Whole seconds, 1 to 255
+void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms);
 
 //! @return The brightness of the current mode
 ModeBrightness device_mode_get_brightness(void);

@@ -23,3 +23,9 @@ void PBL_WEAK light_set_fine_levels(bool enable) {
 
 void PBL_WEAK light_handle_motion(void) {
 }
+
+void PBL_WEAK light_handle_movement(void) {
+}
+
+void PBL_WEAK light_update_wake_gesture(void) {
+}

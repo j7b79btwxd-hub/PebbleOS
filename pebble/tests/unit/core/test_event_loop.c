@@ -55,6 +55,7 @@ FAKE_VALUE_FUNC(bool, battery_is_usb_connected);
 FAKE_VOID_FUNC(battery_state_handle_connection_event, bool);
 FAKE_VOID_FUNC(light_enable_interaction, bool);
 FAKE_VOID_FUNC(light_handle_motion);
+FAKE_VOID_FUNC(light_handle_movement);
 FAKE_VOID_FUNC(stationary_handle_battery_connection_change_event);
 FAKE_VALUE_FUNC(bool, device_mode_wakes_on_motion);
 FAKE_VALUE_FUNC(bool, do_not_disturb_is_active);
@@ -133,6 +134,7 @@ FAKE_VOID_FUNC(modal_manager_event_loop_upkeep);
   FAKE(battery_state_handle_connection_event)             \
   FAKE(light_enable_interaction)                          \
   FAKE(light_handle_motion)                               \
+  FAKE(light_handle_movement)                             \
   FAKE(stationary_handle_battery_connection_change_event) \
   FAKE(device_mode_wakes_on_motion)                       \
   FAKE(do_not_disturb_is_active)                          \
@@ -641,6 +643,13 @@ PBL_TEST(event_loop, shake_backlight) {
   pbl_test_assert_eq(light_handle_motion_fake.call_count, 1);
 }
 
+PBL_TEST(event_loop, movement_checks_for_a_raise) {
+  prv_run_calls(nullptr, 0);
+  prv_publish(&accel_movement_chan, nullptr);
+  pbl_test_assert_eq(light_handle_movement_fake.call_count, 1);
+  pbl_test_assert_eq(light_handle_motion_fake.call_count, 0);
+}
+
 PBL_TEST(event_loop, gesture_wake) {
   prv_run_calls(nullptr, 0);
   prv_gesture(GestureEvent_Tap);
@@ -649,6 +658,7 @@ PBL_TEST(event_loop, gesture_wake) {
   backlight_get_touch_wake_fake.return_val = BacklightTouchWake_Tap;
   prv_gesture(GestureEvent_Tap);
   pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+  pbl_test_assert(light_enable_interaction_fake.arg0_val);
   pbl_test_assert_eq(touch_session_arm_fake.arg0_val, TouchSessionArmSource_WakeGesture);
   prv_gesture(GestureEvent_DoubleTap);
   pbl_test_assert_eq(light_enable_interaction_fake.call_count, 2);

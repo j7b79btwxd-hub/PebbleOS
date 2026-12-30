@@ -5,6 +5,7 @@
 
 #include <pebble/services/accel_manager.h>
 #include <pebble/services/device_mode.h>
+#include <pebble/services/light.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
 #include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/services/persist.h>
@@ -17,10 +18,15 @@ static const Uuid s_mode_store_uuid = {
 };
 #define DEVICE_MODE_KEY   1
 #define MODE_SETTINGS_KEY 2
+#define LIGHT_TIMES_KEY   3
 
 //! Not changed by the user yet
 #define SETTING_DEFAULT UINT8_MAX
 static uint8_t s_settings[DeviceModeCount][ModeSettingCount];
+//! Default of Theater and Sleep
+#define SHORT_LIGHT_TIME_MS 5000U
+//! In seconds, 0 for the default
+static uint8_t s_light_times[DeviceModeCount];
 static bool s_ready;
 
 // Quiet is never stored: it comes from Quiet Time. Stored modes are Normal, Theater or Sleep.
@@ -38,6 +44,10 @@ void device_mode_init(void) {
   if (persist_service_get(&s_mode_store_uuid, MODE_SETTINGS_KEY, s_settings, sizeof(s_settings)) !=
       0) {
     memset(s_settings, SETTING_DEFAULT, sizeof(s_settings));
+  }
+  if (persist_service_get(&s_mode_store_uuid, LIGHT_TIMES_KEY, s_light_times,
+                          sizeof(s_light_times)) != 0) {
+    memset(s_light_times, 0, sizeof(s_light_times));
   }
   s_ready = true;
   prv_store(DeviceModeNormal);
@@ -89,6 +99,10 @@ bool device_mode_allows_sound(bool critical) {
 bool device_mode_allows_auto_light(void) {
   const DeviceMode mode = device_mode_get();
   return mode == DeviceModeNormal || mode == DeviceModeQuiet;
+}
+
+bool device_mode_allows_button_light(void) {
+  return device_mode_get() == DeviceModeTheater;
 }
 
 bool device_mode_allows_alert_vibration(void) {
@@ -147,6 +161,26 @@ void device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value
   device_mode_changed();
 }
 
+uint32_t device_mode_get_light_time_ms(DeviceMode mode) {
+  if (mode != DeviceModeNormal && s_light_times[mode] != 0) {
+    return s_light_times[mode] * 1000U;
+  }
+  if (mode == DeviceModeTheater || mode == DeviceModeSleep) {
+    return SHORT_LIGHT_TIME_MS;
+  }
+  // Normal shares it with the Settings app
+  return backlight_get_manual_timeout_ms();
+}
+
+void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {
+  if (mode == DeviceModeNormal) {
+    backlight_set_manual_timeout_ms(time_ms);
+    return;
+  }
+  s_light_times[mode] = (uint8_t)(time_ms / 1000U);
+  persist_service_set(&s_mode_store_uuid, LIGHT_TIMES_KEY, s_light_times, sizeof(s_light_times));
+}
+
 ModeBrightness device_mode_get_brightness(void) {
   if (!s_ready) {
     return ModeBrightnessAuto;
@@ -172,5 +206,6 @@ void device_mode_changed(void) {
   }
   // The accelerometer only looks for movements when they light the display
   accel_manager_set_motion_backlight_enabled(device_mode_wakes_on_motion());
+  light_update_wake_gesture();
   vibe_pattern_set_level(device_mode_get_setting(device_mode_get(), ModeSettingVibration));
 }

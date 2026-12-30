@@ -67,6 +67,10 @@ uint32_t backlight_get_manual_timeout_ms(void) {
   return DEFAULT_BACKLIGHT_TIMEOUT_MS;
 }
 
+RaiseTuning backlight_get_raise_tuning(void) {
+  return RAISE_TUNING_DEFAULT;
+}
+
 BacklightWakeGesture backlight_get_wake_gesture(void) {
   return BacklightWakeGestureShake;
 }

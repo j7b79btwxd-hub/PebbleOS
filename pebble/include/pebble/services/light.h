@@ -136,12 +136,31 @@ void light_enable_respect_settings(bool enable);
  */
 //! Light the backlight for an interaction.
 //! @param user_initiated True when the user pressed a button or touched the screen. False for
-//!        automatic lighting (notifications, raise/shake, wake gesture, connection events). In
-//!        theater mode, only user-initiated lighting is allowed.
+//!        automatic lighting (notifications, raise/shake, connection events). In
+//!        theater and sleep mode, only user-initiated lighting is allowed.
 void light_enable_interaction(bool user_initiated);
 
-//! The accelerometer detected a movement. Lights the screen if the watch ends up held to be read.
+//! The watch was shaken. Lights the screen, for as long as the watch is held to be read.
 void light_handle_motion(void);
+
+//! The watch moved, more gently. Lights the screen if the watch ends up held to be read.
+void light_handle_movement(void);
+
+//! The wake gesture, or whether it lights the screen, may have changed.
+void light_update_wake_gesture(void);
+
+//! What the raise detection did since boot, for the motion test
+typedef struct {
+  uint32_t movements; //!< gentle movements that started a check
+  uint32_t raises;
+  uint32_t shakes;
+  bool enabled;       //!< raising may light the display
+  bool holding;       //!< the light is on for a raise
+  bool in_view;       //!< raised already: it has to be lowered first
+  bool light_blocked; //!< the last raise did not light the display, e.g. in a bright room
+} RaiseInfo;
+
+RaiseInfo light_get_raise_info(void);
 
 //! Light the display because the watch moved. The caller checks that the mode allows it.
 void light_motion_wake(void);

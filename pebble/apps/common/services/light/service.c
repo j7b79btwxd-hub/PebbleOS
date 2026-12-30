@@ -96,6 +96,8 @@ static uint8_t s_preview;
 
 //! Show levels between and below the ones of the hardware
 static bool s_fine_levels;
+//! A button turned the light on, which some dark modes allow
+static bool s_button_lit;
 static PebbleTask s_user_controlled_task;
 
 //! True while a touch is holding the backlight on. Lets app teardown release a
@@ -430,6 +432,11 @@ static bool prv_mode_is_dark(void) {
   return !s_lit_in_dark_modes && device_mode_get_brightness() == ModeBrightnessOff;
 }
 
+//! A button may light the display in a dark mode, but only for the timeout
+static bool prv_button_lights_dark_mode(void) {
+  return s_button_lit && device_mode_allows_button_light();
+}
+
 static void prv_update_intensity_analytics(uint8_t new_intensity_pct) {
   uint64_t now_ticks = pbl_uptime_ticks();
 
@@ -627,13 +634,18 @@ static uint8_t prv_build_fade_ladder(uint8_t from, uint8_t *levels) {
 }
 
 static uint32_t prv_timed_duration_ms(void) {
-  return s_user_lit ? backlight_get_manual_timeout_ms() : backlight_get_timeout_ms();
+  return s_user_lit ? device_mode_get_light_time_ms(device_mode_get()) : backlight_get_timeout_ms();
 }
 
 static void prv_change_state(BacklightState new_state) {
   BacklightState old_state = s_light_state;
   if ((new_state == LIGHT_STATE_ON || new_state == LIGHT_STATE_ON_TIMED) && prv_mode_is_dark()) {
-    new_state = LIGHT_STATE_OFF;
+    if (!prv_button_lights_dark_mode()) {
+      new_state = LIGHT_STATE_OFF;
+    } else if (s_num_buttons_down == 0) {
+      // An app can't keep it on
+      new_state = LIGHT_STATE_ON_TIMED;
+    }
   }
   s_light_state = new_state;
 
@@ -680,6 +692,7 @@ static void prv_change_state(BacklightState new_state) {
 
   if (s_light_state == LIGHT_STATE_OFF) {
     s_touch_lit = false;
+    s_button_lit = false;
   }
 
   if (s_current_brightness != new_brightness) {
@@ -728,6 +741,7 @@ void light_init(void) {
   s_touch_holding = false;
   s_touch_lit = false;
   s_preview = 0;
+  s_button_lit = false;
   s_fade_level_count = 0;
   s_fade_level_idx = 0;
 
@@ -761,6 +775,7 @@ static void prv_button_pressed(bool touch) {
   // set the state to be on; releasing buttons will start the timer counting down
   if (prv_light_allowed()) {
     // A touch alone only lights for the timeout, so a resting contact can't keep it on
+    s_button_lit |= !touch;
     const bool timed = touch && s_num_buttons_down == 1 && !s_user_controlled_state;
     prv_change_state(timed ? LIGHT_STATE_ON_TIMED : LIGHT_STATE_ON);
   }
@@ -781,7 +796,8 @@ void light_button_released(void) {
     s_num_buttons_down = 0;
   }
 
-  if (s_num_buttons_down == 0 && s_light_state == LIGHT_STATE_ON && !s_user_controlled_state) {
+  if (s_num_buttons_down == 0 && s_light_state == LIGHT_STATE_ON &&
+      (!s_user_controlled_state || prv_mode_is_dark())) {
     // no more buttons pressed: wait for a bit and then start the fade-out timer
     prv_change_state(LIGHT_STATE_ON_TIMED);
   }
@@ -859,7 +875,8 @@ void light_motion_wake(void) {
 void light_set_lit_in_dark_modes(bool lit) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
   s_lit_in_dark_modes = lit;
-  if (!lit && s_light_state != LIGHT_STATE_OFF && (prv_mode_is_dark() || !backlight_is_enabled())) {
+  if (!lit && s_light_state != LIGHT_STATE_OFF &&
+      ((prv_mode_is_dark() && !prv_button_lights_dark_mode()) || !backlight_is_enabled())) {
     prv_change_state(LIGHT_STATE_OFF);
   }
   pbl_mutex_unlock(&s_mutex);
@@ -941,8 +958,14 @@ bool light_set_raised(bool raised) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
   const bool lit = (s_light_state != LIGHT_STATE_OFF);
   s_raised = raised && lit;
-  if (!raised && !s_user_lit && s_light_state == LIGHT_STATE_ON_TIMED) {
-    prv_change_state(LIGHT_STATE_ON_FADING);
+  if (!raised && s_light_state == LIGHT_STATE_ON_TIMED) {
+    if (!s_user_lit) {
+      prv_change_state(LIGHT_STATE_ON_FADING);
+    } else if (pbl_ticks_to_ms(pbl_delayed_work_remaining(&s_timer)) > backlight_get_timeout_ms()) {
+      // No longer looked at: a button or touch only gets the automatic time from here on
+      pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_timer,
+                                  PBL_MSEC(backlight_get_timeout_ms()));
+    }
   }
   pbl_mutex_unlock(&s_mutex);
   return lit;
