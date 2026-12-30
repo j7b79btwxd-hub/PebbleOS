@@ -157,6 +157,11 @@ void light_set_lit_in_dark_modes(bool lit);
 #define LIGHT_PREVIEW_OFF 255
 void light_set_preview(uint8_t intensity);
 
+//! At most this many levels are listed, unless they are fine ones
+#define LIGHT_MAX_COARSE_LEVELS 20
+//! Fine levels of an AW9364E with a ceiling of 25%
+#define LIGHT_MAX_FINE_LEVELS 34
+
 //! Get the intensities that look different on this backlight, from the dimmest to the brightest.
 //! @param levels Set to the intensities, in percent
 //! @param max_levels Size of levels. They are spread evenly if the backlight has more.

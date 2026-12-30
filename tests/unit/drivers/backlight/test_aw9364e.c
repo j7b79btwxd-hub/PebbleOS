@@ -150,11 +150,12 @@ PBL_TEST(aw9364e, dither_keeps_the_steps) {
 
 static void prv_check_slider_levels(void) {
   // Intensities of light_get_levels(), with a ceiling of 25%
-  static const uint8_t s_curve[] = {7,  10, 13, 15, 18, 21, 24, 28, 31, 33,
-                                    39, 42, 48, 53, 58, 67, 72, 81, 89, 100};
+  static const uint8_t s_fine[] = {7,  10, 12, 15, 18, 21, 25, 28, 31, 33, 36, 39,
+                                   42, 44, 47, 50, 53, 56, 58, 61, 64, 67, 69, 72,
+                                   75, 78, 81, 83, 86, 89, 92, 94, 97, 100};
   uint32_t last = 0;
-  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_curve); i++) {
-    const uint16_t brightness = s_curve[i] * 25U;
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_fine); i++) {
+    const uint16_t brightness = s_fine[i] * 25U;
     const uint16_t level = pbl_backlight_get_dithered_level(BL, brightness);
     pbl_test_assert_eq(pbl_backlight_set_dithered(BL, brightness), 0);
     const uint32_t average = prv_measure();
