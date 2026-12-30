@@ -150,9 +150,9 @@ PBL_TEST(aw9364e, dither_keeps_the_steps) {
 
 static void prv_check_slider_levels(void) {
   // Intensities of light_get_levels(), with a ceiling of 25%
-  static const uint8_t s_fine[] = {7,  8,  10, 11, 13, 14, 15, 17, 18, 19, 21, 25, 28,
-                                   31, 33, 36, 39, 42, 44, 47, 50, 53, 56, 58, 61, 64,
-                                   67, 69, 72, 75, 78, 81, 83, 86, 89, 92, 94, 97, 100};
+  static const uint8_t s_fine[] = {3,  4,  6,  7,  8,  10, 11, 13, 14, 15, 17, 18, 19, 21,
+                                   25, 28, 31, 33, 36, 39, 42, 44, 47, 50, 53, 56, 58, 61,
+                                   64, 67, 69, 72, 75, 78, 81, 83, 86, 89, 92, 94, 97, 100};
   uint32_t last = 0;
   for (size_t i = 0; i < PBL_ARRAY_SIZE(s_fine); i++) {
     const uint16_t brightness = s_fine[i] * 25U;
@@ -182,10 +182,10 @@ PBL_TEST(aw9364e, dither_levels_rise_with_a_fast_shutdown) {
 
 PBL_TEST(aw9364e, dither_can_stop_at_any_time) {
   // Between the steps, then below them with and without time on the step
-  static const uint16_t s_levels[] = {800, 375, 175, 200};
-  for (uint32_t i = 0; i < 160; i++) {
-    const uint32_t ms = i / 4;
-    pbl_test_assert_eq(pbl_backlight_set_dithered(BL, s_levels[i % 4]), 0);
+  static const uint16_t s_levels[] = {800, 375, 175, 200, 75};
+  for (uint32_t i = 0; i < 200; i++) {
+    const uint32_t ms = i / 5;
+    pbl_test_assert_eq(pbl_backlight_set_dithered(BL, s_levels[i % 5]), 0);
     pbl_test_assert(s_timer != nullptr);
     prv_run(ms * 1000U + 500U);
     switch (ms % 4) {

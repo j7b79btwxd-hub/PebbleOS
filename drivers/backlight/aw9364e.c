@@ -30,13 +30,15 @@
 // the rest on the next dimmer one. The pulse count wraps around after 16, so 15 pulses go back to
 // the brighter step without a shutdown. Below the dimmest step, the cycle is that step for a while,
 // then a shutdown that lasts for the rest. The LED stops 0.8 to 2.5 ms into it. Half a millisecond
-// there is one more in every other cycle.
+// there is one more in every other cycle. The darkest levels only have the end of the LED, in
+// longer cycles: 11, 15 and 22 ms, so down to 45 Hz.
 #define UNITS_PER_STEP  18U
 #define UNITS_PER_MS    2U
 #define DITHER_CYCLE_MS 9U
 #define MAX_LEVEL       (AW9364E_MAX_PULSES * UNITS_PER_STEP)
 //! No time on the dimmest step but the end of the shutdown
-#define MIN_DITHERED_LEVEL 5U
+#define MIN_CYCLE_LEVEL    5U
+#define MIN_DITHERED_LEVEL 2U
 #define MAX_BELOW_STEP     15U
 
 static_assert(DITHER_CYCLE_MS * UNITS_PER_MS == UNITS_PER_STEP, "a full cycle is a step");
@@ -75,7 +77,14 @@ static uint32_t prv_high_ms(const struct pbl_backlight_aw9364e_state *state) {
   if (!prv_is_below_steps(state->level)) {
     return state->level % UNITS_PER_STEP / UNITS_PER_MS;
   }
-  return (state->level - MIN_DITHERED_LEVEL + (state->round_up ? 1U : 0U)) / UNITS_PER_MS;
+  if (state->level <= MIN_CYCLE_LEVEL) {
+    return 0U;
+  }
+  return (state->level - MIN_CYCLE_LEVEL + (state->round_up ? 1U : 0U)) / UNITS_PER_MS;
+}
+
+static uint32_t prv_cycle_ms(uint16_t level) {
+  return (level < MIN_CYCLE_LEVEL) ? DITHER_CYCLE_MS * MIN_CYCLE_LEVEL / level : DITHER_CYCLE_MS;
 }
 
 // Pulses for the brighter of the two steps
@@ -86,7 +95,7 @@ static uint8_t prv_high_pulses(uint16_t level) {
 // The brighter step is done
 static void prv_dither_end_high(const struct pbl_backlight_aw9364e *dev) {
   struct pbl_backlight_aw9364e_state *state = dev->state;
-  const uint32_t left_ms = DITHER_CYCLE_MS - prv_high_ms(state);
+  const uint32_t left_ms = prv_cycle_ms(state->level) - prv_high_ms(state);
 
   if (prv_is_below_steps(state->level)) {
     (void)pbl_gpio_set(&dev->enable, false);
