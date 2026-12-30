@@ -78,7 +78,8 @@ uint32_t device_mode_get_light_time_ms(DeviceMode mode);
 //! @param time_ms Whole seconds, 1 to 255
 void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms);
 
-//! Dark mode in a mode. The same as Normal until it is set.
+//! Dark mode in a mode. Until it is set, it is on in Theater and Sleep, and the same as Normal in
+//! Quiet.
 DarkMode device_mode_get_dark_mode(DeviceMode mode);
 //! The schedule times are shared by all modes.
 void device_mode_set_dark_mode(DeviceMode mode, DarkMode dark_mode);

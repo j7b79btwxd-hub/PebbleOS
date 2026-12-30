@@ -194,6 +194,9 @@ DarkMode device_mode_get_dark_mode(DeviceMode mode) {
   if (mode != DeviceModeNormal && s_dark_modes[mode] < DarkModeCount) {
     return (DarkMode)s_dark_modes[mode];
   }
+  if (mode == DeviceModeTheater || mode == DeviceModeSleep) {
+    return DarkModeOn;
+  }
   // Normal shares it with the phone
   return shell_prefs_get_dark_mode();
 }

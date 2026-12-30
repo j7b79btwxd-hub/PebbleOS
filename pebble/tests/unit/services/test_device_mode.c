@@ -136,20 +136,21 @@ PBL_TEST(device_mode, light_time_keeps_the_other_settings) {
                      ModeBrightnessMax);
 }
 
-PBL_TEST(device_mode, dark_mode_follows_normal_until_set) {
+PBL_TEST(device_mode, dark_mode_defaults) {
   device_mode_set_dark_mode(DeviceModeNormal, DarkModeScheduled);
   pbl_test_assert_eq(s_normal_dark_mode, DarkModeScheduled);
-  for (DeviceMode mode = 0; mode < DeviceModeCount; mode++) {
-    pbl_test_assert_eq(device_mode_get_dark_mode(mode), DarkModeScheduled);
-  }
+  pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeNormal), DarkModeScheduled);
+  pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeQuiet), DarkModeScheduled);
+  pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeTheater), DarkModeOn);
+  pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeSleep), DarkModeOn);
 }
 
 PBL_TEST(device_mode, dark_mode_is_kept_for_each_mode) {
-  device_mode_set_dark_mode(DeviceModeSleep, DarkModeOn);
+  device_mode_set_dark_mode(DeviceModeSleep, DarkModeScheduled);
   device_mode_set_dark_mode(DeviceModeTheater, DarkModeOff);
   device_mode_set_dark_mode(DeviceModeNormal, DarkModeScheduled);
   device_mode_init();
-  pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeSleep), DarkModeOn);
+  pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeSleep), DarkModeScheduled);
   pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeTheater), DarkModeOff);
   pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeQuiet), DarkModeScheduled);
   pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeNormal), DarkModeScheduled);
