@@ -22,6 +22,7 @@ static const Uuid s_mode_store_uuid = {
 #define MODE_SETTINGS_KEY 2
 #define LIGHT_TIMES_KEY   3
 #define DARK_MODES_KEY    4
+#define DARK_HOURS_KEY    5
 
 //! Not changed by the user yet
 #define SETTING_DEFAULT UINT8_MAX
@@ -32,6 +33,8 @@ static uint8_t s_settings[DeviceModeCount][ModeSettingCount];
 static uint8_t s_light_times[DeviceModeCount];
 //! Each a DarkMode, or SETTING_DEFAULT. Normal is in the shell prefs.
 static uint8_t s_dark_modes[DeviceModeCount];
+//! from_hour is SETTING_DEFAULT if not set. Normal is in the shell prefs.
+static DarkModeSchedule s_dark_hours[DeviceModeCount];
 static bool s_ready;
 
 // Quiet is never stored: it comes from Quiet Time. Stored modes are Normal, Theater or Sleep.
@@ -57,6 +60,10 @@ void device_mode_init(void) {
   if (persist_service_get(&s_mode_store_uuid, DARK_MODES_KEY, s_dark_modes, sizeof(s_dark_modes)) !=
       0) {
     memset(s_dark_modes, SETTING_DEFAULT, sizeof(s_dark_modes));
+  }
+  if (persist_service_get(&s_mode_store_uuid, DARK_HOURS_KEY, s_dark_hours, sizeof(s_dark_hours)) !=
+      0) {
+    memset(s_dark_hours, SETTING_DEFAULT, sizeof(s_dark_hours));
   }
   s_ready = true;
   prv_store(DeviceModeNormal);
@@ -208,6 +215,25 @@ void device_mode_set_dark_mode(DeviceMode mode, DarkMode dark_mode) {
   }
   s_dark_modes[mode] = (uint8_t)dark_mode;
   persist_service_set(&s_mode_store_uuid, DARK_MODES_KEY, s_dark_modes, sizeof(s_dark_modes));
+  device_mode_changed();
+}
+
+void device_mode_get_dark_mode_schedule(DeviceMode mode, DarkModeSchedule *schedule_out) {
+  if (mode != DeviceModeNormal && s_dark_hours[mode].from_hour != SETTING_DEFAULT) {
+    *schedule_out = s_dark_hours[mode];
+    return;
+  }
+  // Normal shares it with the phone
+  shell_prefs_get_dark_mode_schedule(schedule_out);
+}
+
+void device_mode_set_dark_mode_schedule(DeviceMode mode, const DarkModeSchedule *schedule) {
+  if (mode == DeviceModeNormal) {
+    shell_prefs_set_dark_mode_schedule(schedule);
+    return;
+  }
+  s_dark_hours[mode] = *schedule;
+  persist_service_set(&s_mode_store_uuid, DARK_HOURS_KEY, s_dark_hours, sizeof(s_dark_hours));
   device_mode_changed();
 }
 

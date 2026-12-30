@@ -14,7 +14,7 @@
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/shell/prefs.h>
 
-#define MAX_KEYS 5
+#define MAX_KEYS 6
 
 static struct {
   size_t len;
@@ -22,6 +22,7 @@ static struct {
 } s_store[MAX_KEYS];
 static uint32_t s_normal_time_ms;
 static DarkMode s_normal_dark_mode;
+static DarkModeSchedule s_normal_hours;
 
 void persist_service_client_open(const Uuid *uuid) {
 }
@@ -54,6 +55,14 @@ DarkMode shell_prefs_get_dark_mode(void) {
 
 void shell_prefs_set_dark_mode(DarkMode mode) {
   s_normal_dark_mode = mode;
+}
+
+void shell_prefs_get_dark_mode_schedule(DarkModeSchedule *schedule_out) {
+  *schedule_out = s_normal_hours;
+}
+
+void shell_prefs_set_dark_mode_schedule(const DarkModeSchedule *schedule) {
+  s_normal_hours = *schedule;
 }
 
 bool backlight_is_motion_enabled(void) {
@@ -102,6 +111,7 @@ PBL_TEST_SETUP(device_mode) {
   memset(s_store, 0, sizeof(s_store));
   s_normal_time_ms = 15000;
   s_normal_dark_mode = DarkModeOff;
+  s_normal_hours = (DarkModeSchedule){.from_hour = 19, .to_hour = 7};
   device_mode_init();
 }
 
@@ -154,4 +164,27 @@ PBL_TEST(device_mode, dark_mode_is_kept_for_each_mode) {
   pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeTheater), DarkModeOff);
   pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeQuiet), DarkModeScheduled);
   pbl_test_assert_eq(device_mode_get_dark_mode(DeviceModeNormal), DarkModeScheduled);
+}
+
+static uint8_t prv_dark_from(DeviceMode mode) {
+  DarkModeSchedule schedule;
+  device_mode_get_dark_mode_schedule(mode, &schedule);
+  return schedule.from_hour;
+}
+
+PBL_TEST(device_mode, dark_hours_are_kept_for_each_mode) {
+  pbl_test_assert_eq(prv_dark_from(DeviceModeSleep), 19);
+
+  // Midnight is a valid hour, not a missing one
+  device_mode_set_dark_mode_schedule(DeviceModeQuiet, &(DarkModeSchedule){.to_hour = 6});
+  device_mode_set_dark_mode_schedule(DeviceModeSleep,
+                                     &(DarkModeSchedule){.from_hour = 21, .to_hour = 8});
+  device_mode_set_dark_mode_schedule(DeviceModeNormal,
+                                     &(DarkModeSchedule){.from_hour = 20, .to_hour = 7});
+  device_mode_init();
+  pbl_test_assert_eq(s_normal_hours.from_hour, 20);
+  pbl_test_assert_eq(prv_dark_from(DeviceModeNormal), 20);
+  pbl_test_assert_eq(prv_dark_from(DeviceModeQuiet), 0);
+  pbl_test_assert_eq(prv_dark_from(DeviceModeSleep), 21);
+  pbl_test_assert_eq(prv_dark_from(DeviceModeTheater), 20);
 }
