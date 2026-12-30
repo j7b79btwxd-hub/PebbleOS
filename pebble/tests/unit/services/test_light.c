@@ -94,7 +94,7 @@ int pbl_backlight_set_dithered(const struct pbl_backlight *bl, uint16_t brightne
 uint16_t pbl_backlight_get_dithered_level(const struct pbl_backlight *bl, uint16_t brightness) {
   const uint16_t units = (brightness * 288U + 5000U) / 10000U;
   if (units <= 16U) {
-    return brightness ? PBL_CLAMP(units | 1U, 5U, 15U) : 0U;
+    return brightness ? PBL_CLAMP(units, 5U, 15U) : 0U;
   }
   return units < 18U ? 18U : units - units % 18U % 2U;
 }
