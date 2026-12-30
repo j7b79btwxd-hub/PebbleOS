@@ -384,7 +384,7 @@ static uint8_t prv_brightness_intensity(void) {
     case ModeBrightnessMax:
       return 100;
     case ModeBrightnessMin:
-      return 1;
+      return light_get_readable_intensity();
     case ModeBrightnessOff:
       return 0;
     default:

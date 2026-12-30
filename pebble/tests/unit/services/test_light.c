@@ -946,6 +946,25 @@ PBL_TEST(light, auto_follows_the_curve_of_the_mode) {
   pbl_test_assert_eq(light_get_auto_intensity(DeviceModeNormal, 0), 20);
 }
 
+PBL_TEST(light, auto_is_readable_unless_a_darker_level_was_chosen) {
+  s_hw_levels = 16;
+  light_set_fine_levels(true);
+  s_mode_curve = ModeCurveCustom;
+  s_custom_curve = (LightCurve){.count = 1, .points = {{.lux = 100, .intensity = 10}}};
+  pbl_test_assert_eq(light_get_auto_intensity(DeviceModeNormal, 0), 7);
+  s_max_scales = true;
+  backlight_set_intensity(20);
+  pbl_test_assert_eq(light_get_auto_intensity(DeviceModeNormal, 100), 7);
+  s_max_scales = false;
+  s_custom_curve.points[0].intensity = 3;
+  pbl_test_assert_eq(light_get_auto_intensity(DeviceModeNormal, 100), 3);
+  backlight_set_intensity(4);
+  s_custom_curve.points[0].intensity = 50;
+  pbl_test_assert_eq(light_get_auto_intensity(DeviceModeNormal, 100), 4);
+  light_set_fine_levels(false);
+  s_hw_levels = 0;
+}
+
 static void prv_wait_ms(uint32_t ms) {
   fake_rtc_increment_ticks(pbl_ms_to_ticks(ms) + 1);
 }

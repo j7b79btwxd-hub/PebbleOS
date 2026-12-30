@@ -239,8 +239,11 @@ static uint8_t prv_ramp(ModeCurve curve, uint32_t lux) {
   return (uint8_t)(floor_intensity + (100U - floor_intensity) * PBL_MIN(lux, full_lux) / full_lux);
 }
 
-static uint8_t prv_apply_max(uint8_t intensity, uint8_t max) {
-  return backlight_max_scales() ? PBL_DIV_ROUND_UP(intensity * max, 100U) : PBL_MIN(intensity, max);
+//! @param min Not darker than this, unless the maximum is
+static uint8_t prv_apply_max(uint8_t intensity, uint8_t max, uint8_t min) {
+  const uint8_t scaled =
+      backlight_max_scales() ? PBL_DIV_ROUND_UP(intensity * max, 100U) : intensity;
+  return PBL_MIN(PBL_MAX(scaled, min), max);
 }
 
 static uint8_t prv_standard_ramp(uint32_t lux) {
@@ -417,10 +420,14 @@ uint8_t light_get_auto_intensity(DeviceMode mode, uint32_t lux) {
   const LightCurve *custom;
   const ModeCurve curve = device_mode_get_curve(mode, &custom);
   if (curve == ModeCurveCustom) {
-    return prv_apply_max(light_curve_get_intensity(custom, lux, prv_standard_ramp), max);
+    uint8_t min = light_get_readable_intensity();
+    for (uint8_t i = 0; i < custom->count; i++) {
+      min = PBL_MIN(min, custom->points[i].intensity);
+    }
+    return prv_apply_max(light_curve_get_intensity(custom, lux, prv_standard_ramp), max, min);
   }
   if (curve != ModeCurveOff) {
-    return prv_apply_max(prv_ramp(curve, lux), max);
+    return prv_apply_max(prv_ramp(curve, lux), max, light_get_readable_intensity());
   }
 #endif
   return max;
