@@ -94,7 +94,7 @@ int pbl_backlight_set_dithered(const struct pbl_backlight *bl, uint16_t brightne
 uint16_t pbl_backlight_get_dithered_level(const struct pbl_backlight *bl, uint16_t brightness) {
   const uint16_t units = (brightness * 288U + 5000U) / 10000U;
   if (units <= 16U) {
-    return brightness ? PBL_CLAMP(units, 5U, 15U) : 0U;
+    return brightness ? PBL_CLAMP(units, 2U, 15U) : 0U;
   }
   return units < 18U ? 18U : units - units % 18U % 2U;
 }
@@ -820,6 +820,27 @@ PBL_TEST(light, preview_lights_a_dark_mode_until_the_app_ends) {
   s_mode_brightness = ModeBrightnessAuto;
 }
 
+PBL_TEST(light, light_that_nobody_chose_is_readable) {
+  s_hw_levels = 16;
+  light_set_fine_levels(true);
+  s_mode_brightness = ModeBrightnessMin;
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 7);
+  s_mode_brightness = ModeBrightnessAuto;
+  backlight_set_enabled(false);
+  light_set_lit_in_dark_modes(true);
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 7);
+  // The slider shows a darker one
+  light_set_preview(3);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 3);
+  light_set_preview(0);
+  light_set_lit_in_dark_modes(false);
+  backlight_set_enabled(true);
+  light_set_fine_levels(false);
+  s_hw_levels = 0;
+}
+
 PBL_TEST(light, app_lights_a_disabled_backlight) {
   backlight_set_enabled(false);
   light_enable_interaction(true);
@@ -877,7 +898,7 @@ PBL_TEST(light, fine_levels) {
   light_set_preview(7);
   pbl_test_assert_eq(s_dithered, 175);
   pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), PBL_ARRAY_SIZE(levels));
-  pbl_test_assert_eq(levels[0], 7);
+  pbl_test_assert_eq(levels[0], 3);
   pbl_test_assert_eq(levels[PBL_ARRAY_SIZE(levels) - 1], 100);
   for (size_t i = 0; i < PBL_ARRAY_SIZE(levels); i++) {
     pbl_test_assert(i == 0 || levels[i] > levels[i - 1]);

@@ -196,7 +196,7 @@ bool light_get_live_ambient(uint32_t *lux);
 //! At most this many levels are listed, unless they are fine ones
 #define LIGHT_MAX_COARSE_LEVELS 20
 //! Fine levels of an AW9364E with a ceiling of 25%
-#define LIGHT_MAX_FINE_LEVELS 39
+#define LIGHT_MAX_FINE_LEVELS 42
 
 //! Get the intensities that look different on this backlight, from the dimmest to the brightest.
 //! @param levels Set to the intensities, in percent
@@ -206,6 +206,9 @@ uint8_t light_get_levels(uint8_t *levels, uint8_t max_levels);
 
 //! Same as light_get_levels(), but only the levels that the backlight has by itself
 uint8_t light_get_hardware_levels(uint8_t *levels, uint8_t max_levels);
+
+//! @return The lowest intensity that surely can be read, for when the user did not choose one
+uint8_t light_get_readable_intensity(void);
 
 //! @return The light that an intensity gives, in percent of the brightest one
 uint8_t light_get_output_percent(uint8_t intensity);

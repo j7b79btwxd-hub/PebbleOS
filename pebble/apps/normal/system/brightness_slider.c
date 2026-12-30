@@ -122,7 +122,7 @@ static void prv_show_handle(BrightnessSlider *slider) {
   slider->lit = prv_get_intensity(slider);
   light_set_preview(slider->lit             ? slider->lit
                     : slider->off_confirmed ? LIGHT_PREVIEW_OFF
-                                            : slider->levels[0]);
+                                            : light_get_readable_intensity());
 }
 
 static void prv_save(BrightnessSlider *slider) {

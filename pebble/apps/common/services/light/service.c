@@ -98,6 +98,8 @@ static uint8_t s_preview;
 static bool s_fine_levels;
 //! A button turned the light on, which some dark modes allow
 static bool s_button_lit;
+//! The fine levels below may be too dark to read or flicker
+#define FINE_READABLE_INTENSITY 7U
 static PebbleTask s_user_controlled_task;
 
 //! True while a touch is holding the backlight on. Lets app teardown release a
@@ -439,6 +441,10 @@ static uint8_t prv_get_user_intensity(void) {
   return light_get_auto_intensity(mode, needs_lux ? prv_get_als_level() : 0U);
 }
 
+uint8_t light_get_readable_intensity(void) {
+  return s_fine_levels ? FINE_READABLE_INTENSITY : 1U;
+}
+
 static uint8_t prv_backlight_get_intensity(void) {
   const ModeBrightness brightness = device_mode_get_brightness();
   uint8_t fixed = (s_preview == LIGHT_PREVIEW_OFF) ? 0U : s_preview;
@@ -446,7 +452,7 @@ static uint8_t prv_backlight_get_intensity(void) {
     fixed = (uint8_t)(brightness - ModeBrightnessFixed);
   }
   if (fixed == 0U && s_lit_in_dark_modes && !backlight_is_enabled()) {
-    return 1;
+    return light_get_readable_intensity();
   }
   if (fixed != 0U) {
     return low_power_is_active() ? PBL_MIN(fixed, prv_get_user_intensity()) : fixed;
@@ -456,7 +462,7 @@ static uint8_t prv_backlight_get_intensity(void) {
       return low_power_is_active() ? prv_get_user_intensity() : 100;
     case ModeBrightnessMin:
     case ModeBrightnessOff: // lit on request only
-      return 1;
+      return light_get_readable_intensity();
     default:
       return prv_get_user_intensity();
   }
