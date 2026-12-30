@@ -149,37 +149,58 @@ static void prv_fill_box(GContext *ctx, const GRect *box, GColor color) {
 #endif
 }
 
+#define NOTE_GAP 4
+
+static int16_t prv_text_width(GContext *ctx, const char *text, GFont font, int16_t max_w) {
+  return graphics_text_layout_get_max_used_size(ctx, text, font, GRect(0, 0, max_w, 22),
+                                                GTextOverflowModeTrailingEllipsis,
+                                                GTextAlignmentLeft, nullptr)
+      .w;
+}
+
 static void prv_draw_title(const PopupFrame *frame, GContext *ctx, const GRect *box) {
   if (!frame->title[0]) {
     return;
   }
   const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  const GFont note_font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
   const GSize icon = frame->icon ? kino_reel_get_size(frame->icon) : GSizeZero;
   const GColor fg = popup_frame_get_header_fg_color();
   graphics_context_set_text_color(ctx, fg);
 #if PBL_ROUND
   // The icon is above the title, where the box is narrow
-  const int16_t bottom = box->origin.y + frame->header_h;
-  if (frame->icon) {
-    const GPoint origin = GPoint(box->origin.x + (box->size.w - icon.w) / 2, bottom - 27 - icon.h);
-    kino_reel_draw_tinted(frame->icon, ctx, origin, fg);
-  }
-  const GRect text = GRect(box->origin.x + 36, bottom - 28, box->size.w - 72, 22);
-  graphics_draw_text(ctx, frame->title, font, text, GTextOverflowModeTrailingEllipsis,
-                     GTextAlignmentCenter, nullptr);
+  const int16_t text_x = 0;
+  const int16_t max_w = box->size.w - 72;
 #else
   const int16_t text_x = frame->icon ? icon.w + 6 : 0;
-  const GSize size = graphics_text_layout_get_max_used_size(
-      ctx, frame->title, font, GRect(0, 0, box->size.w - 20 - text_x, 22),
-      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
-  const int16_t x = box->origin.x + (box->size.w - text_x - size.w) / 2;
-  const int16_t middle = box->origin.y + frame->header_h / 2;
-  if (frame->icon) {
-    kino_reel_draw_tinted(frame->icon, ctx, GPoint(x, middle - icon.h / 2), fg);
-  }
-  graphics_draw_text(ctx, frame->title, font, GRect(x + text_x, middle - 13, size.w + 1, 22),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+  const int16_t max_w = box->size.w - 20 - text_x;
 #endif
+  // A long title is cut, not the note
+  const int16_t note_w =
+      frame->note[0] ? prv_text_width(ctx, frame->note, note_font, max_w / 2) + NOTE_GAP : 0;
+  const int16_t title_w = prv_text_width(ctx, frame->title, font, max_w - note_w);
+  const int16_t x = box->origin.x + (box->size.w - text_x - title_w - note_w) / 2;
+#if PBL_ROUND
+  // Higher with a note, as the ends of a wide text meet the rounded separator
+  const int16_t bottom = box->origin.y + frame->header_h - (frame->note[0] ? 5 : 0);
+  const GPoint icon_origin =
+      GPoint(box->origin.x + (box->size.w - icon.w) / 2, bottom - 27 - icon.h);
+  const int16_t text_y = bottom - 28;
+#else
+  const int16_t middle = box->origin.y + frame->header_h / 2;
+  const GPoint icon_origin = GPoint(x, middle - icon.h / 2);
+  const int16_t text_y = middle - 13;
+#endif
+  if (frame->icon) {
+    kino_reel_draw_tinted(frame->icon, ctx, icon_origin, fg);
+  }
+  graphics_draw_text(ctx, frame->title, font, GRect(x + text_x, text_y, title_w + 1, 22),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+  if (note_w > 0) {
+    graphics_draw_text(ctx, frame->note, note_font,
+                       GRect(x + text_x + title_w + NOTE_GAP, text_y, note_w - NOTE_GAP + 1, 22),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+  }
 }
 
 static void prv_draw_header(const PopupFrame *frame, GContext *ctx, const GRect *box) {
@@ -507,6 +528,11 @@ void popup_frame_init(PopupFrame *frame, const GRect *bounds, int16_t header_h, 
   layer_set_contains_point_override(&frame->front, prv_front_contains_point);
   frame->back_area = (TapArea){.tap = prv_back_tap, .swipe = prv_back_swipe};
   tap_area_init(&frame->back_area, &frame->front);
+}
+
+void popup_frame_set_note(PopupFrame *frame, const char *note) {
+  strncpy(frame->note, note, sizeof(frame->note) - 1);
+  layer_mark_dirty(&frame->back);
 }
 
 void popup_frame_set_header_in_front(PopupFrame *frame) {

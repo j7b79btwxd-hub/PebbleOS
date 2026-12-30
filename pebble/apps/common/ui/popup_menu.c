@@ -205,5 +205,8 @@ void popup_menu_push_selected(const char *title, KinoReel *icon, uint16_t num_it
                    title, icon);
   popup_frame_set_header_color(&menu->frame, config->header_color);
   popup_frame_set_header_in_front(&menu->frame);
+  if (config->get_note) {
+    popup_frame_set_note(&menu->frame, config->get_note(context));
+  }
   app_window_stack_push(window, true /* animated */);
 }
