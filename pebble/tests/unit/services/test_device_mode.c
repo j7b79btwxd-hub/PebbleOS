@@ -327,24 +327,46 @@ PBL_TEST(device_mode, quiet_shares_the_quiet_time_preferences) {
   pbl_test_assert(s_prefs.quiet_mute);
 }
 
-PBL_TEST(device_mode, only_the_user_lights_theater_by_default) {
+PBL_TEST(device_mode, only_the_user_lights_theater_and_sleep_by_default) {
   static const ModeSetting settings[] = {
     ModeSettingWake,       ModeSettingNotificationLight, ModeSettingCallLight,
-    ModeSettingAlarmLight, ModeSettingAppLight,
+    ModeSettingAlarmLight, ModeSettingAppLight,          ModeSettingBatteryLight,
   };
   for (size_t i = 0; i < PBL_ARRAY_SIZE(settings); i++) {
+    // Except for an alarm in Sleep
+    pbl_test_assert_eq(device_mode_get_setting(DeviceModeSleep, settings[i]),
+                       settings[i] == ModeSettingAlarmLight);
     pbl_test_assert(!device_mode_get_setting(DeviceModeTheater, settings[i]));
     device_mode_set_setting(DeviceModeTheater, settings[i], true);
     pbl_test_assert(device_mode_get_setting(DeviceModeTheater, settings[i]));
   }
   pbl_test_assert(device_mode_get_setting(DeviceModeTheater, ModeSettingTouchLight));
-  pbl_test_assert(device_mode_get_setting(DeviceModeSleep, ModeSettingAlarmLight));
-  pbl_test_assert(!device_mode_get_setting(DeviceModeSleep, ModeSettingCallLight));
+  pbl_test_assert(device_mode_get_setting(DeviceModeSleep, ModeSettingTouchLight));
 
   device_mode_set(DeviceModeTheater);
   pbl_test_assert(device_mode_allows_auto_light());
   device_mode_set_setting(DeviceModeTheater, ModeSettingAppLight, false);
   pbl_test_assert(!device_mode_allows_auto_light());
+}
+
+PBL_TEST(device_mode, theater_vibrates_without_sound_by_default) {
+  static const ModeSetting vibrations[] = {
+    ModeSettingAlarms,           ModeSettingCalls,        ModeSettingNotifications,
+    ModeSettingBatteryVibration, ModeSettingAppVibration,
+  };
+  static const ModeSetting sounds[] = {
+    ModeSettingAlarmSound,   ModeSettingCallSound, ModeSettingNotificationSound,
+    ModeSettingBatterySound, ModeSettingAppSound,
+  };
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(vibrations); i++) {
+    pbl_test_assert(device_mode_get_setting(DeviceModeTheater, vibrations[i]));
+    // Only the alarm wakes the user
+    pbl_test_assert_eq(device_mode_get_setting(DeviceModeSleep, vibrations[i]),
+                       vibrations[i] == ModeSettingAlarms);
+  }
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(sounds); i++) {
+    pbl_test_assert(!device_mode_get_setting(DeviceModeTheater, sounds[i]));
+  }
 }
 
 PBL_TEST(device_mode, sleep_is_silent_by_default) {

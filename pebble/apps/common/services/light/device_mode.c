@@ -197,6 +197,7 @@ static uint8_t prv_get_default(DeviceMode mode, ModeSetting setting) {
     case ModeSettingWake:
     case ModeSettingCallSound:
     case ModeSettingNotificationSound:
+    case ModeSettingBatterySound:
       return false;
     case ModeSettingVibration:
     case ModeSettingTouch:
@@ -207,12 +208,17 @@ static uint8_t prv_get_default(DeviceMode mode, ModeSetting setting) {
       return mode != DeviceModeSleep;
     case ModeSettingNotificationLight:
     case ModeSettingAppLight:
+    case ModeSettingBatteryLight:
     case ModeSettingAppSound:
       return !dark;
     case ModeSettingCallLight:
-      return mode != DeviceModeTheater && device_mode_get_setting(mode, ModeSettingCalls);
+      return !dark && device_mode_get_setting(mode, ModeSettingCalls);
     case ModeSettingAlarmLight:
       return mode != DeviceModeTheater;
+    case ModeSettingAppVibration:
+      return mode != DeviceModeSleep;
+    case ModeSettingBatteryVibration:
+      return mode == DeviceModeNormal || mode == DeviceModeTheater;
     case ModeSettingAlarmSound:
       // It was a single setting with the vibration
       return mode != DeviceModeTheater && device_mode_get_setting(mode, ModeSettingAlarms);

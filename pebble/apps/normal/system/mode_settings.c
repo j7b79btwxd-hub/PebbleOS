@@ -217,6 +217,7 @@ static const Item s_screen_items[] = {
   {s_light_for, "Alarms", .setting = ModeSettingAlarmLight},
   {s_light_for, "Calls", .setting = ModeSettingCallLight},
   {s_light_for, "Notifications", .setting = ModeSettingNotificationLight},
+  {s_light_for, "Battery", .setting = ModeSettingBatteryLight},
   {s_light_for, "Apps", .setting = ModeSettingAppLight},
 };
 
@@ -271,10 +272,13 @@ static const Item s_noise_items[] = {
   {s_vibrate_for, "Alarms", .setting = ModeSettingAlarms},
   {s_vibrate_for, "Calls", .setting = ModeSettingCalls},
   {s_vibrate_for, "Notifications", .setting = ModeSettingNotifications},
+  {s_vibrate_for, "Battery", .setting = ModeSettingBatteryVibration},
+  {s_vibrate_for, "Apps", .setting = ModeSettingAppVibration},
 #ifdef CONFIG_SPEAKER
   {s_sound_for, "Alarms", .setting = ModeSettingAlarmSound},
   {s_sound_for, "Calls", .setting = ModeSettingCallSound},
   {s_sound_for, "Notifications", .setting = ModeSettingNotificationSound},
+  {s_sound_for, "Battery", .setting = ModeSettingBatterySound},
   {s_sound_for, "Apps", .setting = ModeSettingAppSound},
 #endif
 };

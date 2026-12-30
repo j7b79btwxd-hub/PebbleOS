@@ -440,8 +440,8 @@ static void event_loop_upkeep(void) {
 static void prv_battery_connection_changed(void *data, void *context) {
   const bool is_connected = battery_is_usb_connected();
   battery_state_handle_connection_event(is_connected);
-  if (is_connected) {
-    light_enable_interaction(false);
+  if (is_connected && device_mode_get_current_setting(ModeSettingBatteryLight)) {
+    light_enable_alert();
   }
 #ifdef CONFIG_SERVICE_STATIONARY_MODE
   stationary_handle_battery_connection_change_event();

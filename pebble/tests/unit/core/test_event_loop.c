@@ -62,6 +62,7 @@ FAKE_VALUE_FUNC(bool, device_mode_wakes_on_motion);
 FAKE_VALUE_FUNC(uint8_t, device_mode_get_current_setting, ModeSetting);
 FAKE_VALUE_FUNC(BacklightTouchWake, backlight_get_touch_wake);
 FAKE_VOID_FUNC(light_enable, bool);
+FAKE_VOID_FUNC(light_enable_alert);
 
 // Touch
 FAKE_VOID_FUNC(touch_session_arm, TouchSessionArmSource);
@@ -139,6 +140,7 @@ FAKE_VOID_FUNC(modal_manager_event_loop_upkeep);
   FAKE(device_mode_wakes_on_motion)                       \
   FAKE(device_mode_get_current_setting)                   \
   FAKE(backlight_get_touch_wake)                          \
+  FAKE(light_enable_alert)                                \
   FAKE(light_enable)                                      \
   FAKE(touch_session_arm)                                 \
   FAKE(touch_session_is_active)                           \
@@ -608,16 +610,23 @@ PBL_TEST(event_loop, back_quickpresses_core_dump) {
 PBL_TEST(event_loop, battery_connection) {
   prv_run_calls(nullptr, 0);
 
+  device_mode_get_current_setting_fake.return_val = true;
   battery_is_usb_connected_fake.return_val = true;
   prv_publish(&battery_connection_chan, nullptr);
   pbl_test_assert(battery_state_handle_connection_event_fake.arg0_val);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+  pbl_test_assert_eq(light_enable_alert_fake.call_count, 1);
   pbl_test_assert_eq(stationary_handle_battery_connection_change_event_fake.call_count, 1);
 
   battery_is_usb_connected_fake.return_val = false;
   prv_publish(&battery_connection_chan, nullptr);
   pbl_test_assert(!battery_state_handle_connection_event_fake.arg0_val);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+  pbl_test_assert_eq(light_enable_alert_fake.call_count, 1);
+
+  // The mode may keep the display dark
+  device_mode_get_current_setting_fake.return_val = false;
+  battery_is_usb_connected_fake.return_val = true;
+  prv_publish(&battery_connection_chan, nullptr);
+  pbl_test_assert_eq(light_enable_alert_fake.call_count, 1);
 }
 
 PBL_TEST(event_loop, popups_blocked) {

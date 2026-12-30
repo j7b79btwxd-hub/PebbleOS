@@ -20,6 +20,7 @@
 
 #include <pebble/core/pebble_tasks.h>
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/time.h>
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/syscalls.h>
@@ -586,19 +587,30 @@ PBL_SYSCALL(bool, sys_vibe_pattern_enqueue_effect, (VAL, VibeEffect, effect),
   return vibe_pattern_enqueue_effect(effect, scale);
 }
 
+static VibePatternOwner prv_get_process_owner(void) {
+  return (pebble_task_get_current() == PebbleTask_Worker) ? VibePatternOwner_Worker
+                                                          : VibePatternOwner_App;
+}
+
 PBL_SYSCALL(void, sys_vibe_pattern_hold, (VAL, uint32_t, duration_ms), (VAL, uint8_t, scale)) {
+  if (from_user && !device_mode_get_current_setting(ModeSettingAppVibration)) {
+    return;
+  }
   vibe_pattern_hold(duration_ms, scale);
 }
 
 PBL_SYSCALL(void, sys_vibe_pattern_trigger_start) {
+  if (from_user && !device_mode_get_current_setting(ModeSettingAppVibration)) {
+    // Drop what the app queued
+    vibe_pattern_clear_for_owner(prv_get_process_owner());
+    return;
+  }
   vibe_pattern_trigger_start();
 }
 
 PBL_SYSCALL(void, sys_vibe_pattern_clear) {
   if (from_user) {
-    vibe_pattern_clear_for_owner((pebble_task_get_current() == PebbleTask_Worker)
-                                     ? VibePatternOwner_Worker
-                                     : VibePatternOwner_App);
+    vibe_pattern_clear_for_owner(prv_get_process_owner());
     return;
   }
 

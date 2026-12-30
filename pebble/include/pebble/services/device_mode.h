@@ -58,7 +58,7 @@ int device_mode_set_schedule_slot(DeviceMode mode, unsigned int index,
 int device_mode_add_schedule_slot(DeviceMode mode, const DoNotDisturbScheduleSlot *slot);
 void device_mode_delete_schedule_slot(DeviceMode mode, unsigned int index);
 
-//! @return True if apps and system events, such as the charger, may light the display
+//! @return True if apps and system events, such as pairing, may light the display
 bool device_mode_allows_auto_light(void);
 
 //! @return True if a button lights the display even with ModeBrightnessOff
@@ -83,10 +83,14 @@ typedef enum {
   ModeSettingNotificationSound, //!< bool
   ModeSettingAppSound,          //!< bool: apps can use the speaker
   // Stored apart too
-  ModeSettingAutoDismiss, //!< bool: notifications close on their own after a while
-  ModeSettingCallLight,   //!< bool: calls light the display
-  ModeSettingAlarmLight,  //!< bool: alarms light the display
-  ModeSettingAppLight,    //!< bool: apps and system events light the display
+  ModeSettingAutoDismiss,      //!< bool: notifications close on their own after a while
+  ModeSettingCallLight,        //!< bool: calls light the display
+  ModeSettingAlarmLight,       //!< bool: alarms light the display
+  ModeSettingAppLight,         //!< bool: apps and system events light the display
+  ModeSettingBatteryLight,     //!< bool: plugging the charger lights the display
+  ModeSettingBatteryVibration, //!< bool: the charger and a low battery vibrate
+  ModeSettingBatterySound,     //!< bool
+  ModeSettingAppVibration,     //!< bool: apps can vibrate
   ModeSettingCount,
 } ModeSetting;
 
