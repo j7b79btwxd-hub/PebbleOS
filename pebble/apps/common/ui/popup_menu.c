@@ -9,6 +9,7 @@
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/app_window_stack.h>
+#include <pebble/ui/menu_groups.h>
 #include <pebble/ui/popup_frame.h>
 #include <pebble/ui/popup_menu.h>
 
@@ -29,10 +30,34 @@ typedef struct PopupMenu {
   void *list_clicks_context;
 } PopupMenu;
 
-static uint16_t prv_num_rows([[maybe_unused]] MenuLayer *menu_layer,
-                             [[maybe_unused]] uint16_t section_index, void *context) {
-  const PopupMenu *menu = context;
-  return menu->config->get_count ? menu->config->get_count(menu->context) : menu->num_items;
+static MenuGroups prv_get_groups(const PopupMenu *menu) {
+  return (MenuGroups){
+    .num_items = menu->config->get_count ? menu->config->get_count(menu->context) : menu->num_items,
+    .get_header = menu->config->get_header,
+    .context = menu->context,
+  };
+}
+
+static uint16_t prv_get_item(const PopupMenu *menu, MenuIndex index) {
+  const MenuGroups groups = prv_get_groups(menu);
+  return menu_groups_get_item(&groups, index);
+}
+
+static uint16_t prv_num_sections([[maybe_unused]] MenuLayer *menu_layer, void *context) {
+  const MenuGroups groups = prv_get_groups(context);
+  return menu_groups_get_num_sections(&groups);
+}
+
+static uint16_t prv_num_rows([[maybe_unused]] MenuLayer *menu_layer, uint16_t section_index,
+                             void *context) {
+  const MenuGroups groups = prv_get_groups(context);
+  return menu_groups_get_num_rows(&groups, section_index);
+}
+
+static int16_t prv_header_height([[maybe_unused]] MenuLayer *menu_layer, uint16_t section_index,
+                                 void *context) {
+  const MenuGroups groups = prv_get_groups(context);
+  return menu_groups_get_header_height(&groups, section_index);
 }
 
 static int16_t prv_row_height([[maybe_unused]] MenuLayer *menu_layer,
@@ -42,7 +67,7 @@ static int16_t prv_row_height([[maybe_unused]] MenuLayer *menu_layer,
 }
 
 //! @return Where the text of a row goes: from edge to edge of the box, which is a circle on round
-static GRect prv_text_box(const PopupMenu *menu, const Layer *cell_layer) {
+static GRect prv_text_box([[maybe_unused]] const PopupMenu *menu, const Layer *cell_layer) {
   const GSize size = cell_layer->bounds.size;
   GRect text = GRect(TEXT_PAD, (size.h - 26) / 2, size.w - 2 * TEXT_PAD, 22);
 #if PBL_ROUND
@@ -65,8 +90,9 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
   if (text.size.w < MIN_TEXT_W) {
     return;
   }
+  const uint16_t item = prv_get_item(menu, *cell_index);
   if (menu->config->get_value) {
-    const char *value = menu->config->get_value(cell_index->row, menu->context);
+    const char *value = menu->config->get_value(item, menu->context);
     const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
     const GSize size = graphics_text_layout_get_max_used_size(
         ctx, value, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentRight, nullptr);
@@ -74,9 +100,22 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
                        GTextAlignmentRight, nullptr);
     text.size.w -= size.w + 6;
   }
-  graphics_draw_text(ctx, menu->config->get_label(cell_index->row, menu->context),
+  graphics_draw_text(ctx, menu->config->get_label(item, menu->context),
                      fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD), text,
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+}
+
+static void prv_draw_header(GContext *ctx, const Layer *cell_layer, uint16_t section_index,
+                            void *context) {
+  const PopupMenu *menu = context;
+  GRect rect = prv_text_box(menu, cell_layer);
+  if (rect.size.w < MIN_TEXT_W) {
+    return;
+  }
+  rect.origin.y = 0;
+  rect.size.h = cell_layer->bounds.size.h;
+  const uint16_t item = prv_get_item(menu, MenuIndex(section_index, 0));
+  menu_groups_draw_header(ctx, &rect, menu->config->get_header(item, menu->context));
 }
 
 static void prv_reload(PopupMenu *menu) {
@@ -90,7 +129,7 @@ static void prv_reload(PopupMenu *menu) {
 static void prv_select([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_index,
                        void *context) {
   PopupMenu *menu = context;
-  if (!menu->config->select(cell_index->row, menu->context)) {
+  if (!menu->config->select(prv_get_item(menu, *cell_index), menu->context)) {
     prv_reload(menu);
     return;
   }
@@ -114,7 +153,7 @@ static void prv_update_accent(PopupMenu *menu, uint16_t index) {
 
 static void prv_selection_will_change([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *new_index,
                                       [[maybe_unused]] MenuIndex old_index, void *context) {
-  prv_update_accent(context, new_index->row);
+  prv_update_accent(context, prv_get_item(context, *new_index));
 }
 
 static void prv_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
@@ -149,14 +188,18 @@ static void prv_load(Window *window) {
   menu_layer_set_center_focused(&menu->menu_layer, true);
   menu_layer_set_callbacks(&menu->menu_layer, menu,
                            &(MenuLayerCallbacks){
+                             .get_num_sections = prv_num_sections,
                              .get_num_rows = prv_num_rows,
+                             .get_header_height = prv_header_height,
+                             .draw_header = prv_draw_header,
                              .get_cell_height = prv_row_height,
                              .draw_row = prv_draw_row,
                              .select_click = prv_select,
                              .selection_will_change = prv_selection_will_change,
                            });
   if (menu->selected > 0) {
-    menu_layer_set_selected_index(&menu->menu_layer, MenuIndex(0, menu->selected),
+    const MenuGroups groups = prv_get_groups(menu);
+    menu_layer_set_selected_index(&menu->menu_layer, menu_groups_get_index(&groups, menu->selected),
                                   MenuRowAlignCenter, false /* animated */);
   }
   prv_update_accent(menu, menu->selected);
