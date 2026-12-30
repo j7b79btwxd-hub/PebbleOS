@@ -10,6 +10,7 @@
 //! can fill the box and still be cut to its shape.
 
 #define POPUP_FRAME_TITLE_LEN 32
+#define POPUP_FRAME_NOTE_LEN  16
 
 //! Header colors. Each has a light version, with black text, and a dark one, with white text, for
 //! dark mode.
@@ -35,6 +36,7 @@ typedef enum PopupBack {
 typedef struct PopupFrame {
   Layer back;  //!< the box and its header; add it before the content
   Layer front; //!< the border and what is around the box; add it after the content
+  char note[POPUP_FRAME_NOTE_LEN];
   int16_t header_h;
   PopupColor header_color;
   PopupBack back_action;
@@ -48,6 +50,9 @@ typedef struct PopupFrame {
 //! @param icon Taken by the frame. May be NULL.
 void popup_frame_init(PopupFrame *frame, const GRect *bounds, int16_t header_h, const char *title,
                       KinoReel *icon);
+
+//! Show a short text after the title, in regular letters. Copied.
+void popup_frame_set_note(PopupFrame *frame, const char *note);
 
 //! Use another color than the default for the header
 void popup_frame_set_header_color(PopupFrame *frame, PopupColor color);
