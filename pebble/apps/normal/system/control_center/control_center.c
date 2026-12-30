@@ -577,7 +577,15 @@ static bool prv_quick_select(uint16_t index, void *context) {
   return false;
 }
 
+//! These settings are for this mode only
+static const char *prv_quick_note([[maybe_unused]] void *context) {
+  static char s_note[POPUP_FRAME_NOTE_LEN];
+  snprintf(s_note, sizeof(s_note), "(%s)", prv_mode_name(s_edited_mode));
+  return s_note;
+}
+
 static const PopupMenuConfig s_quick_config = {
+  .get_note = prv_quick_note,
   .get_label = prv_quick_label,
   .get_value = prv_quick_value,
   .select = prv_quick_select,
@@ -602,19 +610,12 @@ static void prv_icon_draw(KinoReel *reel, GContext *ctx, GPoint offset,
 
 static void prv_open_quick_settings(const char *name, const QuickSettings *quick) {
   s_edited_mode = device_mode_get();
-  char title[POPUP_FRAME_TITLE_LEN];
-  if (s_edited_mode == DeviceModeNormal) {
-    snprintf(title, sizeof(title), "%s", name);
-  } else {
-    // These settings are for this mode only
-    snprintf(title, sizeof(title), "%s: %s", prv_mode_name(s_edited_mode), name);
-  }
   static const KinoReelImpl s_icon_impl = {
     .reel_type = KinoReelTypeCustom,
     .get_size = prv_icon_get_size,
     .draw_processed = prv_icon_draw,
   };
-  popup_menu_push(title, kino_reel_custom_create(&s_icon_impl, (void *)quick), quick->count,
+  popup_menu_push(name, kino_reel_custom_create(&s_icon_impl, (void *)quick), quick->count,
                   &s_quick_config, (void *)quick);
 }
 
