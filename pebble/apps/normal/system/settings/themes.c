@@ -12,6 +12,7 @@
 
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/graphics/gtypes.h>
+#include <pebble/apps/system/dark_mode_hours.h>
 #include <pebble/apps/system/settings/menu.h>
 #include <pebble/apps/system/settings/option_menu.h>
 #include <pebble/graphics/ui/menu_layer.h>
@@ -149,7 +150,7 @@ static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
   if (row == 0) {
     dark_mode_menu_push(&data->dark_mode_menu);
   } else if (has_schedule && row == 1) {
-    dark_mode_menu_schedule_push(&data->dark_mode_menu);
+    dark_mode_hours_push(device_mode_get());
   } else if (row == prv_separator_row()) {
     shell_prefs_set_rounded_separator(!shell_prefs_get_rounded_separator());
     settings_menu_mark_dirty(SettingsMenuItemThemes);
@@ -169,7 +170,7 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
     subtitle = dark_mode_menu_get_mode_label();
   } else if (has_schedule && row == 1) {
     title = pbl_i18n_noop("Schedule Time");
-    dark_mode_menu_format_schedule(time_buf, sizeof(time_buf));
+    dark_mode_hours_format(device_mode_get(), time_buf, sizeof(time_buf));
     subtitle = time_buf;
   } else if (row == prv_separator_row()) {
     title = pbl_i18n_noop("Menu Separator");
@@ -190,8 +191,6 @@ static uint16_t prv_num_rows_cb(SettingsCallbacks *context) {
 }
 
 static void prv_deinit_cb(SettingsCallbacks *context) {
-  SettingsThemesData *data = (SettingsThemesData *)context;
-  dark_mode_menu_deinit(&data->dark_mode_menu);
   pbl_i18n_free_all(context);
   app_free(context);
 }
@@ -206,8 +205,7 @@ static Window *prv_create_color_menu(void) {
       .num_rows = prv_num_rows_cb,
     },
   };
-  dark_mode_menu_init(&data->dark_mode_menu, SettingsMenuItemThemes,
-                      shell_prefs_get_theme_highlight_color);
+  dark_mode_menu_init(&data->dark_mode_menu, SettingsMenuItemThemes);
   return settings_window_create(SettingsMenuItemThemes, &data->callbacks);
 }
 
