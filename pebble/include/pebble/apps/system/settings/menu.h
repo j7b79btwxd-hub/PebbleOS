@@ -47,6 +47,8 @@ typedef void (*SettingsDrawRowCallback)(SettingsCallbacks *context, GContext *ct
 typedef uint16_t (*SettingsNumRowsCallback)(SettingsCallbacks *context);
 typedef int16_t (*SettingsRowHeightCallback)(SettingsCallbacks *context, uint16_t row,
                                              bool is_selected);
+//! @return The title of the group that starts with a row, "" for only a line, or NULL
+typedef const char *(*SettingsGetHeaderCallback)(SettingsCallbacks *context, uint16_t row);
 typedef void (*SettingsExpandCallback)(SettingsCallbacks *context);
 typedef void (*SettingsAppearCallback)(SettingsCallbacks *context);
 typedef void (*SettingsHideCallback)(SettingsCallbacks *context);
@@ -60,6 +62,7 @@ struct SettingsCallbacks {
   SettingsSelectClickCallback select_click;
   SettingsNumRowsCallback num_rows;
   SettingsRowHeightCallback row_height;
+  SettingsGetHeaderCallback get_header;
   SettingsExpandCallback expand;
   SettingsAppearCallback appear;
   SettingsHideCallback hide;
