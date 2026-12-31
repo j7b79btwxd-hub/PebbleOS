@@ -334,17 +334,19 @@ static const char *prv_get_label(uint16_t index, void *context) {
   return item->get_label ? item->get_label() : item->label;
 }
 
+static bool prv_is_overridden(uint16_t index, void *context) {
+  const Item *item = prv_get_item(index, context);
+  return !item->get_value && prv_is_current() && device_mode_is_low_power() &&
+         device_mode_is_off_in_low_power(item->setting);
+}
+
 static const char *prv_get_value(uint16_t index, void *context) {
   const Item *item = prv_get_item(index, context);
   if (item->get_value) {
     return item->get_value();
   }
   const bool on = prv_get(item->setting);
-  if (on && prv_is_current() && device_mode_is_low_power() &&
-      device_mode_is_off_in_low_power(item->setting)) {
-    return "Paused";
-  }
-  return prv_on_off(on);
+  return (on && prv_is_overridden(index, context)) ? "Paused" : prv_on_off(on);
 }
 
 static const char *prv_get_header(uint16_t index, void *context) {
@@ -420,6 +422,7 @@ static void prv_push(DeviceMode mode, const Page *page) {
     .get_label = prv_get_label,
     .get_value = prv_get_value,
     .get_header = prv_get_header,
+    .is_overridden = prv_is_overridden,
     .select = prv_select,
     .get_count = prv_get_count,
   };
