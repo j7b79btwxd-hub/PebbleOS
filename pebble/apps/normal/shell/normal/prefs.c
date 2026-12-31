@@ -402,6 +402,12 @@ static bool s_keyboard_layout_chosen = false;
 #define PREF_KEY_KEYBOARD_IN_APPS "keyboardInApps"
 static bool s_keyboard_in_apps = true;
 
+#define PREF_KEY_SLEEP_AUTO_LOCK "sleepAutoLock"
+static uint8_t s_sleep_auto_lock = SleepAutoLockLessLikely;
+
+#define PREF_KEY_AUTO_LOCK_MINS "autoLockMins"
+static uint8_t s_auto_lock_mins = AUTO_LOCK_MINS_DEFAULT;
+
 #define PREF_KEY_ROUNDED_SEPARATOR "roundedSeparator"
 static bool s_rounded_separator = false;
 #define DEFAULT_DARK_MODE_SCHEDULE {.from_hour = 19, .from_minute = 0, .to_hour = 7, .to_minute = 0}
@@ -1167,6 +1173,18 @@ static bool prv_set_s_keyboard_layout_chosen(bool *chosen) {
 static bool prv_set_s_keyboard_in_apps(bool *enabled) {
   s_keyboard_in_apps = *enabled;
   return true;
+}
+
+static bool prv_set_s_sleep_auto_lock(uint8_t *choice) {
+  const bool valid = (*choice < SleepAutoLockCount);
+  s_sleep_auto_lock = valid ? *choice : SleepAutoLockLessLikely;
+  return valid;
+}
+
+static bool prv_set_s_auto_lock_mins(uint8_t *mins) {
+  const bool valid = (*mins <= AUTO_LOCK_MINS_MAX);
+  s_auto_lock_mins = valid ? *mins : AUTO_LOCK_MINS_DEFAULT;
+  return valid;
 }
 
 static bool prv_set_s_rounded_separator(bool *rounded) {
@@ -2761,6 +2779,23 @@ bool shell_prefs_get_keyboard_in_apps(void) {
 
 void shell_prefs_set_keyboard_in_apps(bool enabled) {
   prv_pref_set(PREF_KEY_KEYBOARD_IN_APPS, &enabled, sizeof(enabled));
+}
+
+SleepAutoLock shell_prefs_get_sleep_auto_lock(void) {
+  return (SleepAutoLock)s_sleep_auto_lock;
+}
+
+void shell_prefs_set_sleep_auto_lock(SleepAutoLock choice) {
+  const uint8_t value = choice;
+  prv_pref_set(PREF_KEY_SLEEP_AUTO_LOCK, &value, sizeof(value));
+}
+
+uint8_t shell_prefs_get_auto_lock_mins(void) {
+  return s_auto_lock_mins;
+}
+
+void shell_prefs_set_auto_lock_mins(uint8_t mins) {
+  prv_pref_set(PREF_KEY_AUTO_LOCK_MINS, &mins, sizeof(mins));
 }
 
 bool shell_prefs_get_rounded_separator(void) {

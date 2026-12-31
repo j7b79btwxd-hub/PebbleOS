@@ -877,6 +877,11 @@ pebble_unit_test(test_raise
     pebble/apps/common/services/light/raise_core.c
 )
 
+pebble_unit_test(test_auto_lock
+  SOURCES
+    pebble/apps/common/services/lock/auto_lock.c
+)
+
 pebble_unit_test(test_pin_entry
   SOURCES
     pebble/apps/common/services/lock/lock_core.c

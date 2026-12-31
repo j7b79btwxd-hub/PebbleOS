@@ -109,14 +109,20 @@ static bool s_shake_sensitivity_high;
 //! The driver's threshold, restored after high sensitivity while no sensitivity is set
 static int32_t s_shake_threshold_default;
 
-//! The next movement is wanted
-static bool s_movement_wanted;
+//! Who waits for the next movement, by AccelMovementWatcher bit
+static uint8_t s_movement_wanted;
+//! Detection stays on for the lock, also between two movements
+static bool s_lock_subscribed;
 //! In mm/s2
 static int32_t s_movement_threshold = CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD;
 //! The threshold is lowered for it
 static bool s_movement_armed;
 //! Shakes from before this time were detected at the lowered threshold
 static uint64_t s_shakes_since_us;
+
+//! A reading changes the mode of the chip, which can look like a movement for this long
+#define ACCEL_READING_SETTLE_US (300U * 1000U)
+static uint64_t s_last_reading_us;
 
 uint32_t accel_manager_get_max_samples_per_update(void) {
   int32_t val = 0;
@@ -150,13 +156,27 @@ static int32_t prv_get_shake_threshold(void) {
              100;
 }
 
+//! Who the threshold is lowered for. The lock never takes a shake from the light or from an app.
+static uint8_t prv_get_active_watchers(void) {
+  uint8_t active = 0U;
+
+  if (s_motion_backlight_subscribed) {
+    active = PBL_BIT(AccelMovementWatcher_Light);
+  } else if (s_shake_tasks == 0) {
+    active = PBL_BIT(AccelMovementWatcher_Lock);
+  }
+  return s_movement_wanted & active;
+}
+
 static void prv_apply_shake_sensitivity(void) {
   int32_t val = prv_get_shake_threshold();
+  const uint8_t active = prv_get_active_watchers();
 
-  s_movement_armed = s_movement_wanted && s_motion_backlight_subscribed &&
-                     !s_shake_sensitivity_high && val > s_movement_threshold;
+  // Shakes are enough for the light if they are as sensitive, but the lock does not get those
+  s_movement_armed = (active != 0U) && !s_shake_sensitivity_high &&
+                     (val > s_movement_threshold || active == PBL_BIT(AccelMovementWatcher_Lock));
   if (s_movement_armed) {
-    val = s_movement_threshold;
+    val = PBL_MIN(val, s_movement_threshold);
   }
 
   (void)pbl_sensor_event_attr_set(ACCEL, PBL_SENSOR_EVENT_SHAKE, PBL_SENSOR_EVENT_ATTR_THRESHOLD,
@@ -185,7 +205,7 @@ static int64_t prv_realtime_offset_ms(void) {
 static void prv_update_events(void) {
   uint8_t events = 0U;
 
-  if ((s_shake_tasks != 0) || s_motion_backlight_subscribed) {
+  if ((s_shake_tasks != 0) || s_motion_backlight_subscribed || s_lock_subscribed) {
     events |= PBL_BIT(PBL_SENSOR_EVENT_SHAKE);
   }
   if (s_double_tap_tasks != 0) {
@@ -204,6 +224,9 @@ static void prv_set_task(PebbleTaskBitset *tasks, PebbleTask task, bool subscrib
     *tasks &= (PebbleTaskBitset)~bit;
   }
   prv_update_events();
+  if (s_movement_wanted != 0U) {
+    prv_apply_shake_sensitivity();
+  }
   pbl_sensing_unlock(ACCEL);
 }
 
@@ -322,7 +345,7 @@ void accel_manager_set_motion_backlight_enabled(bool enabled) {
   pbl_sensing_lock(ACCEL);
   s_motion_backlight_subscribed = enabled;
   prv_update_events();
-  if (s_movement_wanted) {
+  if (s_movement_wanted != 0U) {
     prv_apply_shake_sensitivity();
   }
   pbl_sensing_unlock(ACCEL);
@@ -331,7 +354,7 @@ void accel_manager_set_motion_backlight_enabled(bool enabled) {
 void accel_manager_set_movement_threshold(int32_t mm_s2) {
   pbl_sensing_lock(ACCEL);
   s_movement_threshold = mm_s2;
-  if (s_movement_wanted) {
+  if (s_movement_wanted != 0U) {
     prv_apply_shake_sensitivity();
   }
   pbl_sensing_unlock(ACCEL);
@@ -344,12 +367,19 @@ int32_t accel_manager_get_shake_threshold(void) {
   return val;
 }
 
-void accel_manager_watch_movement(bool on) {
+void accel_manager_watch_movement(AccelMovementWatcher watcher, bool on) {
+  const uint8_t bit = PBL_BIT(watcher);
+
   pbl_sensing_lock(ACCEL);
-  if (on != s_movement_wanted) {
+  const uint8_t wanted = on ? (s_movement_wanted | bit) : (s_movement_wanted & (uint8_t)~bit);
+  if (wanted != s_movement_wanted) {
     prv_save_default_threshold();
-    s_movement_wanted = on;
+    s_movement_wanted = wanted;
     prv_apply_shake_sensitivity();
+  }
+  if (watcher == AccelMovementWatcher_Lock && on != s_lock_subscribed) {
+    s_lock_subscribed = on;
+    prv_update_events();
   }
   pbl_sensing_unlock(ACCEL);
 }
@@ -405,6 +435,11 @@ int accel_manager_peek(AccelData *accel_data) {
 
   int32_t mms2[3];
   uint64_t timestamp_us;
+
+  pbl_sensing_lock(ACCEL);
+  s_last_reading_us = pbl_uptime_us();
+  pbl_sensing_unlock(ACCEL);
+
   int result =
       pbl_sensor_read(ACCEL, PBL_SENSOR_SPEC(PBL_SENSOR_ACCEL), SCALE_MM, mms2, &timestamp_us);
   if (result != 0) {
@@ -677,11 +712,13 @@ static bool prv_handle_movement(uint64_t timestamp_us) {
   const bool armed = s_movement_armed;
   const bool stale = timestamp_us < s_shakes_since_us;
   if (armed) {
-    s_movement_wanted = false;
+    s_movement_wanted &= (uint8_t)~prv_get_active_watchers();
     prv_apply_shake_sensitivity();
     s_shakes_since_us = pbl_uptime_us();
+    const bool after_reading = timestamp_us >= s_last_reading_us &&
+                               timestamp_us - s_last_reading_us < ACCEL_READING_SETTLE_US;
     pbl_sensing_unlock(ACCEL);
-    pbl_wire_publish(&accel_movement_chan, nullptr);
+    pbl_wire_publish(&accel_movement_chan, (void *)(uintptr_t)after_reading);
     return true;
   }
   pbl_sensing_unlock(ACCEL);
@@ -875,7 +912,9 @@ void test_accel_manager_reset(void) {
   s_shake_sensitivity_percent = 100;
   s_shake_sensitivity_set = false;
   s_shake_sensitivity_high = false;
-  s_movement_wanted = false;
+  s_movement_wanted = 0U;
+  s_lock_subscribed = false;
+  s_last_reading_us = 0U;
   s_movement_armed = false;
   s_movement_threshold = CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD;
   s_shakes_since_us = 0U;
@@ -897,7 +936,7 @@ void accel_manager_set_rotated(bool rotated) {
 void accel_manager_set_motion_backlight_enabled(bool enabled) {
 }
 
-void accel_manager_watch_movement(bool on) {
+void accel_manager_watch_movement(AccelMovementWatcher watcher, bool on) {
 }
 
 void accel_manager_set_movement_threshold(int32_t mm_s2) {

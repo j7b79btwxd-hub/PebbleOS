@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include "auto_lock.h"
 #include "lock_core.h"
 #include "lock_state.h"
 
@@ -13,12 +14,18 @@
 #include <pbl/logging/logging.h>
 
 #include <pebble/core/event_loop.h>
+#include <pebble/core/input_buttons.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/activity/activity.h>
 #include <pebble/services/battery/battery_charger.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/lock.h>
 #include <pebble/services/persist.h>
+#include <pebble/services/touch/touch.h>
+#include <pebble/services/vibe_pattern.h>
 #include <pebble/shell/normal/watchface.h>
+#include <pebble/shell/prefs.h>
 #include <pebble/syscalls.h>
 
 PBL_LOG_MODULE_DEFINE(service_lock, CONFIG_SERVICE_LOCK_LOG_LEVEL);
@@ -31,15 +38,8 @@ static const Uuid s_lock_store_uuid = {
 
 static LockModel s_model;
 
-//! Auto-lock after this many minutes without the watch moving
-#define AUTO_LOCK_IDLE_MINS 5
-//! Same orientation-delta threshold the stationary service uses
-#define AUTO_LOCK_ACCEL_DELTA 50
-
 static struct pbl_wallclock_work s_idle_timer;
-static AccelData s_idle_ref;
-static bool s_idle_ref_valid;
-static uint8_t s_idle_mins;
+static AutoLock s_auto_lock;
 
 static void prv_hash(const uint8_t *data, size_t len, uint8_t *out) {
   pbl_sha256(data, len, out);
@@ -58,10 +58,6 @@ static int prv_save(void) {
     return -EIO;
   }
   return 0;
-}
-
-static uint32_t prv_accel_delta(const AccelData *a, const AccelData *b) {
-  return (uint32_t)(abs(a->x - b->x) + abs(a->y - b->y) + abs(a->z - b->z));
 }
 
 //! Lock, and leave any running app
@@ -90,21 +86,89 @@ static struct pbl_wire_subscriber s_battery_connection_subscriber = {
   .fn = prv_battery_connection_changed,
 };
 
+static void prv_used(void *data, void *context) {
+  auto_lock_note_use(&s_auto_lock);
+}
+
+//! Longer than the pauses of a vibration, and for the motor to stop
+#define VIBE_SETTLE_MS 500
+
+static void prv_movement(void *after_reading, void *context) {
+  // A vibration or a reading can look like a movement: wait for another one
+  if (after_reading != nullptr || vibes_get_vibe_strength() != VIBE_STRENGTH_OFF ||
+      vibes_get_time_since_last_vibe_ms() < VIBE_SETTLE_MS) {
+    if (lock_service_is_pin_set() && !lock_service_is_locked()) {
+      accel_manager_watch_movement(AccelMovementWatcher_Lock, true);
+    }
+    return;
+  }
+  auto_lock_note_use(&s_auto_lock);
+}
+
+static struct pbl_wire_subscriber s_button_subscriber = {
+  .chan = &button_chan,
+  .fn = prv_used,
+};
+
+//! Already without those caused by vibrations
+static struct pbl_wire_subscriber s_shake_subscriber = {
+  .chan = &accel_motion_backlight_chan,
+  .fn = prv_used,
+};
+
+static struct pbl_wire_subscriber s_movement_subscriber = {
+  .chan = &accel_movement_chan,
+  .fn = prv_movement,
+};
+
+#ifdef CONFIG_TOUCH
+static struct pbl_wire_subscriber s_touch_subscriber = {
+  .chan = &touch_raw_chan,
+  .fn = prv_used,
+};
+#endif
+
+//! @return True if Health saw a movement in its last minute, too small for the accelerometer alone
+static bool prv_health_saw_movement(void) {
+#ifdef CONFIG_SERVICE_ACTIVITY
+  int32_t vmc;
+  return activity_tracking_on() && activity_get_metric(ActivityMetricLastVMC, 1, &vmc) &&
+         vmc >= CONFIG_SERVICE_ACTIVITY_NOT_WORN_MIN_WORN_VMC;
+#else
+  return false;
+#endif
+}
+
 static void prv_idle_check(void *unused) {
+  static bool s_was_sleep;
+  const bool sleep = device_mode_get() == DeviceModeSleep;
+  const SleepAutoLock choice = sleep ? shell_prefs_get_sleep_auto_lock() : SleepAutoLockNormal;
+  const uint8_t delay_mins = auto_lock_get_delay_mins(choice, shell_prefs_get_auto_lock_mins());
+
+  // The still minutes of the night do not count once Sleep mode ends
+  if (sleep != s_was_sleep || delay_mins == 0 ||
+      (choice == SleepAutoLockLessLikely && prv_health_saw_movement())) {
+    auto_lock_note_use(&s_auto_lock);
+  }
+  s_was_sleep = sleep;
+  if (delay_mins == 0) {
+    accel_manager_watch_movement(AccelMovementWatcher_Lock, false);
+    return;
+  }
+
+  // One movement a minute is enough, the accelerometer finds it by itself
+  if (!auto_lock_minute(&s_auto_lock)) {
+    accel_manager_watch_movement(AccelMovementWatcher_Lock, true);
+    return;
+  }
+
+  // Slow turns are too gentle for that, so compare positions after a minute without movement
   AccelData cur;
   if (accel_manager_peek(&cur) != 0) {
     return;
   }
-  if (!s_idle_ref_valid || prv_accel_delta(&cur, &s_idle_ref) >= AUTO_LOCK_ACCEL_DELTA) {
-    s_idle_ref = cur;
-    s_idle_ref_valid = true;
-    s_idle_mins = 0;
-    return;
-  }
-  if (s_idle_mins < UINT8_MAX) {
-    s_idle_mins++;
-  }
-  if (s_idle_mins >= AUTO_LOCK_IDLE_MINS) {
+  const int16_t pos[3] = {cur.x, cur.y, cur.z};
+  if (auto_lock_add_position(&s_auto_lock, pos, delay_mins)) {
     prv_auto_lock();
   }
 }
@@ -112,7 +176,7 @@ static void prv_idle_check(void *unused) {
 //! Runs on the system work queue every minute; hands the check to Main.
 static void prv_idle_tick(struct pbl_work *work) {
   if (!lock_service_is_pin_set() || lock_service_is_locked()) {
-    s_idle_mins = 0;
+    accel_manager_watch_movement(AccelMovementWatcher_Lock, false);
     return;
   }
   main_work_call(prv_idle_check, nullptr);
@@ -123,6 +187,12 @@ void lock_service_init(void) {
   persist_service_client_open(&s_lock_store_uuid);
 
   pbl_wire_subscribe(&s_battery_connection_subscriber);
+  pbl_wire_subscribe(&s_button_subscriber);
+  pbl_wire_subscribe(&s_shake_subscriber);
+  pbl_wire_subscribe(&s_movement_subscriber);
+#ifdef CONFIG_TOUCH
+  pbl_wire_subscribe(&s_touch_subscriber);
+#endif
   pbl_wallclock_work_init(&s_idle_timer, prv_idle_tick);
   pbl_wallclock_work_start(&pbl_sys_workq_high, &s_idle_timer, 60, 1);
 
@@ -160,6 +230,7 @@ int lock_service_set_pin(const char pin[4]) {
     return -EIO;
   }
   lock_core_set_pin(&s_model.pin, pin, salt, prv_hash);
+  auto_lock_note_use(&s_auto_lock);
   return prv_save();
 }
 
@@ -172,6 +243,7 @@ LockAttemptResult lock_service_try_unlock(const char pin[4]) {
 
   switch (before) {
     case LockResultOk:
+      auto_lock_note_use(&s_auto_lock);
       s_model.state = LockStateUnlocked;
       return LockAttemptOk;
     case LockResultWrong:
