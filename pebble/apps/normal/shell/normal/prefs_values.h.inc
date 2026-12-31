@@ -28,6 +28,7 @@
   PREFS_MACRO(PREF_KEY_BACKLIGHT_TOUCH, s_backlight_touch_wake)
   PREFS_MACRO(PREF_KEY_TOUCH_ENABLED, s_touch_enabled)
   PREFS_MACRO(PREF_KEY_TOUCH_NAVIGATION_MENU, s_touch_navigation_menu_enabled)
+  PREFS_MACRO(PREF_KEY_TOUCH_NAVIGATION_NOTIFICATIONS, s_touch_navigation_notifications_enabled)
   PREFS_MACRO(PREF_KEY_TOUCH_HAPTICS, s_touch_haptics_enabled)
   PREFS_MACRO(PREF_KEY_TOUCH_QUICK_REST, s_touch_quick_rest)
   PREFS_MACRO(PREF_KEY_COVER_TO_WATCHFACE, s_cover_to_watchface)

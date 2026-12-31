@@ -66,3 +66,13 @@ pebble_unit_test(test_menu_order
     pebble/apps/normal/system/launcher/default/folder_store.c
     pebble/apps/normal/system/launcher/default/menu_model.c
 )
+
+pebble_unit_test(test_app_glance_notifications
+  MODULES timeline_item time
+  SOURCES
+    pebble/apps/normal/system/launcher/default/app_glance_notifications.c
+    tests/unit/support/fakes/fake_rtc.c
+    pebble/tests/unit/support/fakes/fake_tz_storage.c
+    pebble/tests/unit/support/fakes/fake_wire.c
+  OVERRIDES applib_malloc
+)

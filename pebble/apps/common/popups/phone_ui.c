@@ -28,6 +28,7 @@
 #include <pebble/graphics/fonts/fonts.h>
 #include <pebble/graphics/ui/action_bar_layer.h>
 #include <pebble/graphics/ui/action_bar_layer_private.h>
+#include <pebble/graphics/ui/inverter_layer.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/graphics/ui/window_stack.h>
 #include <pebble/popups/info_popup.h>
@@ -145,6 +146,8 @@ typedef struct {
   Animation *call_status_animation;
 
   ActionBarLayer action_bar;
+
+  InverterLayer dark_mode_inverter;
   Layer core_ui_container;
   TextLayer caller_id_text_layer;
   TextLayer call_status_text_layer;
@@ -1131,6 +1134,11 @@ static void prv_phone_ui_init(void) {
                   &s_phone_ui_data->call_status_text_layer.layer);
   // Shrink the bounds but not the frame size to allow for centering when action bar removed
   s_phone_ui_data->call_status_text_layer.layer.bounds.size.w = text_bounds_w;
+
+  // On the window, since the container shifts when the action bar leaves. The action bar is added
+  // above this, so it stays black
+  inverter_layer_init_bw_dark_mode(&s_phone_ui_data->dark_mode_inverter, &window->layer.bounds);
+  layer_add_child(&window->layer, &s_phone_ui_data->dark_mode_inverter.layer);
 
   // Action bar
   action_bar_layer_init(&s_phone_ui_data->action_bar);

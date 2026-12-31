@@ -3,6 +3,7 @@
 
 #include "display.h"
 
+#include "backlight_color.h"
 #include "content_size.h"
 #include "motion_test.h"
 #include "window.h"
@@ -635,12 +636,16 @@ enum SettingsDisplayItem {
   SettingsDisplayWake,
   SettingsDisplayMotionTest,
 #endif
+#ifdef CONFIG_BACKLIGHT_HAS_COLOR
+  SettingsDisplayBacklightColor,
+#endif
 #endif
 #ifdef CONFIG_TOUCH
   SettingsDisplayTouchNavMenus,
 #ifdef CONFIG_HAPTICS
   SettingsDisplayTouchHaptics,
 #endif
+  SettingsDisplayTouchNotifications,
   SettingsDisplayCover,
 #endif
 #ifdef CONFIG_ORIENTATION_MANAGER
@@ -669,9 +674,14 @@ static bool prv_display_item_is_visible(uint16_t item) {
   }
 #endif
 #endif
-#if defined(CONFIG_TOUCH) && defined(CONFIG_HAPTICS)
+#ifdef CONFIG_TOUCH
+#ifdef CONFIG_HAPTICS
   // Touch haptics answer the menu gestures
   if (item == SettingsDisplayTouchHaptics) {
+    return touch_navigation_menu_is_enabled();
+  }
+#endif
+  if (item == SettingsDisplayTouchNotifications) {
     return touch_navigation_menu_is_enabled();
   }
 #endif
@@ -734,6 +744,11 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
       settings_motion_test_push();
       break;
 #endif
+#ifdef CONFIG_BACKLIGHT_HAS_COLOR
+    case SettingsDisplayBacklightColor:
+      settings_backlight_color_push();
+      break;
+#endif
 #endif
 #ifdef CONFIG_TOUCH
     case SettingsDisplayTouchNavMenus:
@@ -744,6 +759,9 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
       touch_set_haptics_enabled(!touch_haptics_is_enabled());
       break;
 #endif
+    case SettingsDisplayTouchNotifications:
+      touch_set_navigation_notifications_enabled(!touch_navigation_notifications_is_enabled());
+      break;
     case SettingsDisplayCover:
       shell_prefs_set_cover_to_watchface(!shell_prefs_get_cover_to_watchface());
       break;
@@ -801,6 +819,11 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       title = pbl_i18n_noop("Motion Test");
       break;
 #endif
+#ifdef CONFIG_BACKLIGHT_HAS_COLOR
+    case SettingsDisplayBacklightColor:
+      title = pbl_i18n_noop("Backlight Color");
+      break;
+#endif
 #endif
 #ifdef CONFIG_TOUCH
     case SettingsDisplayTouchNavMenus:
@@ -813,6 +836,11 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       subtitle = touch_haptics_is_enabled() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
       break;
 #endif
+    case SettingsDisplayTouchNotifications:
+      title = pbl_i18n_noop("Touch on Notifications");
+      subtitle =
+          touch_navigation_notifications_is_enabled() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
+      break;
     case SettingsDisplayCover:
       title = pbl_i18n_noop("Hand Cover");
       subtitle = shell_prefs_get_cover_to_watchface() ? pbl_i18n_noop("Go to Watchface")
