@@ -372,9 +372,10 @@ static void prv_draw_card(Carousel *carousel, GContext *ctx, int16_t index, int1
     // Not on the card before the watchfaces, which has the picture of one of them
     const GBitmap *icon = prv_get_icon(carousel, prv_get_node(carousel, index));
     if (icon) {
-      // Three quarters of it are over the picture
+      // Three quarters of it are over the picture and its ring
       const int16_t height = icon->bounds.size.h + 2 * (TILE_PADDING + TILE_BORDER);
-      prv_draw_icon(ctx, icon, GPoint(left + CARD_W / 2, CARD_TOP + CARD_H - height / 4));
+      prv_draw_icon(ctx, icon,
+                    GPoint(left + CARD_W / 2, CARD_TOP + CARD_H + RING_W + HALO_W - height / 4));
     }
   }
 }
