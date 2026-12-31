@@ -59,6 +59,18 @@ static const char *prv_on_off(bool on) {
 //! The mode whose settings the open popup changes
 static DeviceMode s_edited_mode;
 
+//! Low power mode was on for that mode when the popup opened
+static bool s_low_power;
+
+//! It overrides an item of the popup, which starts with a notice about it
+static bool s_has_notice;
+
+static bool prv_notice_is_shown(void) {
+  return s_has_notice;
+}
+
+#define NOTICE_ITEM {.label = "", .get_value = prv_no_value, .is_shown = prv_notice_is_shown}
+
 //! The popup is not in Settings, so it has an item that goes there
 static bool s_has_advanced;
 
@@ -66,7 +78,7 @@ static bool prv_advanced_is_shown(void) {
   return s_has_advanced;
 }
 
-static const char *prv_advanced_value(void) {
+static const char *prv_no_value(void) {
   return "";
 }
 
@@ -78,8 +90,8 @@ static void prv_advanced_open(void) {
   });
 }
 
-#define ADVANCED_ITEM                                                                \
-  {s_line, "Advanced", .get_value = prv_advanced_value, .change = prv_advanced_open, \
+#define ADVANCED_ITEM                                                          \
+  {s_line, "Advanced", .get_value = prv_no_value, .change = prv_advanced_open, \
    .is_shown = prv_advanced_is_shown}
 
 static uint8_t prv_get(ModeSetting setting) {
@@ -92,10 +104,6 @@ static void prv_set(ModeSetting setting, uint8_t value) {
 
 static bool prv_is_current(void) {
   return s_edited_mode == device_mode_get();
-}
-
-static bool prv_is_low_power(void) {
-  return prv_is_current() && device_mode_is_low_power();
 }
 
 static bool prv_brightness_is_auto(void) {
@@ -179,7 +187,7 @@ static uint8_t prv_light_time(void) {
 static const char *prv_light_time_value(void) {
   static char s_value[8];
   uint32_t time_ms = device_mode_get_light_time_ms(s_edited_mode);
-  if (prv_is_low_power()) {
+  if (s_low_power) {
     time_ms = device_mode_limit_light_time_ms(time_ms);
   }
   snprintf(s_value, sizeof(s_value), "%u s", (uint8_t)(time_ms / 1000));
@@ -238,6 +246,7 @@ static void prv_dark_hours_change(void) {
 }
 
 static const Item s_screen_items[] = {
+  NOTICE_ITEM,
   {.label = "Brightness", .get_value = prv_brightness_value, .change = prv_brightness_change},
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
   {.label = "Auto curve", .get_value = prv_curve_value, .change = prv_curve_change},
@@ -274,12 +283,12 @@ static const struct {
 
 static bool prv_vibration_is_limited(void) {
   const uint8_t level = prv_get(ModeSettingVibration);
-  return prv_is_low_power() && device_mode_limit_vibration(level) < level;
+  return s_low_power && device_mode_limit_vibration(level) < level;
 }
 
 static size_t prv_vibe_level_index(void) {
   uint8_t level = prv_get(ModeSettingVibration);
-  if (prv_is_low_power()) {
+  if (s_low_power) {
     level = device_mode_limit_vibration(level);
   }
   size_t i = 0;
@@ -323,6 +332,7 @@ static void prv_volume_change(void) {
 #endif
 
 static const Item s_noise_items[] = {
+  NOTICE_ITEM,
   {.label = "Vibration",
    .get_value = prv_vibration_value,
    .change = prv_vibration_change,
@@ -368,11 +378,22 @@ static const char *prv_get_label(uint16_t index, void *context) {
   return item->get_label ? item->get_label() : item->label;
 }
 
-static bool prv_is_overridden(uint16_t index, void *context) {
-  const Item *item = prv_get_item(index, context);
+static bool prv_item_is_overridden(const Item *item) {
   const bool affected = item->get_value ? (item->is_limited && item->is_limited())
                                         : device_mode_is_off_in_low_power(item->setting);
-  return prv_is_low_power() && affected;
+  return s_low_power && affected;
+}
+
+static bool prv_is_overridden(uint16_t index, void *context) {
+  return prv_item_is_overridden(prv_get_item(index, context));
+}
+
+static const PopupNotice *prv_get_notice([[maybe_unused]] void *context) {
+  static const PopupNotice s_notice = {
+    .title = "Low power mode enabled",
+    .text = "Some settings are overridden in low power mode",
+  };
+  return s_has_notice ? &s_notice : nullptr;
 }
 
 static const char *prv_get_value(uint16_t index, void *context) {
@@ -458,6 +479,7 @@ static void prv_push(DeviceMode mode, const Page *page) {
     .get_value = prv_get_value,
     .get_header = prv_get_header,
     .is_overridden = prv_is_overridden,
+    .get_notice = prv_get_notice,
     .select = prv_select,
     .get_count = prv_get_count,
   };
@@ -467,6 +489,11 @@ static void prv_push(DeviceMode mode, const Page *page) {
     .draw_processed = prv_icon_draw,
   };
   s_edited_mode = mode;
+  s_low_power = prv_is_current() && device_mode_is_low_power();
+  s_has_notice = false;
+  for (uint16_t i = 0; i < page->count; i++) {
+    s_has_notice = s_has_notice || prv_item_is_overridden(&page->items[i]);
+  }
   popup_menu_push(page->name, kino_reel_custom_create(&s_icon_impl, (void *)page), page->count,
                   &s_config, (void *)page);
 }
