@@ -399,6 +399,8 @@ static uint8_t s_dark_mode = DarkModeOff;
 static uint8_t s_keyboard_layout = KeyboardLayoutAlphabetical;
 #define PREF_KEY_KEYBOARD_LAYOUT_CHOSEN "keyboardLayoutChosen"
 static bool s_keyboard_layout_chosen = false;
+#define PREF_KEY_KEYBOARD_IN_APPS "keyboardInApps"
+static bool s_keyboard_in_apps = true;
 
 #define PREF_KEY_ROUNDED_SEPARATOR "roundedSeparator"
 static bool s_rounded_separator = false;
@@ -1159,6 +1161,11 @@ static bool prv_set_s_keyboard_layout(uint8_t *layout) {
 
 static bool prv_set_s_keyboard_layout_chosen(bool *chosen) {
   s_keyboard_layout_chosen = *chosen;
+  return true;
+}
+
+static bool prv_set_s_keyboard_in_apps(bool *enabled) {
+  s_keyboard_in_apps = *enabled;
   return true;
 }
 
@@ -2746,6 +2753,14 @@ void shell_prefs_set_keyboard_layout(KeyboardLayout layout) {
 
 bool shell_prefs_is_keyboard_layout_chosen(void) {
   return s_keyboard_layout_chosen;
+}
+
+bool shell_prefs_get_keyboard_in_apps(void) {
+  return s_keyboard_in_apps;
+}
+
+void shell_prefs_set_keyboard_in_apps(bool enabled) {
+  prv_pref_set(PREF_KEY_KEYBOARD_IN_APPS, &enabled, sizeof(enabled));
 }
 
 bool shell_prefs_get_rounded_separator(void) {

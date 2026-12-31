@@ -288,8 +288,8 @@ FAKE_VOID_FUNC(voice_window_set_result_handler, VoiceWindow *, VoiceWindowResult
 // Keyboard
 ///////////////////////////////////////////////////////////
 
-FAKE_VALUE_FUNC(bool, text_entry_push_message, WindowStack *, const char *, size_t, TextEntryDone,
-                TextEntryClosed, void *);
+FAKE_VALUE_FUNC(TextEntry *, text_entry_push_message, WindowStack *, const char *, size_t,
+                TextEntryDone, TextEntryClosed, void *);
 
 #define FAKES(FAKE)                                           \
   FAKE(notifications_get_event)                               \
@@ -460,7 +460,7 @@ PBL_TEST_SETUP(timeline_actions_flow) {
   progress_window_destroy_fake.custom_fake = prv_progress_window_destroy;
   alerts_preferences_check_and_set_first_use_complete_fake.return_val = true;
   voice_window_create_fake.return_val = (VoiceWindow *)&s_voice_window;
-  text_entry_push_message_fake.return_val = true;
+  text_entry_push_message_fake.return_val = (TextEntry *)&s_voice_window;
 
   prv_init_pin();
   // Thursday 2015-01-01 09:30:00 UTC
@@ -1121,7 +1121,7 @@ PBL_TEST(timeline_actions_flow, keyboard_reply_after_the_menu_closed) {
 }
 
 PBL_TEST(timeline_actions_flow, keyboard_out_of_memory) {
-  text_entry_push_message_fake.return_val = false;
+  text_entry_push_message_fake.return_val = nullptr;
   ActionMenu *menu = prv_start_keyboard();
   pbl_test_assert_eq(action_menu_freeze_fake.call_count, 0);
   s_menu_config.did_close(menu, NULL, s_menu_config.context);

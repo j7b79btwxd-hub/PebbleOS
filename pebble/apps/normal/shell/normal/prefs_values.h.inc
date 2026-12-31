@@ -91,6 +91,7 @@
   PREFS_MACRO(PREF_KEY_DARK_MODE, s_dark_mode)
   PREFS_MACRO(PREF_KEY_KEYBOARD_LAYOUT, s_keyboard_layout)
   PREFS_MACRO(PREF_KEY_KEYBOARD_LAYOUT_CHOSEN, s_keyboard_layout_chosen)
+  PREFS_MACRO(PREF_KEY_KEYBOARD_IN_APPS, s_keyboard_in_apps)
   PREFS_MACRO(PREF_KEY_ROUNDED_SEPARATOR, s_rounded_separator)
   PREFS_MACRO(PREF_KEY_DARK_MODE_SCHEDULE, s_dark_mode_schedule)
 
