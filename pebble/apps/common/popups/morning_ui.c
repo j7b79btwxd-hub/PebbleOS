@@ -1,0 +1,289 @@
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include <stdio.h>
+
+#include <pbl/i18n/i18n.h>
+#include <pbl/kernel/malloc.h>
+#include <pbl/util/math.h>
+#include <pbl/util/units.h>
+
+#include <pebble/applib/graphics/fonts.h>
+#include <pebble/core/event_loop.h>
+#include <pebble/graphics/ui/window_stack.h>
+#include <pebble/popups/morning_ui.h>
+#include <pebble/process_management/app_install_manager.h>
+#include <pebble/process_management/app_manager.h>
+#include <pebble/services/activity/health_util.h>
+#include <pebble/services/device_mode.h>
+#include <pebble/services/lock.h>
+#include <pebble/services/time.h>
+#include <pebble/services/timeline/health_layout.h>
+#include <pebble/services/timeline/timeline.h>
+#include <pebble/shell/prefs.h>
+#include <pebble/ui/modals/modal_manager.h>
+#include <pebble/ui/sleep_chart.h>
+#include <pebble/ui/tap_area.h>
+
+#ifdef SLEEP_CHART_LARGE
+#define TEXT_FONT   FONT_KEY_GOTHIC_18_BOLD
+#define TEXT_H      20
+#define BUTTON_FONT FONT_KEY_GOTHIC_18_BOLD
+#define BUTTON_H    36
+#define BUTTON_DY   6
+#define GAP         6
+/// Button for a user who did not get up yet
+#define IN_BED_LABEL "Still in bed"
+#else
+#define TEXT_FONT    FONT_KEY_GOTHIC_14_BOLD
+#define TEXT_H       16
+#define BUTTON_FONT  FONT_KEY_GOTHIC_14_BOLD
+#define BUTTON_H     26
+#define BUTTON_DY    3
+#define GAP          4
+#define IN_BED_LABEL "In bed"
+#endif
+#define MARGIN 8
+#define CORNER 4
+
+//! Between these hours, the end of a sleep is a morning
+#define MORNING_START_HOUR 4
+#define MORNING_END_HOUR   12
+
+typedef enum {
+  ButtonInBed,
+  ButtonHealth,
+  ButtonCount,
+} Button;
+
+typedef struct {
+  Window window;
+  Layer layer;
+  TapArea tap_area;
+  SleepSummary *summary;
+  Button focus;
+} MorningData;
+
+// Only used on KernelMain
+static MorningData *s_data;
+
+/////////////////////
+// Layout
+
+//! @return A row centered on the display, as wide as the display is over its height
+static GRect prv_row(const GRect *bounds, int16_t y, int16_t h) {
+#if PBL_ROUND
+  const int32_t r = bounds->size.w / 2;
+  const int32_t far_dy = PBL_MAX(PBL_ABS(y - r), PBL_ABS(y + h - r));
+  const int16_t half_w =
+      PBL_MIN(integer_sqrt(PBL_MAX(r * r - far_dy * far_dy, 0)) - MARGIN, r - 3 * MARGIN);
+  return GRect(r - half_w, y, 2 * half_w, h);
+#else
+  return GRect(MARGIN, y, bounds->size.w - 2 * MARGIN, h);
+#endif
+}
+
+static int16_t prv_top(const GRect *bounds) {
+  return (bounds->size.h -
+          (TEXT_H + SLEEP_TIMES_H + GAP + SLEEP_CHART_H + GAP + TEXT_H + GAP + BUTTON_H)) /
+         2;
+}
+
+static GRect prv_button_rect(const GRect *bounds, Button button) {
+  const int16_t bottom = bounds->size.h - prv_top(bounds);
+  const GRect row = prv_row(bounds, bottom - BUTTON_H, BUTTON_H);
+  const int16_t w = (row.size.w - GAP) / ButtonCount;
+  return GRect(row.origin.x + button * (w + GAP), row.origin.y, w, BUTTON_H);
+}
+
+/////////////////////
+// Drawing
+
+static int32_t prv_second_of_day(time_t utc) {
+  return time_util_get_minute_of_day(utc) * PBL_SEC_PER_MIN;
+}
+
+static const char *prv_get_title(const SleepSummary *summary) {
+  const int hour = time_util_get_minute_of_day(summary->end_utc) / PBL_MIN_PER_HOUR;
+  if (summary->is_nap) {
+    /// Title of the screen shown after a nap
+    return pbl_i18n_noop("NAP");
+  }
+  if (hour >= MORNING_START_HOUR && hour < MORNING_END_HOUR) {
+    /// Title of the screen shown after the night
+    return pbl_i18n_noop("GOOD MORNING");
+  }
+  return pbl_i18n_noop("SLEEP SESSION");
+}
+
+static void prv_draw_text(GContext *ctx, const char *text, const char *font, GRect rect) {
+  graphics_draw_text(ctx, text, fonts_get_system_font(font), rect,
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+}
+
+static void prv_draw_button(GContext *ctx, const GRect *bounds, Button button, const char *label) {
+  const bool focused = s_data->focus == button;
+  GRect rect = prv_button_rect(bounds, button);
+  const GColor fill = focused ? shell_prefs_get_theme_highlight_color()
+                              : PBL_IF_COLOR_ELSE(GColorDarkGray, GColorWhite);
+  graphics_context_set_fill_color(ctx, fill);
+  graphics_fill_round_rect(ctx, &rect, CORNER, GCornersAll);
+#if PBL_BW
+  graphics_context_set_stroke_color(ctx, GColorBlack);
+  graphics_draw_round_rect(ctx, &rect, CORNER);
+#endif
+  graphics_context_set_text_color(ctx, gcolor_legible_over(fill));
+  rect.origin.y += BUTTON_DY;
+  rect.size.h -= BUTTON_DY;
+  prv_draw_text(ctx, label, BUTTON_FONT, rect);
+}
+
+static void prv_update_proc(Layer *layer, GContext *ctx) {
+  const GRect *bounds = &layer->bounds;
+  const SleepSummary *summary = s_data->summary;
+  graphics_context_set_fill_color(ctx, SLEEP_BG_COLOR);
+  graphics_fill_rect(ctx, bounds);
+
+  int16_t y = prv_top(bounds);
+  graphics_context_set_text_color(ctx, gcolor_legible_over(SLEEP_BG_COLOR));
+  prv_draw_text(ctx, pbl_i18n_get(prv_get_title(summary), s_data), TEXT_FONT,
+                prv_row(bounds, y, TEXT_H));
+  y += TEXT_H;
+
+  const GRect times = prv_row(bounds, y, SLEEP_TIMES_H);
+  sleep_chart_draw_times(ctx, &times, prv_second_of_day(summary->start_utc),
+                         prv_second_of_day(summary->end_utc));
+  y += SLEEP_TIMES_H + GAP;
+
+  const GRect chart = prv_row(bounds, y, SLEEP_CHART_H);
+  sleep_chart_draw(ctx, &chart, summary->sessions, summary->num_sessions, s_data);
+  y += SLEEP_CHART_H + GAP;
+
+  char duration[16];
+  health_util_format_hours_and_minutes(duration, sizeof(duration),
+                                       summary->total_min * PBL_SEC_PER_MIN, s_data);
+  char text[40];
+  /// How long the user slept, e.g. SLEPT 7H 42M
+  snprintf(text, sizeof(text), pbl_i18n_get("SLEPT %s", s_data), duration);
+  graphics_context_set_text_color(ctx, gcolor_legible_over(SLEEP_BG_COLOR));
+  prv_draw_text(ctx, text, TEXT_FONT, prv_row(bounds, y, TEXT_H));
+
+  prv_draw_button(ctx, bounds, ButtonInBed, pbl_i18n_get(IN_BED_LABEL, s_data));
+  prv_draw_button(ctx, bounds, ButtonHealth, pbl_i18n_get("Health", s_data));
+}
+
+/////////////////////
+// Input
+
+static void prv_close(void) {
+  window_stack_remove(&s_data->window, true /* animated */);
+}
+
+static void prv_press(Button button) {
+  if (button == ButtonInBed) {
+    if (!device_mode_is_auto_sleep_enabled()) {
+      device_mode_set(DeviceModeSleep);
+    }
+    // Otherwise this turns Sleep mode on
+    activity_resume_sleep();
+  } else {
+    const HealthLaunchArgs args = {.card_type = HealthCardType_Sleep};
+    app_manager_put_launch_app_event(&(AppLaunchEventConfig){
+      .id = app_install_get_id_for_uuid(&(Uuid)UUID_HEALTH_DATA_SOURCE),
+      .common.args = (void *)(uintptr_t)args.args,
+      .common.reason = APP_LAUNCH_TIMELINE_ACTION,
+    });
+  }
+  prv_close();
+}
+
+static void prv_click_move([[maybe_unused]] ClickRecognizerRef recognizer,
+                           [[maybe_unused]] void *context) {
+  s_data->focus = (s_data->focus == ButtonInBed) ? ButtonHealth : ButtonInBed;
+  layer_mark_dirty(&s_data->layer);
+}
+
+static void prv_click_select([[maybe_unused]] ClickRecognizerRef recognizer,
+                             [[maybe_unused]] void *context) {
+  prv_press(s_data->focus);
+}
+
+static void prv_click_config([[maybe_unused]] void *context) {
+  window_single_click_subscribe(BUTTON_ID_UP, prv_click_move);
+  window_single_click_subscribe(BUTTON_ID_DOWN, prv_click_move);
+  window_single_click_subscribe(BUTTON_ID_SELECT, prv_click_select);
+}
+
+static void prv_tap(GPoint point, [[maybe_unused]] void *context) {
+  for (Button button = 0; button < ButtonCount; button++) {
+    const GRect rect = prv_button_rect(&s_data->layer.bounds, button);
+    if (grect_contains_point(&rect, &point)) {
+      prv_press(button);
+      return;
+    }
+  }
+}
+
+static void prv_swipe(SwipeDirection direction, [[maybe_unused]] void *context) {
+  if (direction == SwipeDirection_Right) {
+    prv_close();
+  }
+}
+
+/////////////////////
+// Window
+
+static void prv_unload([[maybe_unused]] Window *window) {
+  tap_area_deinit(&s_data->tap_area);
+  layer_deinit(&s_data->layer);
+  pbl_i18n_free_all(s_data);
+  pbl_free(s_data->summary);
+  pbl_free(s_data);
+  s_data = nullptr;
+}
+
+static void prv_show(void *context) {
+  SleepSummary *summary = context;
+  if (s_data) {
+    pbl_free(s_data->summary);
+    s_data->summary = summary;
+    layer_mark_dirty(&s_data->layer);
+    return;
+  }
+  MorningData *data = nullptr;
+  if (!launcher_popups_are_blocked() && !lock_service_is_locked()) {
+    data = pbl_zalloc(sizeof(*data));
+  }
+  if (!data) {
+    pbl_free(summary);
+    return;
+  }
+
+  s_data = data;
+  data->summary = summary;
+  data->focus = ButtonHealth;
+  Window *window = &data->window;
+  window_init(window, WINDOW_NAME("Morning"));
+  window_set_window_handlers(window, &(WindowHandlers){.unload = prv_unload});
+  window_set_click_config_provider(window, prv_click_config);
+  layer_init(&data->layer, &window_get_root_layer(window)->frame);
+  layer_set_update_proc(&data->layer, prv_update_proc);
+  layer_add_child(window_get_root_layer(window), &data->layer);
+  data->tap_area = (TapArea){.tap = prv_tap, .swipe = prv_swipe};
+  tap_area_init(&data->tap_area, &data->layer);
+  modal_window_push(window, ModalPriorityGeneric, true /* animated */);
+}
+
+static void prv_hide([[maybe_unused]] void *context) {
+  if (s_data) {
+    prv_close();
+  }
+}
+
+void morning_ui_show(SleepSummary *summary) {
+  main_work_call(prv_show, summary);
+}
+
+void morning_ui_hide(void) {
+  main_work_call(prv_hide, nullptr);
+}

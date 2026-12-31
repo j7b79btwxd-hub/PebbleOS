@@ -28,6 +28,7 @@
 #include <pebble/process_management/pebble_process_md.h>
 #include <pebble/process_management/process_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
+#include <pebble/services/activity/activity.h>
 #include <pebble/services/battery/battery_state.h>
 #include <pebble/services/clock.h>
 #include <pebble/services/device_mode.h>
@@ -377,12 +378,22 @@ static void prv_pick_mode(ControlCenterData *data, DeviceMode mode) {
   device_mode_set(mode);
 }
 
+//! The picked mode is final, not one on the way to another
+//! @return True if another mode was picked
+static bool prv_end_pick(ControlCenterData *data) {
+  const bool changed = data->picked && device_mode_get() != data->old_mode;
+  data->picked = false;
+  if (changed && data->old_mode == DeviceModeSleep) {
+    activity_end_sleep();
+  }
+  return changed;
+}
+
 //! Ask if low power goes on, if another mode was picked
 //! @param leave Called after the answer, or NULL to stay
 //! @return False if there is nothing to ask
 static bool prv_ask_low_power(ControlCenterData *data, void (*leave)(void)) {
-  const bool changed = data->picked && device_mode_get() != data->old_mode;
-  data->picked = false;
+  const bool changed = prv_end_pick(data);
   if (!device_mode_is_low_power() || !changed) {
     return false;
   }
@@ -671,6 +682,7 @@ static void prv_deinit(void) {
   light_set_lit_in_dark_modes(false);
   device_mode_set_touch_in_low_power(false);
   ControlCenterData *data = app_state_get_user_data();
+  prv_end_pick(data);
   tick_timer_service_unsubscribe();
   tap_area_deinit(&data->tap_area);
   title_box_deinit(&data->box);

@@ -160,6 +160,10 @@ PreferredContentSize system_theme_get_content_size(void) {
       (PreferredContentSize)s_content_size);
 }
 
+bool activity_prefs_morning_screen_is_enabled(void) {
+  return false;
+}
+
 bool activity_prefs_tracking_is_enabled(void) {
   return true;
 }
