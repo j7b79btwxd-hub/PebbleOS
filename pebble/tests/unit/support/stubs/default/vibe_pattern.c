@@ -7,3 +7,6 @@
 
 PBL_WEAK void vibes_set_default_vibe_strength(int32_t vibe_strength_default) {
 }
+
+PBL_WEAK void vibe_pattern_set_level(uint8_t percent) {
+}

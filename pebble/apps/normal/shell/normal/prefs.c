@@ -26,6 +26,7 @@
 #include <pebble/services/light.h>
 #include <pebble/services/touch/touch.h>
 #include <pebble/services/touch/touch_nav_service.h>
+#include <pebble/services/vibe_pattern.h>
 #include <pebble/shell/normal/quick_launch.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
@@ -90,6 +91,8 @@ static uint32_t s_backlight_manual_timeout_ms = DEFAULT_BACKLIGHT_MANUAL_TIMEOUT
 #define BACKLIGHT_INTENSITY_MAX     100U
 #define BACKLIGHT_INTENSITY_MEDIUM  25U
 #define BACKLIGHT_INTENSITY_DEFAULT BACKLIGHT_INTENSITY_MEDIUM
+#define PREF_KEY_VIBE_LEVEL         "vibeLevel"
+static uint8_t s_vibe_level = 100;
 static uint8_t s_backlight_intensity; // default set in shell_prefs_init()
 
 #ifdef CONFIG_BACKLIGHT_HAS_COLOR
@@ -496,6 +499,13 @@ static bool prv_set_s_backlight_manual_timeout_ms(uint32_t *timeout_ms) {
 
 static bool prv_backlight_intensity_is_valid(uint8_t intensity) {
   return intensity >= BACKLIGHT_INTENSITY_MIN && intensity <= BACKLIGHT_INTENSITY_MAX;
+}
+
+static bool prv_set_s_vibe_level(uint8_t *percent) {
+  const bool valid = (*percent <= 100);
+  s_vibe_level = valid ? *percent : 100;
+  vibe_pattern_set_level(s_vibe_level);
+  return valid;
 }
 
 static bool prv_set_s_backlight_intensity(uint8_t *intensity) {
@@ -1762,6 +1772,14 @@ void backlight_set_sunset_minute(uint16_t minute) {
   prv_pref_set(PREF_KEY_BACKLIGHT_COLOR_SUNSET_MINUTE, &minute, sizeof(minute));
 }
 #endif
+
+uint8_t shell_prefs_get_vibe_level(void) {
+  return s_vibe_level;
+}
+
+void shell_prefs_set_vibe_level(uint8_t percent) {
+  prv_pref_set(PREF_KEY_VIBE_LEVEL, &percent, sizeof(percent));
+}
 
 BacklightWakeGesture backlight_get_wake_gesture(void) {
   return (BacklightWakeGesture)s_backlight_wake_gesture;

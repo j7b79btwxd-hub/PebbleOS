@@ -654,3 +654,25 @@ PBL_TEST(vibe, hold_does_not_take_over_another_owner) {
   pbl_test_assert_eq(s_last_strength_set, VIBE_STRENGTH_MAX);
   pbl_test_assert_eq(fake_work_timeout_ms(fake_work_get_next()), 500);
 }
+
+// Vibrations turned off by the user stay silent, but never an alarm.
+PBL_TEST(vibe, level_off_only_lets_alarms_through) {
+  vibe_pattern_set_level(0);
+  vibes_long_pulse();
+  pbl_test_assert(fake_work_get_next() == nullptr);
+
+  vibe_pattern_set_owner(VibePatternOwner_Alarm);
+  vibes_long_pulse();
+  prv_start_vibes();
+  pbl_test_assert_eq(s_vibe_on, true);
+  pbl_test_assert_eq(s_last_strength_set, VIBE_STRENGTH_MAX);
+  vibe_pattern_set_level(100);
+}
+
+PBL_TEST(vibe, level_scales_the_strength) {
+  vibe_pattern_set_level(40);
+  vibes_long_pulse();
+  prv_start_vibes();
+  pbl_test_assert_eq(s_last_strength_set, VIBE_STRENGTH_MAX * 40 / 100);
+  vibe_pattern_set_level(100);
+}
