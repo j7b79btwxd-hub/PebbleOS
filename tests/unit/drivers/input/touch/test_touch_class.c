@@ -38,28 +38,17 @@ static int prv_disable(const struct pbl_touch *touch) {
   return 0;
 }
 
-static uint8_t s_rest_time;
 static bool s_resting;
 
-static int prv_set_rest_time(const struct pbl_touch *touch, uint8_t seconds) {
-  s_rest_time = seconds;
-  return 0;
-}
-
-static int prv_read_rest_time(const struct pbl_touch *touch, uint8_t *seconds) {
-  if (s_resting) {
-    return -EAGAIN;
-  }
-  *seconds = s_rest_time;
-  return 0;
+static int prv_check_awake(const struct pbl_touch *touch) {
+  return s_resting ? -EAGAIN : 0;
 }
 
 static const struct pbl_touch_ops s_rest_ops = {
   .init = prv_init,
   .enable = prv_enable,
   .disable = prv_disable,
-  .set_rest_time = prv_set_rest_time,
-  .read_rest_time = prv_read_rest_time,
+  .check_awake = prv_check_awake,
 };
 
 PBL_TOUCH_STATE_DEFINE(s_rest);
@@ -142,28 +131,20 @@ PBL_TEST(touch_class, not_ready) {
   pbl_test_assert_eq(s_enable_count, 0);
 }
 
-PBL_TEST(touch_class, rest_time) {
-  uint8_t seconds = 0;
-
+PBL_TEST(touch_class, check_awake) {
   pbl_test_assert_eq(pbl_device_init(&s_rest.dev), 0);
-  pbl_test_assert_eq(pbl_touch_set_rest_time(&s_rest, 0), -EINVAL);
-  pbl_test_assert_eq(pbl_touch_set_rest_time(&s_rest, 1), 0);
-  pbl_test_assert_eq(pbl_touch_read_rest_time(&s_rest, &seconds), -ENODEV);
+  pbl_test_assert_eq(pbl_touch_check_awake(&s_rest), -ENODEV);
 
   pbl_test_assert_eq(pbl_touch_enable(&s_rest), 0);
-  pbl_test_assert_eq(pbl_touch_read_rest_time(&s_rest, &seconds), 0);
-  pbl_test_assert_eq(seconds, 1);
+  pbl_test_assert_eq(pbl_touch_check_awake(&s_rest), 0);
   s_resting = true;
-  pbl_test_assert_eq(pbl_touch_read_rest_time(&s_rest, &seconds), -EAGAIN);
+  pbl_test_assert_eq(pbl_touch_check_awake(&s_rest), -EAGAIN);
   s_resting = false;
   pbl_test_assert_eq(pbl_touch_disable(&s_rest), 0);
 }
 
-PBL_TEST(touch_class, rest_time_is_optional) {
-  uint8_t seconds;
-
-  pbl_test_assert_eq(pbl_touch_set_rest_time(&s_plain, 1), -ENOTSUP);
-  pbl_test_assert_eq(pbl_touch_read_rest_time(&s_plain, &seconds), -ENOTSUP);
+PBL_TEST(touch_class, check_awake_is_optional) {
+  pbl_test_assert_eq(pbl_touch_check_awake(&s_plain), -ENOTSUP);
 }
 
 PBL_TEST(touch_class, report) {

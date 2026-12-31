@@ -43,7 +43,6 @@ FAKE_VOID_FUNC(touch_nav_set_enabled, bool);
 FAKE_VOID_FUNC(touch_nav_master_changed);
 FAKE_VOID_FUNC(touch_service_set_globally_enabled, bool);
 FAKE_VOID_FUNC(touch_set_backlight_enabled, bool);
-FAKE_VOID_FUNC(touch_set_quick_rest, bool);
 FAKE_VOID_FUNC(light_handle_color_prefs_changed);
 FAKE_VOID_FUNC(light_set_dark_threshold, uint32_t);
 FAKE_VOID_FUNC(orientation_handle_prefs_changed);
@@ -115,7 +114,6 @@ FAKE_VOID_FUNC(app_install_enumerate_entries, AppInstallEnumerateCb, void *);
   FAKE(touch_nav_master_changed)                                   \
   FAKE(touch_service_set_globally_enabled)                         \
   FAKE(touch_set_backlight_enabled)                                \
-  FAKE(touch_set_quick_rest)                                       \
   FAKE(light_handle_color_prefs_changed)                           \
   FAKE(light_set_dark_threshold)                                   \
   FAKE(orientation_handle_prefs_changed)                           \

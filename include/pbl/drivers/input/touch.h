@@ -107,24 +107,14 @@ bool pbl_touch_is_enabled(const struct pbl_touch *touch);
 void pbl_touch_get_last(const struct pbl_touch *touch, struct pbl_touch_sample *sample);
 
 /**
- * @brief Set how long the controller scans at full rate after the last contact.
+ * @brief Check whether the controller is awake.
  *
- * Kept while the touchscreen is powered down. A resting controller takes it at the next contact.
- *
- * @param touch Touchscreen.
- * @param seconds Time before it rests, at least 1.
- * @return 0, -ENODEV if the touchscreen is not ready, -EINVAL, or -ENOTSUP.
- */
-int pbl_touch_set_rest_time(const struct pbl_touch *touch, uint8_t seconds);
-
-/**
- * @brief Read the rest time back from the controller, which also tells whether it is resting.
+ * It scans slowly, and does not answer, from a while after the last contact to the next one.
  *
  * @param touch Touchscreen.
- * @param[out] seconds Time the controller uses.
- * @return 0, -EAGAIN while the controller rests, -ENODEV if the touchscreen is not ready or
- *         powered down, -ENOTSUP, or another negative errno.
+ * @return 0 if awake, -EAGAIN while it rests, -ENODEV if the touchscreen is not ready or powered
+ *         down, -ENOTSUP, or another negative errno.
  */
-int pbl_touch_read_rest_time(const struct pbl_touch *touch, uint8_t *seconds);
+int pbl_touch_check_awake(const struct pbl_touch *touch);
 
 /** @} */

@@ -16,7 +16,6 @@
 #include <pebble/applib/app_timer.h>
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/touch_service.h>
-#include <pebble/shell/prefs.h>
 #include <pebble/ui/ui.h>
 
 #define PROBE_MS 100U
@@ -42,7 +41,6 @@ typedef struct {
   SensorState state;
   GPoint finger;
   bool has_finger;
-  uint8_t chip_rest_s; //!< What the sensor says it uses, 0 until it answers
   uint8_t silent_probes;
   uint64_t lift_ticks; //!< 0 before the first touch
   uint64_t silent_ticks;
@@ -71,14 +69,11 @@ static void prv_stop_probe(TouchTestData *data) {
 static void prv_probe(void *context) {
   TouchTestData *data = context;
   const SensorState old_state = data->state;
-  const uint8_t old_rest_s = data->chip_rest_s;
-  uint8_t rest_s;
 
   data->timer = nullptr;
-  const int ret = pbl_touch_read_rest_time(TOUCH, &rest_s);
+  const int ret = pbl_touch_check_awake(TOUCH);
   if (ret == 0) {
     data->state = SensorAwake;
-    data->chip_rest_s = rest_s;
     data->silent_probes = 0;
   } else if (ret == -EAGAIN) {
     if (data->silent_probes == 0) {
@@ -97,7 +92,7 @@ static void prv_probe(void *context) {
     prv_schedule_probe(data);
   }
 
-  if (data->state != old_state || data->chip_rest_s != old_rest_s) {
+  if (data->state != old_state) {
     layer_mark_dirty(&data->window.layer);
   }
 }
@@ -178,33 +173,6 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
              (unsigned int)(data->rest_ms / 1000), (unsigned int)(data->rest_ms % 1000 / 100));
     prv_draw_line(ctx, bounds, 54, FONT_KEY_GOTHIC_24_BOLD, text);
   }
-
-  const int16_t bottom = bounds->size.h;
-  snprintf(text, sizeof(text), pbl_i18n_get("Wanted: %u s", data),
-           touch_has_quick_rest() ? 1U : 2U);
-  prv_draw_line(ctx, bounds, bottom - 72, FONT_KEY_GOTHIC_18_BOLD, text);
-  if (data->chip_rest_s != 0) {
-    snprintf(text, sizeof(text), pbl_i18n_get("Sensor: %u s", data), data->chip_rest_s);
-  } else {
-    snprintf(text, sizeof(text), "%s", pbl_i18n_get("Sensor: ?", data));
-  }
-  prv_draw_line(ctx, bounds, bottom - 52, FONT_KEY_GOTHIC_18_BOLD, text);
-}
-
-static void prv_select_click(ClickRecognizerRef recognizer, void *context) {
-  TouchTestData *data = context;
-  touch_enable_quick_rest(!touch_has_quick_rest());
-  // A resting sensor only takes it at the next touch
-  data->chip_rest_s = 0;
-  data->rest_ms = 0;
-  if (data->state != SensorTouched) {
-    prv_restart_probe(data);
-  }
-  layer_mark_dirty(&data->window.layer);
-}
-
-static void prv_click_config_provider(void *context) {
-  window_single_click_subscribe(BUTTON_ID_SELECT, prv_select_click);
 }
 
 static void prv_appear(Window *window) {
@@ -235,7 +203,6 @@ void settings_touch_test_push(void) {
   window_init(window, WINDOW_NAME("Touch Test"));
   window_set_user_data(window, data);
   layer_set_update_proc(&window->layer, prv_update_proc);
-  window_set_click_config_provider_with_context(window, prv_click_config_provider, data);
   window_set_window_handlers(window, &(WindowHandlers){
                                        .appear = prv_appear,
                                        .disappear = prv_disappear,

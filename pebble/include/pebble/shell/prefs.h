@@ -198,10 +198,6 @@ void backlight_set_touch_wake(BacklightTouchWake wake);
 bool touch_is_globally_enabled(void);
 void touch_set_globally_enabled(bool enable);
 
-//! Experimental, see touch_set_quick_rest()
-bool touch_has_quick_rest(void);
-void touch_enable_quick_rest(bool enable);
-
 // Touch-navigation sub-pref, ANDed with the master "Touch" kill switch above
 // (touch_is_globally_enabled) for the SYSTEM experience: menus, notifications
 // and the button bridge are active only while BOTH are on; with this off
