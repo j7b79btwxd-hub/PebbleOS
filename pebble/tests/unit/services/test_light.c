@@ -71,8 +71,32 @@ int pbl_backlight_set_brightness(const struct pbl_backlight *bl, uint8_t brightn
   return 0;
 }
 
+//! How many levels the hardware has, 0 for one per percent
+static uint8_t s_hw_levels;
+
 uint8_t pbl_backlight_get_level(const struct pbl_backlight *bl, uint8_t brightness) {
-  return brightness;
+  return s_hw_levels ? PBL_DIV_ROUND_UP(brightness * s_hw_levels, 100U) : brightness;
+}
+
+bool pbl_backlight_can_dither(const struct pbl_backlight *bl) {
+  return true;
+}
+
+//! Last dithered brightness, 0 if none
+static uint16_t s_dithered;
+
+int pbl_backlight_set_dithered(const struct pbl_backlight *bl, uint16_t brightness) {
+  s_dithered = brightness;
+  return 0;
+}
+
+// As the AW9364E does, in 18ths of its 16 levels
+uint16_t pbl_backlight_get_dithered_level(const struct pbl_backlight *bl, uint16_t brightness) {
+  const uint16_t units = (brightness * 288U + 5000U) / 10000U;
+  if (units < 18U) {
+    return brightness ? PBL_MAX(units, 2U) : 0U;
+  }
+  return units - units % 18U % 2U;
 }
 
 int pbl_backlight_refresh(const struct pbl_backlight *bl) {
@@ -772,4 +796,152 @@ PBL_TEST(light, mode_brightness_max_and_min) {
   light_enable_interaction(true);
   pbl_test_assert_eq(light_get_current_brightness_percent(), 1);
   s_mode_brightness = ModeBrightnessAuto;
+}
+
+PBL_TEST(light, mode_brightness_fixed) {
+  s_mode_brightness = ModeBrightnessFixed + 40;
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 40);
+  s_mode_brightness = ModeBrightnessAuto;
+}
+
+PBL_TEST(light, preview_shows_until_cleared) {
+  light_enable_interaction(true);
+  light_set_preview(48);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 48);
+  light_set_preview(72);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 72);
+  light_set_preview(0);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), backlight_get_intensity());
+  pbl_test_assert(fake_work_is_scheduled(s_light_timer));
+}
+
+PBL_TEST(light, preview_lights_a_dark_mode_until_the_app_ends) {
+  s_mode_brightness = ModeBrightnessOff;
+  light_set_preview(24);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 24);
+  light_reset_user_controlled_by_task(PebbleTask_App);
+  pbl_test_assert(!light_is_on());
+  s_mode_brightness = ModeBrightnessAuto;
+}
+
+PBL_TEST(light, light_that_nobody_chose_is_readable) {
+  s_hw_levels = 16;
+  light_set_fine_levels(true);
+  s_mode_brightness = ModeBrightnessMin;
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 7);
+  s_mode_brightness = ModeBrightnessAuto;
+  backlight_set_enabled(false);
+  light_set_lit_in_dark_modes(true);
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 7);
+  // The slider shows a darker one
+  light_set_preview(3);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 3);
+  light_set_preview(0);
+  light_set_lit_in_dark_modes(false);
+  backlight_set_enabled(true);
+  light_set_fine_levels(false);
+  s_hw_levels = 0;
+}
+
+PBL_TEST(light, app_lights_a_disabled_backlight) {
+  backlight_set_enabled(false);
+  light_enable_interaction(true);
+  pbl_test_assert(!light_is_on());
+  light_set_lit_in_dark_modes(true);
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 1);
+  light_set_lit_in_dark_modes(false);
+  pbl_test_assert(!light_is_on());
+  backlight_set_enabled(true);
+}
+
+PBL_TEST(light, preview_off_is_dark_until_cleared) {
+  light_set_preview(48);
+  pbl_test_assert(light_is_on());
+  light_set_preview(LIGHT_PREVIEW_OFF);
+  pbl_test_assert(!light_is_on());
+  light_button_pressed();
+  light_button_released();
+  pbl_test_assert(!light_is_on());
+  light_set_preview(24);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 24);
+  light_set_preview(LIGHT_PREVIEW_OFF);
+  light_set_preview(0);
+  light_button_pressed();
+  pbl_test_assert(light_is_on());
+  light_button_released();
+}
+
+PBL_TEST(light, levels_are_the_ones_of_the_hardware) {
+  uint8_t levels[20];
+  // 16 levels, of which the ceiling of 25% leaves 4
+  s_hw_levels = 16;
+  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), 4);
+  pbl_test_assert_eq(levels[0], 24);
+  pbl_test_assert_eq(levels[1], 48);
+  pbl_test_assert_eq(levels[2], 72);
+  pbl_test_assert_eq(levels[3], 100);
+
+  // 25 levels, more than asked for
+  s_hw_levels = 0;
+  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), 20);
+  pbl_test_assert_eq(levels[0], 5);
+  pbl_test_assert_eq(levels[19], 100);
+}
+
+PBL_TEST(light, fine_levels) {
+  uint8_t levels[LIGHT_MAX_FINE_LEVELS];
+  s_hw_levels = 16;
+  light_set_preview(100);
+  s_dithered = 0;
+  // Applied at once
+  light_set_fine_levels(true);
+  pbl_test_assert_eq(s_dithered, 2500);
+  light_set_preview(7);
+  pbl_test_assert_eq(s_dithered, 175);
+  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), PBL_ARRAY_SIZE(levels));
+  pbl_test_assert_eq(levels[0], 3);
+  pbl_test_assert_eq(levels[PBL_ARRAY_SIZE(levels) - 1], 100);
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(levels); i++) {
+    pbl_test_assert(i == 0 || levels[i] > levels[i - 1]);
+    pbl_test_assert_eq(light_get_output_percent(levels[i]), levels[i]);
+  }
+  pbl_test_assert_eq(light_get_output_percent(7), 7);
+  pbl_test_assert_eq(light_get_hardware_levels(levels, PBL_ARRAY_SIZE(levels)), 4);
+  for (size_t i = 0; i < 4; i++) {
+    pbl_test_assert_eq(levels[i], (i + 1) * 25);
+    pbl_test_assert_eq(light_get_output_percent(levels[i]), levels[i]);
+  }
+
+  light_set_fine_levels(false);
+  s_dithered = 0;
+  light_set_preview(48);
+  pbl_test_assert_eq(s_dithered, 0);
+  pbl_test_assert_eq(light_get_output_percent(48), 50);
+  light_set_preview(0);
+  s_hw_levels = 0;
+}
+
+PBL_TEST(light, low_levels_can_be_disabled) {
+  uint8_t levels[LIGHT_MAX_FINE_LEVELS];
+  s_hw_levels = 16;
+  light_set_fine_levels(true);
+  light_set_preview(3);
+  pbl_test_assert_eq(s_dithered, 75);
+  // Applied at once
+  light_set_low_levels(false);
+  pbl_test_assert_eq(s_dithered, 175);
+  pbl_test_assert_eq(light_get_levels(levels, PBL_ARRAY_SIZE(levels)), LIGHT_MAX_FINE_LEVELS - 3);
+  pbl_test_assert_eq(levels[0], 7);
+  pbl_test_assert_eq(light_get_output_percent(3), 7);
+  pbl_test_assert_eq(light_get_readable_intensity(), 7);
+  light_set_preview(50);
+  pbl_test_assert_eq(s_dithered, 1250);
+  light_set_low_levels(true);
+  light_set_preview(0);
+  light_set_fine_levels(false);
+  s_hw_levels = 0;
 }

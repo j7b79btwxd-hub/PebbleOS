@@ -173,9 +173,47 @@ RaiseInfo light_get_raise_info(void);
 //! Light the display because the watch moved. The caller checks that the mode allows it.
 void light_motion_wake(void);
 
-//! Let the running app light the display, at the minimum brightness, in modes that keep it dark.
+//! Let the running app light the display, at the minimum brightness, in modes that keep it dark
+//! or with the backlight disabled.
 //! Ends with the app.
 void light_set_lit_in_dark_modes(bool lit);
+
+//! Show an intensity while the user chooses one, whatever the mode, the settings and the ambient
+//! light are. Ends with the app.
+//! @param intensity 1 to 100 percent, LIGHT_PREVIEW_OFF, or 0 to go back to the normal brightness
+#define LIGHT_PREVIEW_OFF 255
+void light_set_preview(uint8_t intensity);
+
+//! At most this many levels are listed, unless they are fine ones
+#define LIGHT_MAX_COARSE_LEVELS 20
+//! Fine levels of an AW9364E with a ceiling of 25%
+#define LIGHT_MAX_FINE_LEVELS 33
+
+//! Get the intensities that look different on this backlight, from the dimmest to the brightest.
+//! @param levels Set to the intensities, in percent
+//! @param max_levels Size of levels. They are spread evenly if the backlight has more.
+//! @return How many there are, at least 1
+uint8_t light_get_levels(uint8_t *levels, uint8_t max_levels);
+
+//! Same as light_get_levels(), but only the levels that the backlight has by itself
+uint8_t light_get_hardware_levels(uint8_t *levels, uint8_t max_levels);
+
+//! @return The lowest intensity that surely can be read, for when the user did not choose one
+uint8_t light_get_readable_intensity(void);
+
+//! @return The light that an intensity gives, in percent of the brightest one
+uint8_t light_get_output_percent(uint8_t intensity);
+
+//! @return True if the backlight can show levels between and below the ones it has
+bool light_can_set_fine_levels(void);
+
+//! Show levels between and below the ones of the backlight, by switching quickly between two of
+//! them. It may flicker, and uses more battery.
+void light_set_fine_levels(bool enable);
+
+//! Show the darkest fine levels, below 7%, on by default. They blink slowly enough to show in
+//! movement.
+void light_set_low_levels(bool enable);
 
 //! @internal
 //! Light the screen as the watch is held up, and keep it on until it is lowered. Lowering it turns
