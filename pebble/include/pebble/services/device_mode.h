@@ -72,6 +72,17 @@ bool device_mode_allows_auto_light(void);
 //! @return True if a button lights the display even with ModeBrightnessOff
 bool device_mode_allows_button_light(void);
 
+//! Low power goes with any mode: moving the watch does not light the display, touch is off, and
+//! Health only tracks workouts. It stays on after a restart.
+bool device_mode_is_low_power(void);
+void device_mode_set_low_power(bool on);
+
+//! The app needs touch even in low power, unless it is off in the mode. Ends with the app.
+void device_mode_set_touch_in_low_power(bool on);
+
+//! Called when a workout started or ended, as Health tracks it even in low power
+void device_mode_handle_workout_change(void);
+
 //! What the user can change for each mode
 typedef enum {
   ModeSettingBrightness, //!< a ModeBrightness, or ModeBrightnessFixed + 1 to 100 percent
@@ -162,7 +173,10 @@ ModeBrightness device_mode_get_brightness(void);
 //! @return True if moving the watch lights the display in the current mode
 bool device_mode_wakes_on_motion(void);
 
-//! @return The value of a setting in the current mode
+//! @return True if low power turns the setting off, whatever its value in the mode is
+bool device_mode_is_off_in_low_power(ModeSetting setting);
+
+//! @return The value of a setting in the current mode, or false if low power turns it off
 uint8_t device_mode_get_current_setting(ModeSetting setting);
 
 //! Apply the settings of the current mode. Called when the mode or a setting it uses changes.

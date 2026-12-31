@@ -114,6 +114,9 @@ bool PBL_WEAK activity_is_initialized(void) {
 void PBL_WEAK activity_set_enabled(bool enabled) {
 }
 
+void PBL_WEAK activity_set_paused(bool paused) {
+}
+
 bool PBL_WEAK activity_start_tracking(bool test_mode) {
   return true;
 }

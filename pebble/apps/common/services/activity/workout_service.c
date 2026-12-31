@@ -348,6 +348,9 @@ static void prv_activity_tracking(void *started, void *context) {
   // so let it do the check under the lock rather than racing it here.
   if (!(bool)(uintptr_t)started) {
     workout_service_pause_workout(true);
+  } else if (workout_service_is_workout_ongoing()) {
+    // Tracking started after the workout, which must not be detected a second time
+    activity_algorithm_enable_activity_tracking(false /* disable */);
   }
 }
 

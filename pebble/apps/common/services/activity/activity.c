@@ -67,8 +67,11 @@ bool activity_is_hrm_present(void) {
 #endif
 }
 
+//! Tracking waits, e.g. to save power. Kept by activity_init(), which may run late.
+static bool s_paused;
+
 static bool prv_activity_allowed_to_be_enabled(void) {
-  return s_activity_state.enabled_run_level && s_activity_state.enabled_charging_state;
+  return s_activity_state.enabled_run_level && s_activity_state.enabled_charging_state && !s_paused;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1308,6 +1311,18 @@ void activity_set_enabled(bool enable) {
   {
     s_activity_state.enabled_run_level = enable;
   }
+  pbl_mutex_unlock(&s_activity_state.mutex);
+  prv_handle_activity_enabled_change();
+}
+
+// ------------------------------------------------------------------------------------------------
+void activity_set_paused(bool paused) {
+  if (!s_activity_initialized) {
+    s_paused = paused;
+    return;
+  }
+  pbl_mutex_lock(&s_activity_state.mutex, PBL_FOREVER);
+  s_paused = paused;
   pbl_mutex_unlock(&s_activity_state.mutex);
   prv_handle_activity_enabled_change();
 }
