@@ -265,9 +265,11 @@ typedef void (*CompositorHeldFrameCallback)(void);
  * Main only. The app goes on drawing, while the display keeps the last frame. A transition ends the
  * hold, and calls watchface_previews_hold_lost() before it uses the framebuffer.
  *
+ * @param behind_modal Also when an opaque modal covers the app. The modal stays on the display, and
+ *                     does not change until the release.
  * @return False if the display does not show the app, or shows an opaque modal over it.
  */
-bool compositor_hold_app(void);
+bool compositor_hold_app(bool behind_modal);
 
 /**
  * @brief Composite the next frame of the held app as for the display, without sending it there.

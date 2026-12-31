@@ -264,8 +264,8 @@ static void prv_draw_placeholder(Carousel *carousel, GContext *ctx, AppMenuNode 
                                         center_y - size.h - 2, size.w, size.h));
     graphics_context_set_compositing_mode(ctx, GCompOpAssign);
   }
-  /// In place of the picture of a watchface that was not used yet
-  graphics_draw_text(ctx, pbl_i18n_get("Preview after first use", carousel),
+  /// In place of the picture of a watchface
+  graphics_draw_text(ctx, pbl_i18n_get("No preview", carousel),
                      fonts_get_system_font(FONT_KEY_GOTHIC_14),
                      GRect(rect->origin.x + (rect->size.w - 84) / 2, center_y + 2, 84, 32),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);

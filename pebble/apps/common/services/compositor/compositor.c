@@ -431,10 +431,12 @@ static void prv_send_app_render_request(void) {
   process_manager_call(PebbleTask_App, app_render_request, nullptr);
 }
 
-bool compositor_hold_app(void) {
+bool compositor_hold_app(bool behind_modal) {
   PBL_ASSERT_TASK(PebbleTask_Main);
   // The timeline peek is a transparent modal that is always there
-  if ((s_state != CompositorState_App && s_state != CompositorState_AppAndModal) ||
+  const bool is_app_shown =
+      (s_state == CompositorState_App || s_state == CompositorState_AppAndModal);
+  if (!(is_app_shown || (behind_modal && s_state == CompositorState_Modal)) ||
       !prv_should_render()) {
     return false;
   }
@@ -459,6 +461,10 @@ void compositor_release_app(void) {
     s_app_hold = AppHold_None;
     s_app_framebuffer_mirrored = false;
     prv_send_app_render_request();
+    // The frame took the place of the modal in the framebuffer
+    if (s_state == CompositorState_Modal) {
+      compositor_modal_render_ready();
+    }
   }
 }
 
@@ -524,6 +530,11 @@ void compositor_app_render_ready(void) {
 }
 
 void compositor_modal_render_ready(void) {
+  if (s_app_hold != AppHold_None && s_state == CompositorState_Modal) {
+    // The framebuffer has the frame of the app. The release renders the modal.
+    return;
+  }
+
   if ((s_state == CompositorState_Transitioning) || !prv_should_render()) {
     // Don't let the modal redraw itself when the redraw loop is being currently driven by an
     // animation or if a display update is in progress.

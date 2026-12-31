@@ -14,6 +14,7 @@
 #include <pebble/graphics/ui/window.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/app_menu_data_source.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/shell/normal/app_idle_timeout.h>
 #include <pebble/shell/normal/watchface.h>
@@ -204,6 +205,7 @@ static bool prv_push_carousel(void) {
 static void handle_init(void) {
 #ifdef CONFIG_WATCHFACE_PREVIEWS
   if (prv_push_carousel()) {
+    watchface_previews_generate();
     return;
   }
 #endif

@@ -29,6 +29,7 @@
 #include <pebble/process_management/pebble_process_md.h>
 #include <pebble/process_management/process_manager.h>
 #include <pebble/process_management/process_regions.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/process_management/worker_manager.h>
 #include <pebble/process_state/process_state.h>
 #include <pebble/services/animation_service.h>
@@ -369,6 +370,15 @@ void process_manager_launch_process(const ProcessLaunchConfig *config) {
   }
 
 #ifdef CONFIG_APP_INSTALL
+  if (!is_worker && watchface_previews_is_generating() &&
+      (md->is_rocky_app || !process_metadata_has_required_features(md, platform_get_features()) ||
+       !app_manager_is_app_supported(md))) {
+    // No dialog, and no change of the default watchface
+    app_install_release_md(md);
+    watchface_previews_start_refused();
+    return;
+  }
+
   // What installed it should not have offered a binary that requires a feature this watch lacks
   if (!process_metadata_has_required_features(md, platform_get_features())) {
     PBL_LOG_WRN("Tried to launch an app that requires features this watch does not have.");

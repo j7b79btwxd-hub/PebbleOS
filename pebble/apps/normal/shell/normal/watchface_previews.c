@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include "watchface_previews_private.h"
+
 #include <string.h>
 
 #include <pbl/kernel/mutex.h>
@@ -30,6 +32,8 @@
 //! Something else was on the screen, or the watchface is slow to start. Doubles each time.
 #define RETRY_DELAY_MIN_MS (3 * 1000)
 #define RETRY_DELAY_MAX_MS (2 * 60 * 1000)
+//! While the user waits for the pictures
+#define GENERATE_RETRY_DELAY_MS 1000
 //! For the watchface to draw the posed time, also with an animation
 #define SETTLE_MS 400
 //! A frame that takes longer does not come
@@ -93,7 +97,7 @@ static bool prv_is_posing(void) {
 }
 
 bool watchface_previews_mute_app(void) {
-  return prv_is_posing() || s_step == StepRestore;
+  return prv_is_posing() || s_step == StepRestore || watchface_previews_is_generating();
 }
 
 /////////////////////
@@ -137,14 +141,29 @@ static void prv_end_pose(void) {
   prv_next(StepRestore, END_MS);
 }
 
+//! The picture was taken, or not
+static void prv_end(bool success) {
+  if (!success) {
+    s_failures++;
+  }
+  if (!watchface_previews_is_generating()) {
+    prv_end_pose();
+    return;
+  }
+  // The next watchface starts at once
+  prv_stop();
+  clock_set_app_pose(0);
+  compositor_release_app();
+  watchface_previews_generated(success);
+}
+
 static void prv_written(void *data) {
   // Otherwise it was cancelled, and another watchface may be running
   if (s_step == StepWrite && !s_cancelled) {
     if (!data) {
       PBL_LOG_DBG("No preview was written");
-      s_failures++;
     }
-    prv_end_pose();
+    prv_end(data != nullptr);
   }
 }
 
@@ -166,11 +185,15 @@ static bool prv_can_pose(void) {
   return app_manager_get_current_app_id() == s_id && !low_power_is_active() &&
          timeline_peek_get_origin_y() >= PBL_DISPLAY_HEIGHT &&
          !pbl_work_is_pending(&s_write_work) && !pbl_work_is_running(&s_write_work) &&
-         compositor_hold_app();
+         watchface_previews_can_take() && compositor_hold_app(watchface_previews_is_generating());
 }
 
 static void prv_pose(void) {
   if (!prv_can_pose()) {
+    if (watchface_previews_is_generating()) {
+      prv_next(StepCheck, GENERATE_RETRY_DELAY_MS);
+      return;
+    }
     prv_next(StepCheck, s_retry_delay_ms);
     s_retry_delay_ms = PBL_MIN(2 * s_retry_delay_ms, RETRY_DELAY_MAX_MS);
     return;
@@ -225,8 +248,7 @@ static void prv_run_step([[maybe_unused]] struct pbl_work *work) {
         s_frame_requested = true;
         prv_next(StepSettle, DRAW_MS);
       } else {
-        s_failures++;
-        prv_end_pose();
+        prv_end(false);
       }
       break;
     case StepRestore:
@@ -239,7 +261,11 @@ static void prv_run_step([[maybe_unused]] struct pbl_work *work) {
   }
 }
 
-void watchface_previews_app_started(AppInstallId id) {
+void watchface_previews_app_started(AppInstallId id, bool crashed) {
+  if (!watchface_previews_generate_app_started(id, crashed)) {
+    clock_set_app_pose(0);
+    return;
+  }
   AppInstallEntry entry;
   if (id == INSTALL_ID_INVALID || !app_install_get_entry_for_install_id(id, &entry) ||
       !app_install_entry_is_watchface(&entry) || app_install_entry_is_hidden(&entry)) {
@@ -255,9 +281,10 @@ void watchface_previews_app_started(AppInstallId id) {
 void watchface_previews_app_closing(void) {
   if (prv_is_posing()) {
     prv_cancel_write();
-    clock_set_app_pose(0);
   }
   prv_stop();
+  // A watchface that is covered may only look at the time once, when it starts
+  clock_set_app_pose(watchface_previews_can_take_next() ? prv_get_pose(pbl_realtime()) : 0);
 }
 
 void watchface_previews_hold_lost(void) {

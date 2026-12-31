@@ -26,8 +26,16 @@
 // Taking them, on the main task
 
 #ifdef CONFIG_WATCHFACE_PREVIEWS
-void watchface_previews_app_started(AppInstallId id);
+//! @param crashed The app before was killed, and this one is there in place of the next one
+void watchface_previews_app_started(AppInstallId id, bool crashed);
 void watchface_previews_app_closing(void);
+//! Take the missing pictures: start one watchface after the other, behind a window that asks to
+//! wait, then open the Watchfaces app again. Does nothing if there are none. From any task.
+void watchface_previews_generate(void);
+//! Watchfaces start only for their picture: they are not a choice of the user
+bool watchface_previews_is_generating(void);
+//! The watchface that was to start cannot run on this watch
+void watchface_previews_start_refused(void);
 //! A transition needs the framebuffer
 void watchface_previews_hold_lost(void);
 //! The posed clock must not make a watchface vibrate, e.g. for a new hour
@@ -35,9 +43,14 @@ bool watchface_previews_mute_app(void);
 //! The watchface was uninstalled
 void watchface_previews_forget(const Uuid *uuid);
 #else
-static inline void watchface_previews_app_started(AppInstallId id) {
+static inline void watchface_previews_app_started(AppInstallId id, bool crashed) {
 }
 static inline void watchface_previews_app_closing(void) {
+}
+static inline bool watchface_previews_is_generating(void) {
+  return false;
+}
+static inline void watchface_previews_start_refused(void) {
 }
 static inline void watchface_previews_hold_lost(void) {
 }
