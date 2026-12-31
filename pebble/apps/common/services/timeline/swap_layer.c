@@ -1060,12 +1060,12 @@ static void prv_swap_ops_pan_cancel(void *w) {
 }
 
 static void prv_swap_ops_tap(void *w, GPoint point_on_screen) {
-  // A tap on the notification body intentionally does nothing: the action menu is only opened by
-  // the SELECT button, never by touch, so it cannot open by accident. The handler is
-  // kept in the vtable (rather than NULL) so the tap gesture is still consumed here instead of
-  // leaking to another handler.
-  (void)w;
-  (void)point_on_screen;
+  // Never opens the action menu, which would be too easy to do by accident: only SELECT does.
+  // Without a handler the tap is still consumed here, so it can't leak to another one.
+  SwapLayer *swap_layer = w;
+  if (swap_layer->current && swap_layer->callbacks.tap_handler) {
+    swap_layer->callbacks.tap_handler(swap_layer, swap_layer->context);
+  }
 }
 
 static void prv_swap_ops_swipe(void *w, SwipeDirection dir) {

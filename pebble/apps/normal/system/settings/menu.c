@@ -7,6 +7,7 @@
 #include "health.h"
 #include "modes.h"
 #include "notifications.h"
+#include "passcode.h"
 #include "system.h"
 #include "themes.h"
 #include "time.h"
@@ -33,6 +34,9 @@ static const SettingsModuleGetMetadata s_submodule_registry[] = {
   [SettingsMenuItemDateTime] = settings_time_get_info,
   [SettingsMenuItemDisplay] = settings_display_get_info,
   [SettingsMenuItemThemes] = settings_themes_get_info,
+#ifdef CONFIG_SERVICE_LOCK
+  [SettingsMenuItemPasscode] = settings_passcode_get_info,
+#endif
   [SettingsMenuItemSystem] = settings_system_get_info,
 };
 

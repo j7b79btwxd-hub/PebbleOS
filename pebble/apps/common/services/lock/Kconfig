@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+config SERVICE_LOCK
+    bool "Passcode lock"
+    depends on RNG
+    select CRYPTO
+    help
+      PIN-protected lock: locked watch, PIN storage and lockout.
+
+module = SERVICE_LOCK
+module-str = Lock
+source "subsys/logging/Kconfig.template.log_level"

@@ -17,6 +17,7 @@
 #include <pebble/process_management/process_manager.h>
 #include <pebble/services/app_message/app_message_sender.h>
 #include <pebble/services/app_outbox_service.h>
+#include <pebble/services/lock.h>
 #include <pebble/syscalls.h>
 
 PBL_LOG_MODULE_DEFINE(service_app_outbox_service, CONFIG_SERVICE_APP_OUTBOX_SERVICE_LOG_LEVEL);
@@ -304,7 +305,8 @@ int app_outbox_service_send(const uint8_t *data, size_t length, AppOutboxSentHan
   prv_lock();
   {
     AppOutboxConsumer *consumer = prv_consumer_for_tag(tag);
-    if (!consumer) {
+    // While locked, the app is told that the phone is not connected
+    if (!consumer || lock_service_is_locked()) {
       status = AppOutboxStatusConsumerDoesNotExist;
       goto finally;
     }

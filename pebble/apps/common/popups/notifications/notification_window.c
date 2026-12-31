@@ -21,6 +21,7 @@
 #include <pbl/util/units.h>
 
 #include <pebble/applib/applib_malloc.h>
+#include <pebble/apps/system/lock_app.h>
 #include <pebble/apps/system/timeline/peek_layer.h>
 #include <pebble/core/event_loop.h>
 #include <pebble/graphics/ui/action_menu_window.h>
@@ -29,6 +30,7 @@
 #include <pebble/graphics/ui/window_stack.h>
 #include <pebble/popups/notifications/notification_window.h>
 #include <pebble/popups/notifications/notifications_presented_list.h>
+#include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/process_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/app_session.h>
@@ -39,6 +41,7 @@
 #include <pebble/services/evented_timer.h>
 #include <pebble/services/imaging.h>
 #include <pebble/services/light.h>
+#include <pebble/services/lock.h>
 #include <pebble/services/notifications/alerts.h>
 #include <pebble/services/notifications/alerts_preferences.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
@@ -769,6 +772,35 @@ static void prv_layout_removed_handler(SwapLayer *swap_layer, LayoutLayer *layou
   layout_destroy(layout);
 }
 
+//! Locked: replace text with the app name and a hint. Icons and times are kept.
+static void prv_redact_locked_item(TimelineItem *item) {
+  static const char s_hidden_body[] = "Unlock to display notification";
+  const char *app_name = attribute_get_string(&item->attr_list, AttributeIdAppName, "");
+  const char *title = app_name[0] == '\0' ? "Notification" : app_name;
+  for (uint8_t i = 0; i < item->attr_list.num_attributes; i++) {
+    Attribute *attr = &item->attr_list.attributes[i];
+    switch (attr->id) {
+      case AttributeIdTitle:
+        attr->cstring = (char *)title;
+        break;
+      case AttributeIdBody:
+        attr->cstring = (char *)s_hidden_body;
+        break;
+      case AttributeIdSubtitle:
+      case AttributeIdSender:
+      case AttributeIdShortTitle:
+      case AttributeIdShortSubtitle:
+      case AttributeIdSubtitleTemplateString:
+      case AttributeIdLocationName:
+      case AttributeIdAddress:
+        attr->cstring = (char *)"";
+        break;
+      default:
+        break;
+    }
+  }
+}
+
 PBL_T_STATIC LayoutLayer *prv_get_layout_handler(SwapLayer *swap_layer, int8_t rel_position,
                                                  void *context) {
   NotificationWindowData *data = context;
@@ -796,6 +828,10 @@ PBL_T_STATIC LayoutLayer *prv_get_layout_handler(SwapLayer *swap_layer, int8_t r
       PBL_LOG_ERR("Failed to read reminder");
       goto cleanup;
     }
+  }
+
+  if (lock_service_is_locked()) {
+    prv_redact_locked_item(item);
   }
 
   // Determine if the icon isn't a system resource (meaning we have to load its associated app id)
@@ -857,7 +893,7 @@ static void prv_refresh_pop_timer_with_timeout(NotificationWindowData *data, uin
     return;
   }
 
-  if (data->action_menu == nullptr) {
+  if (data->action_menu == nullptr && !data->unlocking) {
     // If the user has an action menu open, then we don't want to refresh the pop timeout,
     // as they are still interacting with the Notification stack
     data->pop_timer_is_final = final;
@@ -965,6 +1001,10 @@ static bool prv_should_show_action_in_action_menu(NotificationWindowData *data,
 
 static bool prv_should_provide_action_menu_for_item(NotificationWindowData *data,
                                                     const TimelineItem *item) {
+  if (lock_service_is_locked()) {
+    // No replies or other actions on a notification that can't be read
+    return false;
+  }
   for (int i = 0; i < item->action_group.num_actions; i++) {
     TimelineItemAction *action = &item->action_group.actions[i];
     if (prv_should_show_action_in_action_menu(data, item, action)) {
@@ -1262,8 +1302,31 @@ static void prv_action_menu_did_close(ActionMenu *action_menu, const ActionMenuI
   data->action_menu = nullptr;
 }
 
+//! Ask for the passcode. The window hides until the lock screen closes, see app_manager.c
+static void prv_unlock(NotificationWindowData *data) {
+  if (!data->is_modal || data->unlocking) {
+    return;
+  }
+  data->unlocking = true;
+  if (app_manager_get_current_app_md() != lock_app_get_app_info()) {
+    app_manager_put_launch_system_app(lock_app_get_app_info());
+  }
+  modal_manager_set_hidden(NOTIFICATION_PRIORITY, true);
+}
+
+static void prv_tap_handler(SwapLayer *swap_layer, void *context) {
+  if (lock_service_is_locked()) {
+    prv_unlock(context);
+  }
+}
+
 static void prv_select_single_click_handler(ClickRecognizerRef recognizer, void *data) {
   NotificationWindowData *window_data = data;
+
+  if (lock_service_is_locked()) {
+    prv_unlock(window_data);
+    return;
+  }
 
   TimelineItem *item = prv_get_current_notification(window_data);
   if (!prv_should_provide_action_menu_for_item(window_data, item)) {
@@ -1332,6 +1395,11 @@ static void prv_click_config_provider(void *data) {
 static void prv_window_appear(Window *window) {
   // check if we still have any notifications to display. If not, pop!
   NotificationWindowData *data = window_get_user_data(window);
+  if (data->unlocking) {
+    // Back from the lock screen: load what was hidden
+    data->unlocking = false;
+    data->notifications_modified = true;
+  }
   if (notifications_presented_list_current_idx() < 0) {
     prv_pop_notification_window_after_delay(data, 0);
     return;
@@ -1580,6 +1648,7 @@ static void prv_init_notification_window(bool is_modal, bool allow_dismiss_all) 
     .fallback_id = TIMELINE_RESOURCE_INVALID
   };
   data->action_menu = nullptr;
+  data->unlocking = false;
   data->dnd_icon_visible = false;
   if (data->pending_vibe) {
     prv_log_notification_vibe("dropped on init", &data->pending_vibe_id);
@@ -1638,6 +1707,7 @@ static void prv_init_notification_window(bool is_modal, bool allow_dismiss_all) 
 #endif
                              .interaction_handler = prv_interaction_handler,
                              .click_config_provider = prv_click_config_provider,
+                             .tap_handler = prv_tap_handler,
                            });
   swap_layer_set_click_config_onto_window(swap_layer, window);
   layer_add_child(root_layer, swap_layer_get_layer(swap_layer));

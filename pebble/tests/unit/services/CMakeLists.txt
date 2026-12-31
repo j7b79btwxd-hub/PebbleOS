@@ -876,3 +876,10 @@ pebble_unit_test(test_raise
   SOURCES
     pebble/apps/common/services/light/raise_core.c
 )
+
+pebble_unit_test(test_pin_entry
+  SOURCES
+    pebble/apps/common/services/lock/lock_core.c
+    pebble/apps/common/services/lock/lock_state.c
+  DEFINES CONFIG_SERVICE_LOCK
+)
