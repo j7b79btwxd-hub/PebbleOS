@@ -330,17 +330,17 @@ static void prv_toggle_low_power(void) {
   data->picked = false;
   layer_mark_dirty(&data->layer);
   if (!on) {
-    title_box_show(&data->box, "Low power mode disabled");
+    title_box_show(&data->box, "Low power mode disabled", nullptr);
     return;
   }
 #ifdef CONFIG_TOUCH
   if (device_mode_get_setting(device_mode_get(), ModeSettingTouch)) {
-    title_box_show_text(&data->box, "Low power mode enabled",
-                        "Touch is off outside the control center. Please use the buttons.");
+    title_box_show(&data->box, "Low power mode enabled",
+                   "Touch will be off outside of control center.");
     return;
   }
 #endif
-  title_box_show(&data->box, "Low power mode enabled");
+  title_box_show(&data->box, "Low power mode enabled", nullptr);
 }
 
 static const char *prv_question_label(uint16_t index, [[maybe_unused]] void *context) {
@@ -519,6 +519,9 @@ static void prv_click_down([[maybe_unused]] ClickRecognizerRef recognizer, void 
 
 static void prv_click_select([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
   ControlCenterData *data = context;
+  if (title_box_dismiss(&data->box)) {
+    return;
+  }
   if (data->focus == TileModes) {
     prv_pick_mode(data, (DeviceMode)((device_mode_get() + 1) % DeviceModeCount));
     // Sleep mode has its own brightness
@@ -561,7 +564,10 @@ static void prv_leave(ControlCenterData *data, void (*leave)(void)) {
 }
 
 static void prv_click_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
-  prv_leave(context, prv_go_back);
+  ControlCenterData *data = context;
+  if (!title_box_dismiss(&data->box)) {
+    prv_leave(data, prv_go_back);
+  }
 }
 
 static void prv_click_config([[maybe_unused]] void *context) {
@@ -573,6 +579,9 @@ static void prv_click_config([[maybe_unused]] void *context) {
 
 static void prv_tap(GPoint point, void *context) {
   ControlCenterData *data = context;
+  if (title_box_dismiss_at(&data->box, point)) {
+    return;
+  }
   for (size_t i = 0; i < PBL_ARRAY_SIZE(s_modes); i++) {
     const GRect rect = prv_mode_rect(data, i);
     if (grect_contains_point(&rect, &point)) {

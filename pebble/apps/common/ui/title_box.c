@@ -1,15 +1,21 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <string.h>
+
 #include <pbl/kernel/compiler.h>
+#include <pbl/util/math.h>
 
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/title_box.h>
 
-#define SHOW_MS        1000
-#define SHOW_TEXT_MS   3000
+//! Time to notice the box, then to read it
+#define NOTICE_MS      500
+#define READ_CHAR_MS   60
+#define MIN_SHOW_MS    1000
+#define MAX_SHOW_MS    8000
 #define TEXT_BOX_W     190
 #define PADDING_BOTTOM 4
 #define BORDER_W       2
@@ -38,24 +44,26 @@ static int16_t prv_draw_text(GContext *ctx, const char *text, const char *font_k
 }
 
 static void prv_update_proc(Layer *layer, GContext *ctx) {
-  const TitleBox *title_box = (const TitleBox *)layer;
+  TitleBox *title_box = (TitleBox *)layer;
   const GSize size = layer->bounds.size;
-  GRect box;
+  int16_t w = TEXT_BOX_W;
+  int16_t h = BOX_H;
   int16_t text_h = 0;
   if (title_box->text) {
     // A fixed width, that the text wraps in
     text_h = prv_draw_text(ctx, title_box->text, FONT_KEY_GOTHIC_18,
                            GRect(0, 0, TEXT_BOX_W - 2 * PADDING_X, size.h), false /* draw */);
-    const int16_t h = BOX_H + text_h + PADDING_BOTTOM;
-    box = GRect((size.w - TEXT_BOX_W) / 2, (size.h - h) / 2, TEXT_BOX_W, h);
+    h += text_h + PADDING_BOTTOM;
   } else {
     const GSize title = graphics_text_layout_get_max_used_size(
         ctx, title_box->title, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
         GRect(0, 0, size.w, TEXT_H), GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
         nullptr);
-    const int16_t w = title.w + 2 * (PADDING_X + 2 * BORDER_W);
-    box = GRect((size.w - w) / 2, size.h / 3 - BOX_H / 2, w, BOX_H);
+    w = title.w + 2 * (PADDING_X + 2 * BORDER_W);
   }
+  // A third of the room above and two thirds below, so a bit higher than the center
+  const GRect box = GRect((size.w - w) / 2, (size.h - h) / 3, w, h);
+  title_box->frame = box;
   // The outer border sets it apart from the list
   const GColor background = system_theme_get_bg_color();
   const GColor foreground = system_theme_get_fg_color();
@@ -83,6 +91,10 @@ static void prv_hide(void *context) {
   TitleBox *box = context;
   box->timer = nullptr;
   layer_set_hidden(&box->layer, true);
+  if (box->hidden) {
+    // Last, as it may free the box
+    box->hidden(box->context);
+  }
 }
 
 void title_box_init(TitleBox *box, Layer *root) {
@@ -94,23 +106,33 @@ void title_box_init(TitleBox *box, Layer *root) {
   layer_add_child(root, &box->layer);
 }
 
-static void prv_show(TitleBox *box, const char *title, const char *text, uint32_t time_ms) {
+static uint32_t prv_get_show_ms(const char *title, const char *text) {
+  const size_t length = strlen(title) + (text ? strlen(text) : 0);
+  return PBL_CLAMP(NOTICE_MS + length * READ_CHAR_MS, MIN_SHOW_MS, MAX_SHOW_MS);
+}
+
+void title_box_show(TitleBox *box, const char *title, const char *text) {
   if (box->timer) {
     app_timer_cancel(box->timer);
   }
   box->title = title;
   box->text = text;
-  box->timer = app_timer_register(time_ms, prv_hide, box);
+  box->timer = app_timer_register(prv_get_show_ms(title, text), prv_hide, box);
   layer_set_hidden(&box->layer, false);
   layer_mark_dirty(&box->layer);
 }
 
-void title_box_show(TitleBox *box, const char *title) {
-  prv_show(box, title, nullptr, SHOW_MS);
+bool title_box_dismiss(TitleBox *box) {
+  if (!box->timer) {
+    return false;
+  }
+  app_timer_cancel(box->timer);
+  prv_hide(box);
+  return true;
 }
 
-void title_box_show_text(TitleBox *box, const char *title, const char *text) {
-  prv_show(box, title, text, SHOW_TEXT_MS);
+bool title_box_dismiss_at(TitleBox *box, GPoint point) {
+  return grect_contains_point(&box->frame, &point) && title_box_dismiss(box);
 }
 
 void title_box_deinit(TitleBox *box) {
