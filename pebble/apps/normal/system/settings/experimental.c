@@ -119,6 +119,14 @@ static const Feature s_features[] = {
     .set = backlight_set_low_levels,
     .is_visible = prv_can_set_low_levels,
   },
+  {
+    /// Settings item: the backlight fades between two levels, instead of changing at once
+    .title = pbl_i18n_noop("Smooth Brightness"),
+    .get = backlight_is_smooth,
+    .set = backlight_set_smooth,
+    .is_visible = backlight_is_enabled,
+    .is_paused = device_mode_is_low_power,
+  },
 #endif
 #ifdef CONFIG_TOUCH
   {

@@ -535,6 +535,12 @@ PBL_TEST(shell_prefs, wrist_flick) {
   pbl_test_assert(!shell_prefs_get_wrist_flick());
 }
 
+PBL_TEST(shell_prefs, smooth_brightness) {
+  pbl_test_assert(backlight_is_smooth());
+  backlight_set_smooth(false);
+  pbl_test_assert(!backlight_is_smooth());
+}
+
 PBL_TEST(shell_prefs, idle_watchface_s) {
   pbl_test_assert_eq(shell_prefs_get_idle_watchface_s(), IDLE_WATCHFACE_S_DEFAULT);
   static const uint8_t s_valid[] = {1, 2, 5, 10, 15, 20, 30};

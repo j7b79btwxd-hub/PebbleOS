@@ -128,6 +128,9 @@ static bool s_backlight_max_scales = false;
 #define PREF_KEY_BACKLIGHT_LOW_LEVELS "lightLowLevels"
 static bool s_backlight_low_levels = true;
 
+#define PREF_KEY_BACKLIGHT_SMOOTH "lightSmooth"
+static bool s_backlight_smooth = true;
+
 #define PREF_KEY_BACKLIGHT_TOUCH "lightTouch"
 static uint8_t s_backlight_touch_wake = BacklightTouchWake_DoubleTap;
 
@@ -646,6 +649,12 @@ static bool prv_set_s_backlight_max_scales(bool *enabled) {
 static bool prv_set_s_backlight_low_levels(bool *enabled) {
   s_backlight_low_levels = *enabled;
   light_set_low_levels(*enabled);
+  return true;
+}
+
+static bool prv_set_s_backlight_smooth(bool *enabled) {
+  s_backlight_smooth = *enabled;
+  light_set_smooth(*enabled);
   return true;
 }
 
@@ -1532,6 +1541,7 @@ void shell_prefs_init(void) {
   light_set_dark_threshold(s_backlight_ambient_threshold);
   light_set_fine_levels(s_backlight_fine_levels);
   light_set_low_levels(s_backlight_low_levels);
+  light_set_smooth(s_backlight_smooth);
 
   // Initialize prefs sync (must be after prefs are loaded)
   prefs_sync_init();
@@ -1974,6 +1984,14 @@ bool backlight_has_low_levels(void) {
 
 void backlight_set_low_levels(bool enable) {
   prv_pref_set(PREF_KEY_BACKLIGHT_LOW_LEVELS, &enable, sizeof(enable));
+}
+
+bool backlight_is_smooth(void) {
+  return s_backlight_smooth;
+}
+
+void backlight_set_smooth(bool enable) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_SMOOTH, &enable, sizeof(enable));
 }
 
 BacklightTouchWake backlight_get_touch_wake(void) {

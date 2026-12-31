@@ -213,6 +213,10 @@ void backlight_set_raise_tuning(RaiseTuning tuning);
 bool backlight_has_low_levels(void);
 void backlight_set_low_levels(bool enable);
 
+//! Change the brightness gradually, see light_set_smooth()
+bool backlight_is_smooth(void);
+void backlight_set_smooth(bool enable);
+
 bool backlight_is_motion_enabled(void);
 void backlight_set_motion_enabled(bool enable);
 
