@@ -40,6 +40,7 @@ PBL_LOG_MODULE_DECLARE(driver_touch, CONFIG_DRIVER_TOUCH_LOG_LEVEL);
 #define CST816_FW_VERSION_REG       0xA9
 #define CST816_POWER_MODE_REG       0xE5
 #define CST816_POWER_MODE_SLEEP     0x03
+#define CST816_AUTO_SLEEP_TIME_REG  0xF9
 
 #define CST816_BOOT_MODE_REG         0xA001
 #define CST816_BOOT_MODE_CMD         0xAB
@@ -62,9 +63,9 @@ PBL_LOG_MODULE_DECLARE(driver_touch, CONFIG_DRIVER_TOUCH_LOG_LEVEL);
 #define CST816_FW_HEADER_SIZE    6
 #define CST816_FW_VER_INFO_INDEX (-11)
 
-/* The chip stays awake for 2 s after a wake, so an interrupt at least that long after the previous
- * one is a sleep to awake transition. */
-#define CST816_WAKE_SPACING_MS 2000
+/* The chip stays awake for that long after a wake, 2 s by default, so an interrupt at least that
+ * long after the previous one is a sleep to awake transition. */
+#define CST816_DEFAULT_REST_TIME_S 2U
 
 static inline const struct pbl_touch_cst816 *prv_from_touch(const struct pbl_touch *touch) {
   return PBL_CONTAINER_OF(touch, const struct pbl_touch_cst816, touch);
@@ -301,7 +302,9 @@ static int prv_update_if_needed(const struct pbl_touch_cst816 *cst) {
 
 static void prv_count_irq(struct pbl_touch_cst816_state *state) {
   const uint64_t now = pbl_uptime_ticks();
-  const uint64_t wake_spacing = pbl_ms_to_ticks(CST816_WAKE_SPACING_MS);
+  const uint32_t rest_time_s =
+      (state->chip_rest_time_s != 0U) ? state->chip_rest_time_s : CST816_DEFAULT_REST_TIME_S;
+  const uint64_t wake_spacing = pbl_ms_to_ticks(rest_time_s * 1000U);
   const uint64_t gap = now - state->last_irq_ticks;
 
   if (gap >= wake_spacing) {
@@ -316,6 +319,33 @@ static void prv_count_irq(struct pbl_touch_cst816_state *state) {
   state->last_irq_ticks = now;
 }
 
+static void prv_apply_rest_time(const struct pbl_touch_cst816 *cst) {
+  struct pbl_touch_cst816_state *state = cst->state;
+  uint8_t rest_time_s;
+  int ret;
+
+  if (!state->rest_time_pending) {
+    return;
+  }
+
+  ret = prv_write(cst, CST816_AUTO_SLEEP_TIME_REG, state->rest_time_s);
+  if (ret == 0) {
+    ret = prv_read(cst, CST816_AUTO_SLEEP_TIME_REG, &rest_time_s, sizeof(rest_time_s));
+  }
+
+  // A resting chip does not answer: tried again at the next contact
+  if (ret != 0) {
+    return;
+  }
+
+  state->rest_time_pending = false;
+  if (rest_time_s == state->rest_time_s) {
+    state->chip_rest_time_s = rest_time_s;
+  } else {
+    PBL_LOG_WRN("Rest time still %u s, wanted %u s", rest_time_s, state->rest_time_s);
+  }
+}
+
 static int prv_wake(const struct pbl_touch_cst816 *cst) {
   struct pbl_touch_cst816_state *state = cst->state;
   int ret;
@@ -327,6 +357,12 @@ static int prv_wake(const struct pbl_touch_cst816 *cst) {
 
   state->palm_down = false;
   state->palm_click_pending = false;
+
+  // The reset brought the chip's own back
+  state->chip_rest_time_s = 0U;
+  state->rest_time_pending = state->rest_time_s != 0U;
+  prv_apply_rest_time(cst);
+
   return pbl_intc_enable(&cst->irq);
 }
 
@@ -370,6 +406,8 @@ static void prv_work(struct pbl_work *work) {
     pbl_touch_report(&cst->touch, false, 0U, 0U);
     return;
   }
+
+  prv_apply_rest_time(cst);
 
   down = PBL_FIELD_GET(CST816_FINGER_NUM_MASK, data[0]) == 1U;
   x = (PBL_FIELD_GET(CST816_POS_H_MASK, data[1]) << 8) | data[2];
@@ -524,10 +562,33 @@ static int prv_disable(const struct pbl_touch *touch) {
   return prv_sleep(prv_from_touch(touch), false);
 }
 
+static int prv_set_rest_time(const struct pbl_touch *touch, uint8_t seconds) {
+  const struct pbl_touch_cst816 *cst = prv_from_touch(touch);
+  struct pbl_touch_cst816_state *state = cst->state;
+
+  state->rest_time_s = seconds;
+  state->rest_time_pending = true;
+  if (state->enabled) {
+    prv_apply_rest_time(cst);
+  }
+
+  return 0;
+}
+
+static int prv_read_rest_time(const struct pbl_touch *touch, uint8_t *seconds) {
+  const struct pbl_touch_cst816 *cst = prv_from_touch(touch);
+  const int ret = prv_read(cst, CST816_AUTO_SLEEP_TIME_REG, seconds, sizeof(*seconds));
+
+  // It does not acknowledge its address while it rests
+  return (ret == -ENXIO) ? -EAGAIN : ret;
+}
+
 const struct pbl_touch_ops pbl_touch_cst816_ops = {
   .init = prv_init,
   .enable = prv_enable,
   .disable = prv_disable,
+  .set_rest_time = prv_set_rest_time,
+  .read_rest_time = prv_read_rest_time,
 };
 
 #include PBL_DT_INSTANCES(hynitron_cst816s)
