@@ -430,6 +430,9 @@ static uint8_t s_keyboard_layout = KeyboardLayoutAlphabetical;
 #define PREF_KEY_RECENT_APPS_COUNT "recentAppsCount"
 static uint8_t s_recent_apps_count = RECENT_APPS_COUNT_DEFAULT;
 
+#define PREF_KEY_WATCHFACE_MENU_STYLE "watchfaceMenu"
+static uint8_t s_watchface_menu_style = WatchfaceMenuStyleSmall;
+
 #define PREF_KEY_AUTO_LOCK_MINS "autoLockMins"
 static uint8_t s_auto_lock_mins = AUTO_LOCK_MINS_DEFAULT;
 
@@ -1227,6 +1230,12 @@ static bool prv_set_s_keyboard_layout(uint8_t *layout) {
 static bool prv_set_s_recent_apps_count(uint8_t *count) {
   const bool valid = (*count <= RECENT_APPS_COUNT_MAX);
   s_recent_apps_count = valid ? *count : RECENT_APPS_COUNT_DEFAULT;
+  return valid;
+}
+
+static bool prv_set_s_watchface_menu_style(uint8_t *style) {
+  const bool valid = (*style < WatchfaceMenuStyleCount);
+  s_watchface_menu_style = valid ? *style : WatchfaceMenuStyleSmall;
   return valid;
 }
 
@@ -2938,6 +2947,15 @@ uint8_t shell_prefs_get_recent_apps_count(void) {
 
 void shell_prefs_set_recent_apps_count(uint8_t count) {
   prv_pref_set(PREF_KEY_RECENT_APPS_COUNT, &count, sizeof(count));
+}
+
+WatchfaceMenuStyle shell_prefs_get_watchface_menu_style(void) {
+  return (WatchfaceMenuStyle)s_watchface_menu_style;
+}
+
+void shell_prefs_set_watchface_menu_style(WatchfaceMenuStyle style) {
+  const uint8_t value = style;
+  prv_pref_set(PREF_KEY_WATCHFACE_MENU_STYLE, &value, sizeof(value));
 }
 
 uint8_t shell_prefs_get_auto_lock_mins(void) {
