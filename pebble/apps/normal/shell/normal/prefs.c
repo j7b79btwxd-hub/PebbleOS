@@ -82,6 +82,8 @@ static bool s_backlight_ambient_sensor_enabled = true;
 
 #define PREF_KEY_BACKLIGHT_TIMEOUT_MS "lightTimeoutMs"
 static uint32_t s_backlight_timeout_ms = DEFAULT_BACKLIGHT_TIMEOUT_MS;
+#define PREF_KEY_BACKLIGHT_MANUAL_TIMEOUT_MS "lightManualTimeoutMs"
+static uint32_t s_backlight_manual_timeout_ms = DEFAULT_BACKLIGHT_MANUAL_TIMEOUT_MS;
 #define PREF_KEY_BACKLIGHT_INTENSITY "lightIntensity"
 // Logical 0-100% brightness; the light service scales it to the HW maximum.
 #define BACKLIGHT_INTENSITY_MIN     1U
@@ -108,6 +110,10 @@ static uint16_t s_backlight_color_sunset_minute = BACKLIGHT_COLOR_DEFAULT_SUNSET
 
 #define PREF_KEY_BACKLIGHT_MOTION "lightMotion"
 static bool s_backlight_motion_enabled = true;
+#define PREF_KEY_BACKLIGHT_WAKE_GESTURE "lightWakeGesture"
+static uint8_t s_backlight_wake_gesture = BacklightWakeGestureRaise;
+#define PREF_KEY_BACKLIGHT_RAISE_TUNING "lightRaiseTuning"
+static RaiseTuning s_backlight_raise_tuning = RAISE_TUNING_DEFAULT;
 
 #define PREF_KEY_BACKLIGHT_TOUCH "lightTouch"
 static uint8_t s_backlight_touch_wake = BacklightTouchWake_DoubleTap;
@@ -182,7 +188,7 @@ static const BacklightPresetSettings s_backlight_preset_settings[] = {
     .dynamic_mode = BacklightDynamicMode_Dim,
 #endif
     .intensity = CONFIG_BACKLIGHT_BATTERY_SAVER_INTENSITY,
-    .timeout_ms = DEFAULT_BACKLIGHT_TIMEOUT_MS,
+    .timeout_ms = 3000,
     .motion_enabled = true,
     .touch_wake = BacklightTouchWake_DoubleTap,
   },
@@ -458,6 +464,7 @@ static bool prv_set_s_units_temperature(uint8_t *new_unit) {
 
 static bool prv_set_s_backlight_enabled(bool *enabled) {
   s_backlight_enabled = *enabled;
+  light_update_wake_gesture();
   return true;
 }
 
@@ -472,6 +479,15 @@ static bool prv_set_s_backlight_timeout_ms(uint32_t *timeout_ms) {
     return true;
   }
   s_backlight_timeout_ms = DEFAULT_BACKLIGHT_TIMEOUT_MS;
+  return false;
+}
+
+static bool prv_set_s_backlight_manual_timeout_ms(uint32_t *timeout_ms) {
+  if (*timeout_ms > 0) {
+    s_backlight_manual_timeout_ms = *timeout_ms;
+    return true;
+  }
+  s_backlight_manual_timeout_ms = DEFAULT_BACKLIGHT_MANUAL_TIMEOUT_MS;
   return false;
 }
 
@@ -523,6 +539,21 @@ static bool prv_set_s_backlight_color_sunset_minute(uint16_t *minute) {
   return valid;
 }
 #endif
+
+static bool prv_set_s_backlight_wake_gesture(uint8_t *gesture) {
+  const bool valid = (*gesture < BacklightWakeGestureCount);
+  s_backlight_wake_gesture = valid ? *gesture : BacklightWakeGestureRaise;
+  light_update_wake_gesture();
+  return valid;
+}
+
+static bool prv_set_s_backlight_raise_tuning(RaiseTuning *tuning) {
+  const bool valid = tuning->tilt_min <= 90 && tuning->side_max <= 90 && tuning->trigger >= 1 &&
+                     tuning->trigger <= RAISE_TRIGGER_MAX;
+  s_backlight_raise_tuning = valid ? *tuning : RAISE_TUNING_DEFAULT;
+  light_update_wake_gesture();
+  return valid;
+}
 
 static bool prv_set_s_backlight_motion_enabled(bool *enabled) {
   s_backlight_motion_enabled = *enabled;
@@ -1658,6 +1689,14 @@ uint32_t backlight_get_timeout_ms(void) {
   return s_backlight_timeout_ms;
 }
 
+uint32_t backlight_get_manual_timeout_ms(void) {
+  return s_backlight_manual_timeout_ms;
+}
+
+void backlight_set_manual_timeout_ms(uint32_t timeout_ms) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_MANUAL_TIMEOUT_MS, &timeout_ms, sizeof(timeout_ms));
+}
+
 void backlight_set_timeout_ms(uint32_t timeout_ms) {
   prv_pref_set(PREF_KEY_BACKLIGHT_TIMEOUT_MS, &timeout_ms, sizeof(timeout_ms));
 }
@@ -1715,6 +1754,23 @@ void backlight_set_sunset_minute(uint16_t minute) {
   prv_pref_set(PREF_KEY_BACKLIGHT_COLOR_SUNSET_MINUTE, &minute, sizeof(minute));
 }
 #endif
+
+BacklightWakeGesture backlight_get_wake_gesture(void) {
+  return (BacklightWakeGesture)s_backlight_wake_gesture;
+}
+
+RaiseTuning backlight_get_raise_tuning(void) {
+  return s_backlight_raise_tuning;
+}
+
+void backlight_set_raise_tuning(RaiseTuning tuning) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_RAISE_TUNING, &tuning, sizeof(tuning));
+}
+
+void backlight_set_wake_gesture(BacklightWakeGesture gesture) {
+  const uint8_t value = (uint8_t)gesture;
+  prv_pref_set(PREF_KEY_BACKLIGHT_WAKE_GESTURE, &value, sizeof(value));
+}
 
 bool backlight_is_motion_enabled(void) {
   return s_backlight_motion_enabled;

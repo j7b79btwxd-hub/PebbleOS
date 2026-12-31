@@ -8,4 +8,6 @@ pbl_library_sources(
   als_screen_compensation_region.c
   console.c
   service.c
+  raise.c
+  raise_core.c
 )

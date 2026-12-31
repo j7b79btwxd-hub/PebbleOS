@@ -51,13 +51,16 @@ FAKE_VOID_FUNC(watchface_handle_button, ButtonId, bool);
 // Battery and backlight
 FAKE_VALUE_FUNC(bool, battery_is_usb_connected);
 FAKE_VOID_FUNC(battery_state_handle_connection_event, bool);
-FAKE_VOID_FUNC(light_enable_interaction);
+FAKE_VOID_FUNC(light_enable_interaction, bool);
+FAKE_VOID_FUNC(light_handle_motion);
+FAKE_VOID_FUNC(light_handle_movement);
 FAKE_VOID_FUNC(stationary_handle_battery_connection_change_event);
 FAKE_VALUE_FUNC(bool, backlight_is_motion_enabled);
 FAKE_VALUE_FUNC(bool, do_not_disturb_is_active);
 FAKE_VALUE_FUNC(bool, alerts_preferences_dnd_get_motion_backlight);
 FAKE_VALUE_FUNC(bool, alerts_preferences_dnd_get_touch_backlight);
 FAKE_VALUE_FUNC(BacklightTouchWake, backlight_get_touch_wake);
+FAKE_VOID_FUNC(light_enable, bool);
 FAKE_VOID_FUNC(light_enable, bool);
 
 // Touch
@@ -129,12 +132,15 @@ FAKE_VOID_FUNC(modal_manager_event_loop_upkeep);
   FAKE(battery_is_usb_connected)                          \
   FAKE(battery_state_handle_connection_event)             \
   FAKE(light_enable_interaction)                          \
+  FAKE(light_handle_motion)                               \
+  FAKE(light_handle_movement)                             \
   FAKE(stationary_handle_battery_connection_change_event) \
   FAKE(backlight_is_motion_enabled)                       \
   FAKE(do_not_disturb_is_active)                          \
   FAKE(alerts_preferences_dnd_get_motion_backlight)       \
   FAKE(alerts_preferences_dnd_get_touch_backlight)        \
   FAKE(backlight_get_touch_wake)                          \
+  FAKE(light_enable)                                      \
   FAKE(light_enable)                                      \
   FAKE(touch_session_arm)                                 \
   FAKE(touch_session_is_active)                           \
@@ -629,19 +635,26 @@ PBL_TEST(event_loop, popups_blocked) {
 PBL_TEST(event_loop, shake_backlight) {
   prv_run_calls(nullptr, 0);
   prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 0);
+  pbl_test_assert_eq(light_handle_motion_fake.call_count, 0);
 
   backlight_is_motion_enabled_fake.return_val = true;
   prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+  pbl_test_assert_eq(light_handle_motion_fake.call_count, 1);
 
   // Do not disturb suppresses it unless allowed.
   do_not_disturb_is_active_fake.return_val = true;
   prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+  pbl_test_assert_eq(light_handle_motion_fake.call_count, 1);
   alerts_preferences_dnd_get_motion_backlight_fake.return_val = true;
   prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 2);
+  pbl_test_assert_eq(light_handle_motion_fake.call_count, 2);
+}
+
+PBL_TEST(event_loop, movement_checks_for_a_raise) {
+  prv_run_calls(nullptr, 0);
+  prv_publish(&accel_movement_chan, nullptr);
+  pbl_test_assert_eq(light_handle_movement_fake.call_count, 1);
+  pbl_test_assert_eq(light_handle_motion_fake.call_count, 0);
 }
 
 PBL_TEST(event_loop, gesture_wake) {

@@ -113,7 +113,7 @@ static void prv_save_color(const BacklightColorData *data, uint32_t color) {
   } else {
     backlight_set_default_color(color);
   }
-  light_enable_interaction();
+  light_enable_interaction(true);
 }
 
 static uint32_t prv_edited_color(const BacklightColorData *data) {
@@ -123,7 +123,7 @@ static uint32_t prv_edited_color(const BacklightColorData *data) {
 
 static void prv_preview_edited_color(const BacklightColorData *data) {
   light_set_color_rgb888(prv_edited_color(data));
-  light_enable_interaction();
+  light_enable_interaction(true);
 }
 
 static char *prv_channel_text(unsigned index, void *context) {

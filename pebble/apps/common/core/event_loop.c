@@ -177,7 +177,7 @@ static void prv_motion_backlight_shake(void *data, void *context) {
     if (!dnd_suppresses_backlight)
 #endif
     {
-      light_enable_interaction();
+      light_handle_motion();
     }
   }
 }
@@ -185,6 +185,15 @@ static void prv_motion_backlight_shake(void *data, void *context) {
 static struct pbl_wire_subscriber s_motion_backlight_subscriber = {
   .chan = &accel_motion_backlight_chan,
   .fn = prv_motion_backlight_shake,
+};
+
+static void prv_movement(void *data, void *context) {
+  light_handle_movement();
+}
+
+static struct pbl_wire_subscriber s_movement_subscriber = {
+  .chan = &accel_movement_chan,
+  .fn = prv_movement,
 };
 
 #ifdef CONFIG_TOUCH
@@ -294,7 +303,7 @@ static void prv_touch_gesture(void *data, void *context) {
     if (!dnd_suppresses_backlight)
 #endif
     {
-      light_enable_interaction();
+      light_enable_interaction(false);
     }
   }
 }
@@ -409,7 +418,7 @@ static void prv_battery_connection_changed(void *data, void *context) {
   const bool is_connected = battery_is_usb_connected();
   battery_state_handle_connection_event(is_connected);
   if (is_connected) {
-    light_enable_interaction();
+    light_enable_interaction(false);
   }
 #ifdef CONFIG_SERVICE_STATIONARY_MODE
   stationary_handle_battery_connection_change_event();
@@ -468,6 +477,7 @@ static PBL_NOINLINE void prv_launcher_main_loop_init(void) {
   debounced_connection_service_init();
   pbl_wire_subscribe(&s_comm_session_subscriber);
   pbl_wire_subscribe(&s_motion_backlight_subscriber);
+  pbl_wire_subscribe(&s_movement_subscriber);
 #ifdef CONFIG_TOUCH
   pbl_wire_subscribe(&s_touch_raw_subscriber);
   pbl_wire_subscribe(&s_touch_gesture_subscriber);
