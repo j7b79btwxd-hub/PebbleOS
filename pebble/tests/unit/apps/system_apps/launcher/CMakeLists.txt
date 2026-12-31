@@ -17,6 +17,7 @@ pebble_unit_test(test_launcher_menu_layer
     pebble/tests/unit/support/fakes/fake_tz_storage.c
     pebble/apps/common/applib/template_string.c
     pebble/subsys/graphics/ui/content_indicator.c
+    pebble/apps/common/ui/hold_effect.c
     pebble/apps/common/ui/kino/reel_custom.c
     pebble/subsys/graphics/ui/menu_layer_system_cells.c
     pebble/subsys/graphics/ui/menu_text_scroll.c
@@ -52,6 +53,18 @@ pebble_unit_test(test_launcher_menu_layer
     pebble/apps/common/services/clock/time.c
   PLATFORMS emery gabbro flint
   TEST_IMAGES
+)
+
+pebble_unit_test(test_folder_store
+  SOURCES
+    pebble/apps/normal/system/launcher/default/folder_store.c
+    pebble/apps/normal/system/launcher/default/menu_model.c
+)
+
+pebble_unit_test(test_menu_order
+  SOURCES
+    pebble/apps/normal/system/launcher/default/folder_store.c
+    pebble/apps/normal/system/launcher/default/menu_model.c
 )
 
 pebble_unit_test(test_app_glance_notifications

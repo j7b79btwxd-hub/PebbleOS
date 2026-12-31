@@ -30,7 +30,8 @@
 #include <pebble/ui/kino/reel.h>
 
 //! Cache twice the number of glances we'll show simultaneously in the launcher
-#define LAUNCHER_APP_GLANCE_SERVICE_CACHE_NUM_ENTRIES (2 * LAUNCHER_MENU_LAYER_NUM_VISIBLE_ROWS)
+// Two pages of rows are on show while they slide
+#define LAUNCHER_APP_GLANCE_SERVICE_CACHE_NUM_ENTRIES (3 * LAUNCHER_MENU_LAYER_NUM_VISIBLE_ROWS)
 
 typedef struct LauncherAppGlanceCacheEntry {
   ListNode node;
@@ -364,8 +365,7 @@ static void prv_handle_glance_changed(void *data, void *context) {
 
 void launcher_app_glance_service_draw_glance_for_app_node(LauncherAppGlanceService *service,
                                                           GContext *ctx, const GRect *frame,
-                                                          bool is_highlighted,
-                                                          int16_t screen_center_y,
+                                                          bool is_highlighted, int16_t round_inset,
                                                           AppMenuNode *node) {
   const bool use_glance_cache = prv_should_use_glance_cache_for_app_with_uuid(&node->uuid);
 
@@ -373,9 +373,8 @@ void launcher_app_glance_service_draw_glance_for_app_node(LauncherAppGlanceServi
                                   ? prv_fetch_from_cache_or_load_glance_for_node(node, service)
                                   : prv_load_glance_for_node(node, service);
 
-  // Set the screen Y position for arc effect on round displays
   if (glance) {
-    glance->screen_center_y = screen_center_y;
+    glance->round_inset = round_inset;
   }
 
   // Draw the glance in the provided frame
