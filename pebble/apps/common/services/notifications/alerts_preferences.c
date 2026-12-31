@@ -14,6 +14,7 @@
 
 #include <pebble/graphics/ui/theme.h>
 #include <pebble/services/clock.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/notifications/alerts_preferences.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
 #include <pebble/services/notifications/do_not_disturb.h>
@@ -48,7 +49,7 @@ static bool s_dnd_motion_backlight = true;
 static bool s_dnd_touch_backlight = true;
 
 #define PREF_KEY_DND_NOTIFICATION_BACKLIGHT "dndNotificationBacklight"
-static bool s_dnd_notification_backlight = true;
+static bool s_dnd_notification_backlight = false;
 
 #define PREF_KEY_DND_MUTE_SPEAKER "dndMuteSpeaker"
 static bool s_dnd_mute_speaker = false;
@@ -1037,6 +1038,7 @@ done:
     if (prv_is_dnd_state_key(matched_key)) {
       do_not_disturb_handle_pref_synced();
     }
+    device_mode_changed();
     pbl_wire_publish(&prefs_chan, (void *)matched_key);
   }
 }

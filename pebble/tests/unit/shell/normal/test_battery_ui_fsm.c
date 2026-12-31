@@ -13,6 +13,7 @@
 #include <pebble/core/low_power.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/services/battery/battery_curve.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/shell/normal/battery_ui.h>
 #include <pebble/ui/modals/modal_manager.h>
 
@@ -46,7 +47,12 @@ bool low_power_is_active(void) {
   return s_state == PowerLow;
 }
 
-FAKE_VALUE_FUNC(bool, do_not_disturb_is_active);
+static bool s_vibrates;
+
+uint8_t device_mode_get_current_setting(ModeSetting setting) {
+  return setting == ModeSettingBatteryVibration && s_vibrates;
+}
+
 FAKE_VOID_FUNC(vibes_short_pulse);
 
 void watchface_start_low_power(void) {
@@ -123,7 +129,7 @@ BatteryChargeState battery_get_charge_state(void) {
 PBL_TEST_SETUP(battery_ui_fsm) {
   prv_set_state(PowerGood);
 
-  RESET_FAKE(do_not_disturb_is_active);
+  s_vibrates = true;
   RESET_FAKE(vibes_short_pulse);
   s_modal_onscreen = false;
   s_modal_percent = 0;
@@ -275,18 +281,18 @@ PBL_TEST(battery_ui_fsm, skip_first_warning_when_next_is_close) {
   pbl_test_assert_eq(vibes_short_pulse_fake.call_count, 1);
 }
 
-PBL_TEST(battery_ui_fsm, honor_dnd) {
+PBL_TEST(battery_ui_fsm, honor_mode) {
   PreciseBatteryChargeState nop = prv_make_state(50, false, false),
                             charging = prv_make_state(50, true, true),
                             warning = prv_make_state(prv_warning_percent(BatteryUIWarningLevel_Low),
                                                      false, false);
-  do_not_disturb_is_active_fake.return_val = true;
+  s_vibrates = false;
   prv_change_state(charging);
   pbl_test_assert(s_modal_onscreen && s_modal_charging);
   pbl_test_assert_eq(vibes_short_pulse_fake.call_count, 0);
 
-  // With DND off, another charging event shouldn't vibe since we didn't update
-  do_not_disturb_is_active_fake.return_val = false;
+  // With vibrations on, another charging event shouldn't vibe since we didn't update
+  s_vibrates = true;
   prv_change_state(charging);
   pbl_test_assert_eq(vibes_short_pulse_fake.call_count, 0);
 
@@ -298,12 +304,12 @@ PBL_TEST(battery_ui_fsm, honor_dnd) {
   pbl_test_assert_eq(vibes_short_pulse_fake.call_count, 1);
 
   // Same for warnings
-  do_not_disturb_is_active_fake.return_val = true;
+  s_vibrates = false;
   prv_change_state(warning);
   pbl_test_assert(s_modal_onscreen && s_modal_percent);
   pbl_test_assert_eq(vibes_short_pulse_fake.call_count, 1);
 
-  do_not_disturb_is_active_fake.return_val = false;
+  s_vibrates = true;
   prv_change_state(warning);
   pbl_test_assert_eq(vibes_short_pulse_fake.call_count, 1);
 
@@ -317,7 +323,7 @@ PBL_TEST(battery_ui_fsm, no_vibe_complete) {
   PreciseBatteryChargeState charging = prv_make_state(50, true, true),
                             fully_charged = prv_make_state(100, false, true);
 
-  do_not_disturb_is_active_fake.return_val = false;
+  s_vibrates = true;
   // Charging starts
   prv_change_state(charging);
   pbl_test_assert(s_modal_onscreen && s_modal_charging);

@@ -5,15 +5,15 @@
 
 #include <pebble/applib/app.h>
 #include <pebble/process_management/app_manager.h>
-#include <pebble/shell/prefs.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/ui/action_toggle.h>
 
 static bool prv_get_state(void *context) {
-  return touch_is_globally_enabled();
+  return device_mode_get_current_setting(ModeSettingTouch);
 }
 
 static void prv_set_state(bool enabled, void *context) {
-  touch_set_globally_enabled(enabled);
+  device_mode_set_setting(device_mode_get(), ModeSettingTouch, enabled);
 }
 
 static const ActionToggleImpl s_touch_action_toggle_impl = {

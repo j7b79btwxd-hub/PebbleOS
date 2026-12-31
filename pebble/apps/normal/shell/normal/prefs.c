@@ -518,6 +518,7 @@ static bool prv_set_s_vibe_level(uint8_t *percent) {
   const bool valid = (*percent <= 100);
   s_vibe_level = valid ? *percent : 100;
   vibe_pattern_set_level(s_vibe_level);
+  device_mode_changed();
   return valid;
 }
 
@@ -627,27 +628,32 @@ static bool prv_set_s_backlight_touch_wake(uint8_t *wake) {
 // "Touch Navigation" sub-pref. The enable/disable transaction (twin
 // subscriptions + permanent sensor hold) keys on the conjunction. Third-party
 // apps that explicitly opted in follow the master pref alone.
+static bool s_touch_active;
+
 static bool prv_touch_navigation_effective(void) {
-  return s_touch_enabled && s_touch_navigation_menu_enabled;
+  return s_touch_active && s_touch_navigation_menu_enabled;
 }
 #endif
 
-static bool prv_set_s_touch_enabled(bool *enabled) {
+void touch_set_active(bool active) {
 #ifdef CONFIG_TOUCH
   const bool was_effective = prv_touch_navigation_effective();
-  const bool was_on = s_touch_enabled;
-#endif
-  s_touch_enabled = *enabled;
-#ifdef CONFIG_TOUCH
-  touch_service_set_globally_enabled(*enabled);
+  const bool was_active = s_touch_active;
+  s_touch_active = active;
+  touch_service_set_globally_enabled(active);
   if (prv_touch_navigation_effective() != was_effective) {
     touch_nav_set_enabled(prv_touch_navigation_effective());
-  } else if (was_on != *enabled) {
+  } else if (was_active != active) {
     // Effective system nav unchanged (sub-pref off), but an opted-in running app follows the
     // master "Touch" pref alone: re-evaluate its twin.
     touch_nav_master_changed();
   }
 #endif
+}
+
+static bool prv_set_s_touch_enabled(bool *enabled) {
+  s_touch_enabled = *enabled;
+  device_mode_changed();
   return true;
 }
 
@@ -1442,7 +1448,8 @@ void shell_prefs_init(void) {
   // Enable touch sensor for touch backlight only if the setting is not Off
 #ifdef CONFIG_TOUCH
   touch_set_backlight_enabled(s_backlight_touch_wake != BacklightTouchWake_Off);
-  touch_service_set_globally_enabled(s_touch_enabled);
+  s_touch_active = s_touch_enabled;
+  touch_service_set_globally_enabled(s_touch_active);
   touch_nav_set_enabled(prv_touch_navigation_effective());
 #endif
 

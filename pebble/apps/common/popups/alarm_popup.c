@@ -107,13 +107,13 @@ typedef struct {
   uint32_t sound_count;
   struct pbl_wire_subscriber speaker_finish_subscriber;
 #endif
+  bool holds_light;
 } AlarmPopupData;
 
 AlarmPopupData *s_alarm_popup_data = nullptr;
 
-//! Alarms are set to only show in this mode
-static bool prv_is_silent(void) {
-  return !device_mode_get_setting(device_mode_get(), ModeSettingAlarms);
+static bool prv_mode_allows_vibes(void) {
+  return device_mode_get_current_setting(ModeSettingAlarms);
 }
 
 static void prv_vibe(struct pbl_work *work);
@@ -166,7 +166,7 @@ static void prv_handle_speaker_finish(void *data, void *context) {
 }
 
 static void prv_start_sound(AlarmId id, bool vibe_driving_loop) {
-  if (prv_is_silent()) {
+  if (!device_mode_get_current_setting(ModeSettingAlarmSound)) {
     return;
   }
   if (low_power_is_active()) {
@@ -233,16 +233,14 @@ static void prv_vibe_main_cb(void *callback_context) {
       PBL_LOG_DBG("Alarm vibe: play %d/%d, fixed_pulse=%d", s_alarm_popup_data->vibe_count,
                   s_alarm_popup_data->max_vibes, s_alarm_popup_data->vibe_score == nullptr);
       vibes_cancel();
-      if (prv_is_silent()) {
-        // Only the popup, until it is dismissed or times out
-        return;
-      }
-      // So that it also plays with vibrations turned off
-      vibe_pattern_set_owner(VibePatternOwner_Alarm);
-      if (s_alarm_popup_data->vibe_score) {
-        vibe_score_do_vibe(s_alarm_popup_data->vibe_score);
-      } else {
-        vibes_long_pulse();
+      if (prv_mode_allows_vibes()) {
+        // So that it also plays with vibrations turned off
+        vibe_pattern_set_owner(VibePatternOwner_Alarm);
+        if (s_alarm_popup_data->vibe_score) {
+          vibe_score_do_vibe(s_alarm_popup_data->vibe_score);
+        } else {
+          vibes_long_pulse();
+        }
       }
 #ifdef CONFIG_SPEAKER
       if (s_alarm_popup_data->sound_active && s_alarm_popup_data->sound_driven_by_vibe_timer) {
@@ -343,7 +341,9 @@ static void prv_cleanup_alarm_popup(void *callback_context) {
 #ifdef CONFIG_SPEAKER
     prv_stop_sound();
 #endif
-    light_enable(false);
+    if (s_alarm_popup_data->holds_light) {
+      light_enable(false);
+    }
     // The action bar owns a redraw timer armed on button press; it must be
     // cancelled before the layer's memory goes away. actionable_dialog leaves
     // custom action bars to their owner.
@@ -419,5 +419,8 @@ void alarm_popup_push_window(time_t alarm_time) {
   }
 #endif
 
-  light_enable(true);
+  if (device_mode_get_current_setting(ModeSettingAlarmLight)) {
+    s_alarm_popup_data->holds_light = true;
+    light_enable(true);
+  }
 }

@@ -134,6 +134,9 @@ bool touch_is_globally_enabled(void) {
 void touch_set_globally_enabled(bool enable) {
 }
 
+void touch_set_active(bool active) {
+}
+
 bool touch_navigation_menu_is_enabled(void) {
   return false;
 }

@@ -13,7 +13,7 @@ pbl_library_sources(
   raise_core.c
 )
 if(CONFIG_SERVICE_NOTIFICATIONS)
-  pbl_library_sources(device_mode.c)
+  pbl_library_sources(device_mode.c device_mode_schedule.c)
 else()
   pbl_library_sources(device_mode_none.c)
 endif()

@@ -11,6 +11,7 @@
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/worker_manager.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/ui/dialogs/actionable_dialog.h>
 #include <pebble/ui/dialogs/dialog.h>
@@ -68,7 +69,7 @@ static void prv_configure_crash_dialog(Dialog *dialog, const char *crash_reason)
   dialog_set_text(dialog, pbl_i18n_get(crash_reason, dialog));
   pbl_i18n_free(crash_reason, dialog);
   dialog_set_icon(dialog, RESOURCE_ID_GENERIC_WARNING_TINY);
-  dialog_set_vibe(dialog, true);
+  dialog_set_vibe(dialog, device_mode_get_current_setting(ModeSettingAppVibration));
 }
 
 //! Construct a worker crash reason string

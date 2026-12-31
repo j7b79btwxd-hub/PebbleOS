@@ -11,7 +11,8 @@
 #include <pebble/core/low_power.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/services/battery/battery_curve.h>
-#include <pebble/services/notifications/do_not_disturb.h>
+#include <pebble/services/device_mode.h>
+#include <pebble/services/speaker/alert_sound.h>
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/services/vibes/vibe_intensity.h>
 #include <pebble/shell/normal/battery_ui.h>
@@ -105,6 +106,17 @@ static uint8_t prv_get_warning_percent(BatteryUIWarningLevel level) {
 // "Powered 'til tomorrow" followed shortly by "Powered 'til tonight".
 #define BATTERY_WARNING_MIN_HOURS_HEADROOM 3
 
+static void prv_alert(void) {
+  if (device_mode_get_current_setting(ModeSettingBatteryVibration)) {
+    vibes_short_pulse();
+  }
+#ifdef CONFIG_SPEAKER
+  if (device_mode_get_current_setting(ModeSettingBatterySound)) {
+    alert_sound_play_battery();
+  }
+#endif
+}
+
 // State functions
 
 static void prv_display_warning(void *data) {
@@ -129,9 +141,7 @@ static void prv_display_warning(void *data) {
   }
 
   if (new_warning) {
-    if (!do_not_disturb_is_active()) {
-      vibes_short_pulse();
-    }
+    prv_alert();
     battery_ui_display_warning(percent, s_warning_points_index);
   }
 }
@@ -156,9 +166,7 @@ static void prv_exit_low_power(void) {
 }
 
 static void prv_enter_critical(void *ignored) {
-  if (!do_not_disturb_is_active()) {
-    vibes_short_pulse();
-  }
+  prv_alert();
   // in case there is a warning on screen
   modal_manager_pop_all();
   modal_manager_set_min_priority(ModalPriorityMax);
@@ -174,9 +182,7 @@ static void prv_exit_critical(void) {
 
 static void prv_display_plugged(void *data) {
   const PreciseBatteryChargeState *charge_state = data;
-  if (!do_not_disturb_is_active()) {
-    vibes_short_pulse();
-  }
+  prv_alert();
   battery_ui_display_plugged(charge_state->pct);
 }
 
