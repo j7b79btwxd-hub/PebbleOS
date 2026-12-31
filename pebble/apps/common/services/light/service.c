@@ -1235,6 +1235,7 @@ void light_reset_user_controlled_by_task(PebbleTask task) {
     light_set_live_ambient(false);
     light_set_preview(0);
     light_set_lit_in_dark_modes(false);
+    device_mode_set_touch_in_low_power(false);
   }
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
 

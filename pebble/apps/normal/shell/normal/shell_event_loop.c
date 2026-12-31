@@ -151,6 +151,7 @@ static void prv_workout_changed(void *data, void *context) {
   // Derive the pin from the workout state rather than the event type: closing the app while
   // the workout keeps running must not downgrade the pin to an expiring one.
   app_install_mark_prioritized(APP_ID_WORKOUT, !workout_service_is_workout_ongoing());
+  device_mode_handle_workout_change();
 }
 
 static struct pbl_wire_subscriber s_workout_subscriber = {
