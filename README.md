@@ -2,28 +2,278 @@
   <img src="docs/_static/images/logo.svg" alt="PebbleOS" width="320">
 </p>
 
-<p align="center">
-  <a href="https://github.com/coredevices/PebbleOS/actions/workflows/build-firmware.yml?query=branch%3Amain"><img src="https://github.com/coredevices/PebbleOS/actions/workflows/build-firmware.yml/badge.svg?branch=main"></a>
-  <a href="https://pebbleos.readthedocs.io/latest"><img src="https://readthedocs.org/projects/pebbleos/badge/?version=latest&style=flat"></a>
-  <a href="https://forum.repebble.com/"><img src="https://img.shields.io/discourse/posts?server=https%3A%2F%2Fforum.repebble.com&label=forum"></a>
+# PebbleOS, with more features
+
+An unofficial fork of [PebbleOS](https://github.com/coredevices/PebbleOS), made for the Pebble Round 2.
+
+> [!WARNING]
+> This is an experiment, and it comes with **no warranty of any kind**. It can crash, lose your data, drain the battery or leave your watch in recovery mode. If you install it, you do so at your own risk.
+
+- [Why this fork](#why-this-fork)
+- [Supported watches](#supported-watches)
+- [New features](#new-features)
+- [Battery life](#battery-life)
+- [Try it](#try-it)
+- [Test and contribute](#test-and-contribute)
+- [No warranty](#no-warranty)
+
+## Why this fork
+
+We wanted a few things on our Pebble that PebbleOS does not have: light when you raise your wrist, a passcode, recent apps, a control center, a keyboard. So we added them, and kept going.
+
+**Let's be frank: this was pretty much vibe coded.** An AI wrote nearly all of the new code, from ideas and feedback given while wearing the watch. It has unit tests and runs in the simulator, but nobody has reviewed it line by line. Expect rough edges.
+
+The goal is to add **important features**, not to get the longest battery life. We aim for about one week in normal use.
+
+This fork is not made, reviewed or supported by Core Devices. Please don't report its bugs to them.
+
+## Supported watches
+
+It is only tested on one real watch: a **Pebble Round 2 PV2**.
+
+| Watch | Board | Status |
+| --- | --- | --- |
+| **Pebble Round 2 PV2** | `getafix@dvt2` | Tested on a real watch |
+| Pebble Round 2, earlier revision | `getafix@dvt` | Should work, never tried |
+| Pebble Time 2 | `obelix` | Should work. It builds and runs in the emulator, but was never tried on a real watch. Has no Finer Brightness |
+| Pebble 2 Duo | `asterix` | Does not build at the moment, and needs a fix first. The screen is too small for the keyboard and the control center, and there is no touch |
+| Older Pebbles | | Not supported |
+
+<p>
+  <img src="docs/_static/images/fork/time2-control-center.png" width="150" alt="Control center on a Pebble Time 2">
+  <img src="docs/_static/images/fork/time2-launcher.png" width="150" alt="Launcher on a Pebble Time 2">
+  <img src="docs/_static/images/fork/time2-recents.png" width="150" alt="Recent apps on a Pebble Time 2">
 </p>
 
-## Resources
+*Pebble Time 2, in the emulator*
 
-Here's a quick summary of resources to help you find your way around:
+## New features
 
-### Getting Started
+The screenshots come from the emulator and the simulator. $\color{red}{\textsf{Red text}}$ marks what can affect your watch the most: its battery, its storage, your privacy, or what it does without asking.
 
-- 📖 [Documentation](https://pebbleos.readthedocs.io/latest)
-- 🚀 [Quickstart](https://pebbleos.readthedocs.io/latest/getting_started/index.html)
+### Control center
 
-### Code and Development
+Lock, power, modes, screen and noise settings, and the battery, all on one screen. Press Back in the launcher, or slide right from the left edge of the watchface.
 
-- ⌚ [Source Code Repository](https://github.com/coredevices/PebbleOS)
-- 🐛 [Issue Tracker](https://github.com/coredevices/PebbleOS/issues)
-- 🤝 [Contribution Guide](CONTRIBUTING.md)
+<p>
+  <img src="docs/_static/images/fork/control-center.png" width="170" alt="Control center with Lock, Power, four modes, Screen, Noise and the battery">
+  <img src="docs/_static/images/fork/screen-settings.png" width="170" alt="Screen settings of the Normal mode">
+  <img src="docs/_static/images/fork/noise-settings.png" width="170" alt="Noise settings of the Normal mode">
+</p>
 
-### Community and Support
+### Modes
 
-- 💬 [Discord](https://discordapp.com/invite/aRUAYFN)
-- 👥 [Discussions](https://github.com/coredevices/PebbleOS/discussions)
+Normal, Quiet, Theater and Sleep. Each one remembers its own brightness, light, touch, vibration, dark mode and watchface. A mode can start by hand, on a schedule or with your calendar.
+
+Sleep mode also turns on when the watch detects that you are asleep, and off when you wake up.
+
+<p>
+  <img src="docs/_static/images/fork/control-center-sleep.png" width="170" alt="Control center in Sleep mode">
+  <img src="docs/_static/images/fork/modes.png" width="170" alt="Settings of the Sleep mode">
+  <img src="docs/_static/images/fork/mode-watchface.png" width="170" alt="Choice of a watchface for all modes or only Theater">
+</p>
+
+$\color{red}{\textsf{Sleep mode can silence your watch by itself.}}$ In Sleep mode, calls and notifications don't vibrate or light the screen by default. Alarms still do. To turn it off: Settings > Modes > Sleep > When Asleep.
+
+### Raise to wake
+
+Raise your wrist to light the screen, and lower it to turn the light off. A shake works too. Motion Test, in Settings > Display, shows why a movement was seen or not.
+
+<p>
+  <img src="docs/_static/images/fork/motion-test.png" width="170" alt="Motion Test showing that a wrist raise was detected">
+</p>
+
+$\color{red}{\textsf{More light, so more battery used.}}$ The screen lights up more often, and can stay lit for up to 2 minutes while your wrist is up. The watch also checks its position each time you move.
+
+### Backlight
+
+A real brightness slider, a different level and light time for each mode, and auto brightness curves, including one that you make yourself from the light around you. The light fades in and out. Covering the screen with your hand turns it off.
+
+<p>
+  <img src="docs/_static/images/fork/brightness-slider.png" width="170" alt="Brightness slider with Auto on">
+  <img src="docs/_static/images/fork/auto-curve-add.png" width="170" alt="Adding a level to the custom brightness curve">
+  <img src="docs/_static/images/fork/auto-curve-custom.png" width="170" alt="List of levels of the custom brightness curve">
+</p>
+
+$\color{red}{\textsf{Brighter and lit for longer by default.}}$ On Round 2, the default maximum is 50% instead of 25%. The light stays on for 10 seconds after a button or a touch, and 5 seconds after a notification, instead of 3 seconds for both. The hardware limit has not changed.
+
+$\color{red}{\textsf{Finer Brightness can flicker.}}$ On Round 2, the levels between the 4 real ones are made by switching quickly between two of them. The watch can't go into deep sleep while one of them is shown.
+
+### Recent apps
+
+The last 5 apps, with a picture of their screen, above the list of apps. Slide a card sideways to remove it. Some built-in apps reopen where you left them. Keep up to 8, or none, in Settings > Display > Recent Apps.
+
+<p>
+  <img src="docs/_static/images/fork/recents.png" width="170" alt="Recent apps with the Weather app selected">
+  <img src="docs/_static/images/fork/launcher.png" width="170" alt="Launcher with the recent apps at the top">
+</p>
+
+$\color{red}{\textsf{Saves pictures of your apps on the watch.}}$ They stay in its storage, unencrypted, after a restart. They can show private information.
+
+### Watchface previews
+
+Choose a watchface from a picture instead of a name.
+
+<p>
+  <img src="docs/_static/images/fork/previews-generating.png" width="170" alt="Previews being generated">
+  <img src="docs/_static/images/fork/previews.png" width="170" alt="Watchface menu with a preview of TicToc">
+</p>
+
+$\color{red}{\textsf{Saves pictures of all your watchfaces.}}$ To make them, the menu starts each new watchface for about 2 seconds. Each picture takes up to 17 KB, or 69 KB in full screen. To turn it off: Settings > Display > Watchface Menu > List.
+
+### Launcher and folders
+
+Put apps in folders, move them, or sort them by name or by last use. Hold an app or a folder to see its options.
+
+<p>
+  <img src="docs/_static/images/fork/folder.png" width="170" alt="Launcher with a folder named Travel">
+  <img src="docs/_static/images/fork/folder-open.png" width="170" alt="Folder opened in a popup">
+  <img src="docs/_static/images/fork/launcher-order.png" width="170" alt="Launcher in alphabetical order">
+</p>
+
+### Slides and double presses
+
+- On the watchface, slide down for notifications, up for the launcher, and right for the control center.
+- Press Back twice to return to the last app. The other buttons can have a double press too, in Settings > Quick Launch.
+- Back on the watchface opens the launcher.
+
+<p>
+  <img src="docs/_static/images/fork/double-tap.png" width="170" alt="Quick Launch settings with Double Tap Back set to Last App">
+</p>
+
+### Keyboard
+
+Reply to notifications by typing, in alphabetical, QWERTY or AZERTY order. Hold a key for its accents. The keyboard also opens in apps that ask for dictation, with dictation one press away.
+
+<p>
+  <img src="docs/_static/images/fork/reply-menu.png" width="170" alt="Reply menu with Voice, Keyboard, Canned messages and Emoji">
+  <img src="docs/_static/images/fork/keyboard-typing.png" width="170" alt="QWERTY keyboard with the word Travel typed">
+  <img src="docs/_static/images/fork/keyboard-variants.png" width="170" alt="Accents of the letter e">
+</p>
+
+### Passcode
+
+A 4-digit passcode, off until you set one. The watch locks by hand, after 5 minutes without movement, on the charger and after a restart. While it is locked, notifications hide their content.
+
+<p>
+  <img src="docs/_static/images/fork/passcode.png" width="170" alt="Setting a 4-digit passcode">
+  <img src="docs/_static/images/fork/locked.png" width="170" alt="Locked notification that hides its content">
+</p>
+
+$\color{red}{\textsf{This is not strong security.}}$ It stops a curious person, not someone with tools. If you forget the passcode, only a factory reset removes it.
+
+### Good morning screen
+
+When you wake up: how you slept, and the weather of the day. While the watch is locked, it only shows how long you slept.
+
+<p>
+  <img src="docs/_static/images/fork/morning.png" width="170" alt="Good morning screen with the weather and a sleep chart">
+  <img src="docs/_static/images/fork/morning-locked.png" width="170" alt="Good morning screen on a locked watch">
+</p>
+
+### Wrist flick
+
+Quickly turn your wrist away and back to close a notification or silence a call.
+
+<p>
+  <img src="docs/_static/images/fork/flick-notification.png" width="170" alt="Notification closed by a wrist flick">
+  <img src="docs/_static/images/fork/flick-call.png" width="170" alt="Call silenced by a wrist flick">
+</p>
+
+$\color{red}{\textsf{Can close a notification by accident.}}$ It stays in the Notifications app. The motion sensor also works harder while a notification or a call is on the screen. To turn it off: Settings > Experimental > Flick to Dismiss.
+
+### Low power mode
+
+Tap the battery in the control center to make the battery last longer. Your settings come back when you turn it off.
+
+<p>
+  <img src="docs/_static/images/fork/low-power-box.png" width="170" alt="Message shown when low power mode turns on">
+  <img src="docs/_static/images/fork/low-power.png" width="170" alt="Control center in low power mode">
+</p>
+
+$\color{red}{\textsf{Stops counting your steps and sleep.}}$ It also turns off raise to wake, and touch outside the control center.
+
+### Slower watchfaces when you don't look
+
+A watchface with seconds only refreshes every 15 seconds while you are not using or looking at the watch. This saves battery.
+
+<p>
+  <img src="docs/_static/images/fork/idle-refresh.png" width="170" alt="List of refresh speeds for an idle watchface">
+</p>
+
+$\color{red}{\textsf{Seconds can look frozen for a moment.}}$ They come back when you raise your wrist or touch the watch. To turn it off: Settings > Experimental > Idle Watchface Refresh > 1 Second.
+
+## Battery life
+
+**We don't know how long the battery lasts yet.** The code changes all the time, so it is hard to measure. We expect less than with the original firmware, and hope to get as close to it as possible.
+
+For us, about half of the original battery life is worth it for these features. The goal is about **one week in normal use**, but we have not measured it.
+
+**You can help:** use it for a few days and [tell us how it goes](https://github.com/j7b79btwxd-hub/PebbleOS/issues). Please include:
+
+- your watch model, and the version or commit you installed
+- the battery level at the start and at the end, and the time between them
+- your watchface, and if it shows seconds
+- the settings that you changed
+
+### Settings that matter the most
+
+The order and the effects below are what we expect from the code. None of them has been measured.
+
+| What uses the battery | Default | To use less |
+| --- | --- | --- |
+| **Brightness** | Auto, 50% at most on Round 2 | Settings > Display > Backlight > **Battery Saver**, or a lower maximum in control center > Screen > Brightness |
+| **How long the light stays on** | 10 s after a button or touch | Control center > Screen > Light timeout > **5 s** |
+| **Raise to wake** | On | Control center > Screen > Wrist raise > **Off**, or Settings > Display > Wake Gesture > **Shake** |
+| **Watchface with seconds** | Every second in use, every 15 s when idle | Use a watchface **without seconds**, or Settings > Experimental > Idle Watchface Refresh > **30 Seconds** |
+| **Touch** | On | Control center > Screen > Touch > **Off**. The buttons do everything |
+| **Finer Brightness** (Round 2) | On | Settings > Experimental > Finer Brightness > **Off** |
+| **Vibration** | High | Control center > Noise > Vibration > **Medium** or **Low** |
+| **Notifications that light the screen** | On | Control center > Screen > Turn light on for > Notifications > **Off** |
+| **Wrist flick** | On | Settings > Experimental > Flick to Dismiss > **Off** |
+
+Settings in the control center only change the mode that you are in.
+
+**The quickest way:** tap the battery in the control center to turn on low power mode. It limits the light to 5 seconds and turns off raise to wake, touch, and step and sleep tracking.
+
+Recent apps and watchface previews mostly use storage. We expect them to have little effect on the battery.
+
+## Try it
+
+There is no ready-made firmware to download yet, so you have to build it.
+
+> [!NOTE]
+> The new features are not in the `main` branch yet. They are in the [open pull requests](https://github.com/j7b79btwxd-hub/PebbleOS/pulls), which build on each other.
+
+1. Follow the [getting started guide](docs/getting_started/index.md) of PebbleOS, but clone this repository and check out the branch that you want to try.
+2. Try it in the emulator first, with the screen of a Round 2:
+
+   ```shell
+   pbl configure --board qemu_pebble/m33 -DCONFIG_PLATFORM_GABBRO=y -DCONFIG_SERVICE_LOCK=y pebble/apps/normal
+   pbl build
+   pbl run
+   ```
+
+3. For a real watch, build for its board from [the table above](#supported-watches).
+
+If the watch stops responding, hold Back and Select for 5 seconds to restart it. Hold Up as well to start recovery mode, where you can install another firmware. In recovery mode, don't hold Down alone: after 5 seconds, it erases the watch.
+
+## Test and contribute
+
+You are welcome here, whether you write code or not.
+
+- **Test it.** Wear it and tell us what breaks, what feels wrong and how long the battery lasts. Reports from a Pebble Time 2 would help the most, as we don't have one.
+- **Report a bug.** [Open an issue](https://github.com/j7b79btwxd-hub/PebbleOS/issues) with your watch model, the version, and the steps to see it again.
+- **Suggest a feature.** Tell us what you miss on your watch.
+- **Send code.** Open a pull request on this repository, with one feature or fix in each, and say how you tested it. Code written with AI is fine, as long as you say so.
+- **Review the code.** Most of it has never been read by an experienced firmware developer. If you are one, your eyes are precious.
+
+## No warranty
+
+One more time: this software is provided **as is, without warranty of any kind**. Nobody here is responsible for a broken watch, lost data, a missed alarm or call, or anything else that comes from using it. Don't rely on it for your health or your safety.
+
+## License and credits
+
+PebbleOS is developed by [Core Devices](https://github.com/coredevices/PebbleOS) and its contributors, and this fork would not exist without their work. The license is the same as the original: [Apache 2.0](LICENSE).
+
+For everything about PebbleOS itself, see its [documentation](https://pebbleos.readthedocs.io/latest).
