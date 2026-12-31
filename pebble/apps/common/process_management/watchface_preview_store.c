@@ -16,7 +16,8 @@
 #define W WATCHFACE_PREVIEW_W
 #define H WATCHFACE_PREVIEW_H
 
-#define FILE_VERSION 1
+//! Goes up when the pictures have to be taken again
+#define FILE_VERSION 2
 #define BUFFER_SIZE  512
 
 // Each row is a list of packets: a length byte, then one pixel to repeat or that many pixels

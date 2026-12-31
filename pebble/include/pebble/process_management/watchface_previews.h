@@ -15,7 +15,7 @@
 #include <pebble/process_management/app_install_types.h>
 
 //! Pictures of the watchfaces, for the menu that changes them. The watch takes one a moment after a
-//! watchface starts, while its clock is posed at 14:45:30.
+//! watchface starts, while its clock is posed at 10:10:30.
 
 #define WATCHFACE_PREVIEW_W      PBL_DISPLAY_WIDTH
 #define WATCHFACE_PREVIEW_H      PBL_DISPLAY_HEIGHT

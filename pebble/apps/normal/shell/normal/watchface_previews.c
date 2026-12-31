@@ -42,9 +42,9 @@
 //! The settings of the watchface may have changed since
 #define MAX_AGE_S PBL_SEC_PER_DAY
 
-//! The hands are far from each other. In the afternoon, as some watchfaces are dark at night.
-#define POSE_HOUR   14
-#define POSE_MINUTE 45
+//! The usual time in pictures of watches
+#define POSE_HOUR   10
+#define POSE_MINUTE 10
 #define POSE_SECOND 30
 
 typedef enum {
