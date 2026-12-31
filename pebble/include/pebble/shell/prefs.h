@@ -138,6 +138,10 @@ void shell_prefs_set_recent_apps_count(uint8_t count);
 uint8_t shell_prefs_get_auto_lock_mins(void);
 void shell_prefs_set_auto_lock_mins(uint8_t mins);
 
+//! Whether a flick of the wrist closes a notification and silences a call
+bool shell_prefs_get_wrist_flick(void);
+void shell_prefs_set_wrist_flick(bool enabled);
+
 // Shape of the edge under the header of the launcher and of popups.
 bool shell_prefs_get_rounded_separator(void);
 void shell_prefs_set_rounded_separator(bool rounded);
