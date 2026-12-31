@@ -40,12 +40,12 @@
 #define NAME_H    30
 #define NAME_TOP  (WATCHFACE_CAROUSEL_NAME_MIDDLE - NAME_H / 2)
 //! What a line of text there can use
-#define NAME_MAX_W  PBL_IF_ROUND_ELSE(164, 188)
+#define NAME_MAX_W  PBL_IF_ROUND_ELSE(160, 188)
 #define TITLE_MAX_W 164
-#define ICON_GAP    6
 
 #define TILE_PADDING 3
 #define TILE_CORNER  6
+#define TILE_BORDER  2
 #define RING_W       5
 #define HALO_W       2
 
@@ -290,37 +290,40 @@ static void prv_draw_full_picture(GContext *ctx, const Picture *picture, int16_t
   graphics_release_frame_buffer(ctx, framebuffer);
 }
 
-//! On a white tile, as the icons are made for a white background
-static void prv_draw_icon(GContext *ctx, const GBitmap *icon, GPoint origin) {
+//! On a white tile with a border, as the icons are made for a white background
+static void prv_draw_icon(GContext *ctx, const GBitmap *icon, GPoint center) {
   const GSize size = icon->bounds.size;
-  const GRect tile =
-      GRect(origin.x, origin.y, size.w + 2 * TILE_PADDING, size.h + 2 * TILE_PADDING);
+  const GRect rect = GRect(center.x - size.w / 2, center.y - size.h / 2, size.w, size.h);
+  const GRect tile = grect_inset(rect, GEdgeInsets(-TILE_PADDING));
+  const GRect border = grect_inset(tile, GEdgeInsets(-TILE_BORDER));
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_round_rect(ctx, &border, TILE_CORNER + TILE_BORDER, GCornersAll);
   graphics_context_set_fill_color(ctx, GColorWhite);
   graphics_fill_round_rect(ctx, &tile, TILE_CORNER, GCornersAll);
   graphics_context_set_tint_color(ctx, GColorBlack);
   graphics_context_set_compositing_mode(
       ctx, (gbitmap_get_format(icon) == GBitmapFormat1Bit) ? GCompOpTint : GCompOpSet);
-  graphics_draw_bitmap_in_rect(
-      ctx, icon, &(GRect){GPoint(origin.x + TILE_PADDING, origin.y + TILE_PADDING), size});
+  graphics_draw_bitmap_in_rect(ctx, icon, &rect);
   graphics_context_set_compositing_mode(ctx, GCompOpAssign);
 }
 
-//! What there is without a picture: the icon of the watchface
+static const GBitmap *prv_get_icon(Carousel *carousel, AppMenuNode *node) {
+  return node ? app_menu_data_source_get_node_icon(&carousel->data_source, node) : nullptr;
+}
+
+//! What there is without a picture. A small card has its icon anyway.
 static void prv_draw_placeholder(Carousel *carousel, GContext *ctx, AppMenuNode *node,
                                  const GRect *rect) {
-  graphics_context_set_text_color(ctx, GColorWhite);
-  const int16_t center_y = rect->origin.y + rect->size.h / 2;
-  GBitmap *icon = node ? app_menu_data_source_get_node_icon(&carousel->data_source, node) : nullptr;
+  const GPoint center = grect_center_point(rect);
+  const GBitmap *icon = carousel->config.full_screen ? prv_get_icon(carousel, node) : nullptr;
   if (icon) {
-    const GSize size = icon->bounds.size;
-    prv_draw_icon(ctx, icon,
-                  GPoint(rect->origin.x + (rect->size.w - size.w) / 2 - TILE_PADDING,
-                         center_y - size.h - 2 * TILE_PADDING));
+    prv_draw_icon(ctx, icon, GPoint(center.x, center.y - 20));
   }
+  graphics_context_set_text_color(ctx, GColorWhite);
   /// In place of the picture of a watchface
   graphics_draw_text(ctx, pbl_i18n_get("No preview", carousel),
                      fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                     GRect(rect->origin.x + (rect->size.w - 84) / 2, center_y + 2, 84, 32),
+                     GRect(center.x - 42, center.y + (icon ? 2 : -10), 84, 32),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
 }
 
@@ -366,6 +369,13 @@ static void prv_draw_card(Carousel *carousel, GContext *ctx, int16_t index, int1
   }
   if (!full) {
     prv_draw_border(ctx, left, index == carousel->selected);
+    // Not on the card before the watchfaces, which has the picture of one of them
+    const GBitmap *icon = prv_get_icon(carousel, prv_get_node(carousel, index));
+    if (icon) {
+      // Three quarters of it are over the picture
+      const int16_t height = icon->bounds.size.h + 2 * (TILE_PADDING + TILE_BORDER);
+      prv_draw_icon(ctx, icon, GPoint(left + CARD_W / 2, CARD_TOP + CARD_H - height / 4));
+    }
   }
 }
 
@@ -392,39 +402,22 @@ void watchface_carousel_draw_empty(GContext *ctx, const void *i18n_owner) {
   prv_draw_border(ctx, card.origin.x, true /* selected */);
 }
 
-//! @return The width of a text on one line
-static int16_t prv_text_width(GContext *ctx, const char *text, GFont font) {
-  return graphics_text_layout_get_max_used_size(ctx, text, font, GRect(0, 0, 1000, NAME_H),
-                                                GTextOverflowModeTrailingEllipsis,
-                                                GTextAlignmentLeft, nullptr)
-      .w;
-}
-
-//! The icon and the name below a card
+//! The name below a card, smaller if it is long
 static void prv_draw_name(Carousel *carousel, GContext *ctx) {
   const char *name = prv_get_name(carousel, carousel->selected);
-  AppMenuNode *node = prv_get_node(carousel, carousel->selected);
-  const GBitmap *icon =
-      node ? app_menu_data_source_get_node_icon(&carousel->data_source, node) : nullptr;
-  const int16_t icon_w = icon ? icon->bounds.size.w + 2 * TILE_PADDING + ICON_GAP : 0;
-  const int16_t max_w = NAME_MAX_W - icon_w;
   GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
   int16_t top = NAME_TOP;
-  int16_t text_w = prv_text_width(ctx, name, font);
-  if (text_w > max_w) {
+  const int16_t width = graphics_text_layout_get_max_used_size(
+                            ctx, name, font, GRect(0, 0, 1000, NAME_H),
+                            GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr)
+                            .w;
+  if (width > NAME_MAX_W) {
     font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
     top += 4;
-    text_w = PBL_MIN(prv_text_width(ctx, name, font), max_w);
-  }
-  const int16_t left = (FULL_W - icon_w - text_w) / 2;
-  if (icon) {
-    // The middle of the letters is a bit below the one of their line
-    const int16_t icon_top = NAME_TOP + (NAME_H - icon->bounds.size.h) / 2 - TILE_PADDING + 2;
-    prv_draw_icon(ctx, icon, GPoint(left, icon_top));
   }
   graphics_context_set_text_color(ctx, system_theme_get_fg_color());
-  graphics_draw_text(ctx, name, font, GRect(left + icon_w, top, text_w, NAME_H - 4),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+  graphics_draw_text(ctx, name, font, GRect((FULL_W - NAME_MAX_W) / 2, top, NAME_MAX_W, NAME_H - 4),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
 }
 
 //! The name over a full screen picture

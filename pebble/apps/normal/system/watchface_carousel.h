@@ -19,7 +19,7 @@
         WATCHFACE_PREVIEW_HALF_H)
 //! The middle of the line with its name
 #define WATCHFACE_CAROUSEL_NAME_MIDDLE \
-  ((WATCHFACE_PREVIEW_H + WATCHFACE_PREVIEW_HALF_H) / 2 + PBL_IF_ROUND_ELSE(25, 27))
+  ((WATCHFACE_PREVIEW_H + WATCHFACE_PREVIEW_HALF_H) / 2 + PBL_IF_ROUND_ELSE(26, 28))
 
 //! Draw the window with nothing in the selected card, and no name
 void watchface_carousel_draw_empty(GContext *ctx, const void *i18n_owner);
