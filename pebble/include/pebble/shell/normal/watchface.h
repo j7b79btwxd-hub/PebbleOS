@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <pbl/util/uuid.h>
+
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/services/compositor/compositor.h>
 
@@ -19,3 +21,12 @@ void watchface_launch_default(const CompositorTransition *animation);
 void watchface_start_low_power(void);
 
 void watchface_reset_click_manager(void);
+
+//! Open what a button is set to in Quick Launch
+//! @return False if that is nothing
+bool watchface_quick_launch(AppInstallId app_id, ButtonId button);
+
+//! Open the most recent app where it was left
+//! @param except App to skip, or NULL
+//! @return False if there is none
+bool watchface_launch_last_app(const Uuid *except);

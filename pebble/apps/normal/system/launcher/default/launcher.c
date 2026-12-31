@@ -564,10 +564,12 @@ static void prv_change_page(bool next, [[maybe_unused]] void *context) {
   prv_refresh(data);
 }
 
-//! A press on the line needs no box, as the name is there
+//! The box is only for when the line with the name is out of sight
 static void prv_page_slid(bool next, [[maybe_unused]] void *context) {
   LauncherAppWindowData *data = app_state_get_user_data();
-  title_box_show(&data->order_box, prv_order_name(prv_get_order(data, next)), nullptr);
+  if (recents_layer_covers_button_row(&data->recents)) {
+    title_box_show(&data->order_box, prv_order_name(prv_get_order(data, next)), nullptr);
+  }
 }
 
 static void prv_next_order([[maybe_unused]] void *context) {
@@ -945,7 +947,10 @@ static void prv_open_control_center([[maybe_unused]] void *context) {
   if (prv_end_move(app_state_get_user_data())) {
     return;
   }
-#ifndef CONFIG_SHELL_SDK
+#ifdef CONFIG_SHELL_SDK
+  // It has no control center
+  app_window_stack_pop(true /* animated */);
+#else
   app_manager_put_launch_app_event(&(AppLaunchEventConfig){
     .id = APP_ID_CONTROL_CENTER,
     .common.reason = APP_LAUNCH_USER,

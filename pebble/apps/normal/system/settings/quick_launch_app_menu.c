@@ -22,7 +22,7 @@
 typedef struct {
   AppMenuDataSource data_source;
   ButtonId button;
-  bool is_tap;
+  QuickLaunchPress press;
   QuickLaunchMenuCategory category;
   Window *parent;
   OptionMenu *option_menu;
@@ -50,6 +50,37 @@ static int prv_choice(AppInstallId install_id, uint16_t app_index) {
   return (int)app_index + NUM_CUSTOM_CELLS;
 }
 
+AppInstallId quick_launch_press_get_app(ButtonId button, QuickLaunchPress press) {
+  switch (press) {
+    case QuickLaunchPressTap:
+      return quick_launch_single_click_get_app(button);
+    case QuickLaunchPressDouble:
+      return quick_launch_double_click_get_app(button);
+    case QuickLaunchPressHold:
+      break;
+  }
+  return quick_launch_get_app(button);
+}
+
+//! @param app_id INSTALL_ID_INVALID also disables the press
+static void prv_set_app(const QuickLaunchAppMenuData *data, AppInstallId app_id) {
+  const bool enabled = (app_id != INSTALL_ID_INVALID);
+  switch (data->press) {
+    case QuickLaunchPressTap:
+      quick_launch_single_click_set_app(data->button, app_id);
+      quick_launch_single_click_set_enabled(data->button, enabled);
+      break;
+    case QuickLaunchPressDouble:
+      quick_launch_double_click_set_app(data->button, app_id);
+      quick_launch_double_click_set_enabled(data->button, enabled);
+      break;
+    case QuickLaunchPressHold:
+      quick_launch_set_app(data->button, app_id);
+      quick_launch_set_enabled(data->button, enabled);
+      break;
+  }
+}
+
 /* Callback Functions */
 
 static bool prv_app_filter_callback(struct AppMenuDataSource *source, AppInstallEntry *entry) {
@@ -73,7 +104,7 @@ static bool prv_app_filter_callback(struct AppMenuDataSource *source, AppInstall
   }
 
   // For tap buttons, filter Timeline apps based on button
-  if (data->is_tap) {
+  if (data->press == QuickLaunchPressTap) {
     if (data->button == BUTTON_ID_UP) {
       // Tap Up: Only show Timeline Past, hide Timeline Future and Timeline Full
       if (uuid_equal(&entry->uuid, &timeline_future_uuid)) {
@@ -121,21 +152,11 @@ static void prv_menu_select(OptionMenu *option_menu, int selection, void *contex
 
   QuickLaunchAppMenuData *data = context;
   if (selection == 0) {
-    if (data->is_tap) {
-      quick_launch_single_click_set_app(data->button, INSTALL_ID_INVALID);
-      quick_launch_single_click_set_enabled(data->button, false);
-    } else {
-      quick_launch_set_app(data->button, INSTALL_ID_INVALID);
-      quick_launch_set_enabled(data->button, false);
-    }
+    prv_set_app(data, INSTALL_ID_INVALID);
   } else {
     AppMenuNode *app_menu_node =
         app_menu_data_source_get_node_at_index(&data->data_source, selection - NUM_CUSTOM_CELLS);
-    if (data->is_tap) {
-      quick_launch_single_click_set_app(data->button, app_menu_node->install_id);
-    } else {
-      quick_launch_set_app(data->button, app_menu_node->install_id);
-    }
+    prv_set_app(data, app_menu_node->install_id);
   }
   // Unwind the category menu too, so that selecting returns to the Quick Launch settings.
   app_window_stack_remove(data->parent, false);
@@ -156,11 +177,11 @@ static void prv_menu_unload(OptionMenu *option_menu, void *context) {
   app_free(data);
 }
 
-void quick_launch_app_menu_window_push(ButtonId button, bool is_tap,
+void quick_launch_app_menu_window_push(ButtonId button, QuickLaunchPress press,
                                        QuickLaunchMenuCategory category, Window *parent) {
   QuickLaunchAppMenuData *data = app_zalloc_check(sizeof(*data));
   data->button = button;
-  data->is_tap = is_tap;
+  data->press = press;
   data->category = category;
   data->parent = parent;
 
@@ -174,8 +195,7 @@ void quick_launch_app_menu_window_push(ButtonId button, bool is_tap,
                             },
                             data);
 
-  const AppInstallId install_id =
-      is_tap ? quick_launch_single_click_get_app(button) : quick_launch_get_app(button);
+  const AppInstallId install_id = quick_launch_press_get_app(button, press);
   const uint16_t app_index =
       app_menu_data_source_get_index_of_app_with_install_id(&data->data_source, install_id);
 

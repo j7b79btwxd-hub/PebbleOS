@@ -642,6 +642,11 @@ void recents_layer_set_menu_at_top(RecentsLayer *recents, bool at_top) {
   }
 }
 
+bool recents_layer_covers_button_row(const RecentsLayer *recents) {
+  // The text has some room above it
+  return prv_menu_top(recents) + LAUNCHER_BUTTON_ROW_H / 4 < STICKY_H;
+}
+
 void recents_layer_step(RecentsLayer *recents, bool older) {
   if (!older && recents->selected == 0) {
     recents_layer_set_open(recents, false);
@@ -810,9 +815,17 @@ static void prv_tap(void *widget, GPoint point) {
     return;
   }
   const int card = prv_find_card(recents, point);
-  if (card >= 0) {
-    prv_launch(&recents->cards[card]);
+  if (card < 0) {
+    return;
   }
+  if (recents->open && card == recents->selected) {
+    prv_launch(&recents->cards[card]);
+    return;
+  }
+  // The first tap only selects it
+  prv_change_open(recents, true);
+  recents->selected = (uint8_t)card;
+  prv_animate(recents);
 }
 
 static void prv_long_press(void *widget, GPoint point) {

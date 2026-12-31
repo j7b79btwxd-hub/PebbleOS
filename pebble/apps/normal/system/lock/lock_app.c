@@ -17,6 +17,7 @@
 #include <pebble/apps/system/lock_app.h>
 #include <pebble/graphics/ui/input.h>
 #include <pebble/graphics/ui/window_private.h>
+#include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/pebble_process_md.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/lock.h>
@@ -378,6 +379,7 @@ static void handle_init(LockMode mode) {
 
   // This app has no install ID, so it does not get touch navigation by itself
   app_touch_navigation_enable(true);
+  app_manager_get_task_context()->back_deletes = true;
   app_window_stack_push(window, false);
 }
 

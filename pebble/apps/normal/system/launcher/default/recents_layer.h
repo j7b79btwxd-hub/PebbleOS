@@ -92,6 +92,9 @@ void recents_layer_step(RecentsLayer *recents, bool older);
 //! Leave more room above the menu while its first row is selected
 void recents_layer_set_menu_at_top(RecentsLayer *recents, bool at_top);
 
+//! The menu is scrolled so far that the time covers the text of its button row
+bool recents_layer_covers_button_row(const RecentsLayer *recents);
+
 //! A card was held for long enough: open its options, once it has its normal size again
 void recents_layer_open_options(RecentsLayer *recents, uint8_t card);
 
