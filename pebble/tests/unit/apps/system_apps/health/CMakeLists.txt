@@ -394,6 +394,16 @@ pebble_unit_test(test_morning_ui
     pebble/apps/common/ui/kino/player.c
     pebble/apps/common/ui/kino/reel/transform.c
     pebble/apps/common/ui/kino/reel_custom.c
+    pebble/apps/common/ui/kino/reel.c
+    pebble/apps/common/ui/kino/reel_pdci.c
+    pebble/apps/common/ui/kino/reel_pdcs.c
+    pebble/apps/common/ui/kino/reel_gbitmap.c
+    pebble/apps/common/ui/kino/reel_gbitmap_sequence.c
+    pebble/apps/common/ui/kino/reel_tint.c
+    pebble/subsys/graphics/animation/gbitmap_sequence.c
+    pebble/subsys/graphics/animation/gdraw_command_sequence.c
+    pebble/subsys/graphics/animation/gdraw_command_transforms.c
+    pebble/apps/common/services/weather/weather_types.c
     pebble/subsys/graphics/ui/menu_text_scroll.c
     pebble/subsys/graphics/ui/shadows.c
     pebble/subsys/graphics/ui/window.c

@@ -96,6 +96,7 @@ static const WeatherLocationForecast s_forecasts[] = {
    .today_high = 68,
    .today_low = 52,
    .current_weather_type = WeatherType_Sun,
+   .today_weather_type = WeatherType_Sun,
    .current_weather_phrase = TEST_WEATHER_DB_SHORT_PHRASE_SUNNY,
    .tomorrow_high = 70,
    .tomorrow_low = 60,
@@ -106,6 +107,7 @@ static const WeatherLocationForecast s_forecasts[] = {
    .today_high = 0,
    .today_low = -11,
    .current_weather_type = WeatherType_PartlyCloudy,
+   .today_weather_type = WeatherType_PartlyCloudy,
    .current_weather_phrase = TEST_WEATHER_DB_SHORT_PHRASE_PARTLY_CLOUDY,
    .tomorrow_high = 2,
    .tomorrow_low = -3,
@@ -116,6 +118,7 @@ static const WeatherLocationForecast s_forecasts[] = {
    .today_high = -98,
    .today_low = -99,
    .current_weather_type = WeatherType_HeavySnow,
+   .today_weather_type = WeatherType_HeavySnow,
    .current_weather_phrase = TEST_WEATHER_DB_SHORT_PHRASE_HEAVY_SNOW,
    .tomorrow_high = 2,
    .tomorrow_low = 1,
@@ -126,6 +129,7 @@ static const WeatherLocationForecast s_forecasts[] = {
    .today_high = 70,
    .today_low = 50,
    .current_weather_type = WeatherType_HeavyRain,
+   .today_weather_type = WeatherType_HeavyRain,
    .current_weather_phrase = TEST_WEATHER_DB_SHORT_PHRASE_HEAVY_RAIN,
    .tomorrow_high = 70,
    .tomorrow_low = 60,
@@ -140,6 +144,7 @@ static void prv_assert_forecast_equal(const WeatherLocationForecast *to_check,
   pbl_test_assert_eq(to_check->today_high, original->today_high);
   pbl_test_assert_eq(to_check->today_low, original->today_low);
   pbl_test_assert_eq(to_check->current_weather_type, original->current_weather_type);
+  pbl_test_assert_eq(to_check->today_weather_type, original->today_weather_type);
   pbl_test_assert_str_eq(to_check->current_weather_phrase, original->current_weather_phrase);
   pbl_test_assert_eq(to_check->tomorrow_high, original->tomorrow_high);
   pbl_test_assert_eq(to_check->tomorrow_low, original->tomorrow_low);

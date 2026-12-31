@@ -9,6 +9,7 @@
 #include <pbl/util/units.h>
 
 #include <pebble/applib/graphics/fonts.h>
+#include <pebble/services/activity/health_util.h>
 #include <pebble/services/clock.h>
 #include <pebble/ui/sleep_chart.h>
 
@@ -22,6 +23,7 @@
 #define TIME_DY      (3)
 #define LANE_LABEL_W (40)
 #endif
+#define DURATION_W (46)
 
 typedef enum SleepStage {
   SleepStage_Awake,
@@ -124,12 +126,45 @@ static void prv_draw_guide(GContext *ctx, const Hypnogram *hypnogram, SleepStage
   }
 }
 
+static GRect prv_lane_text_rect(const GRect *rect, SleepStage stage, int16_t x, int16_t w) {
+  const int16_t lane_h = rect->size.h / SleepStageCount;
+  return GRect(x, rect->origin.y + (stage * lane_h) + ((lane_h - 18) / 2), w, 18);
+}
+
+static void prv_draw_durations(GContext *ctx, const GRect *rect, const ActivitySession *sessions,
+                               int num_sessions, const SleepNight *night, void *i18n_owner) {
+  int asleep_min = 0;
+  int deep_min = 0;
+  for (int i = 0; i < num_sessions; i++) {
+    if (sessions[i].type == ActivitySessionType_Sleep) {
+      asleep_min += sessions[i].length_min;
+    } else if (sessions[i].type == ActivitySessionType_RestfulSleep) {
+      deep_min += sessions[i].length_min;
+    }
+  }
+  const int night_min = (night->end - night->start) / PBL_SEC_PER_MIN;
+  const int minutes[SleepStageCount] = {
+    [SleepStage_Awake] = night_min - asleep_min,
+    [SleepStage_Light] = asleep_min - deep_min,
+    [SleepStage_Deep] = deep_min,
+  };
+  for (int stage = 0; stage < SleepStageCount; stage++) {
+    char text[16];
+    health_util_format_hours_and_minutes(text, sizeof(text),
+                                         PBL_MAX(minutes[stage], 0) * PBL_SEC_PER_MIN, i18n_owner);
+    graphics_draw_text(
+        ctx, text, fonts_get_system_font(FONT_KEY_GOTHIC_14),
+        prv_lane_text_rect(rect, stage, grect_get_max_x(rect) - DURATION_W, DURATION_W),
+        GTextOverflowModeFill, GTextAlignmentRight, nullptr);
+  }
+}
+
 void sleep_chart_draw(GContext *ctx, const GRect *rect, const ActivitySession *sessions,
-                      int num_sessions, void *i18n_owner) {
+                      int num_sessions, bool show_durations, void *i18n_owner) {
   const GColor fg = gcolor_legible_over(SLEEP_BG_COLOR);
   Hypnogram hypnogram = {
-    .plot = GRect(rect->origin.x + LANE_LABEL_W, rect->origin.y, rect->size.w - LANE_LABEL_W,
-                  rect->size.h),
+    .plot = GRect(rect->origin.x + LANE_LABEL_W, rect->origin.y,
+                  rect->size.w - LANE_LABEL_W - (show_durations ? DURATION_W : 0), rect->size.h),
     .lane_h = rect->size.h / SleepStageCount,
   };
 
@@ -141,11 +176,9 @@ void sleep_chart_draw(GContext *ctx, const GRect *rect, const ActivitySession *s
   GFont label_font = fonts_get_system_font(FONT_KEY_GOTHIC_14);
   graphics_context_set_text_color(ctx, fg);
   for (int stage = 0; stage < SleepStageCount; stage++) {
-    const int16_t lane_y = rect->origin.y + (stage * hypnogram.lane_h);
-    const GRect label_rect =
-        GRect(rect->origin.x, lane_y + ((hypnogram.lane_h - 18) / 2), LANE_LABEL_W - 4, 18);
-    graphics_draw_text(ctx, labels[stage], label_font, label_rect, GTextOverflowModeFill,
-                       GTextAlignmentLeft, nullptr);
+    graphics_draw_text(ctx, labels[stage], label_font,
+                       prv_lane_text_rect(rect, stage, rect->origin.x, LANE_LABEL_W - 4),
+                       GTextOverflowModeFill, GTextAlignmentLeft, nullptr);
 
     prv_draw_guide(ctx, &hypnogram, stage, hypnogram.plot.origin.x,
                    grect_get_max_x(&hypnogram.plot));
@@ -153,6 +186,9 @@ void sleep_chart_draw(GContext *ctx, const GRect *rect, const ActivitySession *s
 
   if (!prv_get_night(sessions, num_sessions, &hypnogram.night)) {
     return;
+  }
+  if (show_durations) {
+    prv_draw_durations(ctx, rect, sessions, num_sessions, &hypnogram.night, i18n_owner);
   }
 
   // Light through each sleep session, awake in the gaps between them

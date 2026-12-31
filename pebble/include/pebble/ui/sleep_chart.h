@@ -2,6 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <pebble/applib/graphics/graphics.h>
@@ -33,5 +34,6 @@ void sleep_chart_draw_times(GContext *ctx, const GRect *rect, int32_t start, int
 
 //! Draw the stages over time, a lane per stage: light while in a sleep session, deep while restful
 //! within it, awake in the gaps between sessions. Naps are left out.
+//! @param show_durations Write the time spent in each stage after its lane
 void sleep_chart_draw(GContext *ctx, const GRect *rect, const ActivitySession *sessions,
-                      int num_sessions, void *i18n_owner);
+                      int num_sessions, bool show_durations, void *i18n_owner);
