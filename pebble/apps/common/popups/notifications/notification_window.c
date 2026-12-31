@@ -63,6 +63,7 @@
 #include <pebble/services/timeline/timeline_resources.h>
 #include <pebble/services/vibes/vibe_client.h>
 #include <pebble/services/vibes/vibe_score.h>
+#include <pebble/services/wrist_flick.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/action_button.h>
 #include <pebble/ui/app_window_stack.h>
@@ -1366,6 +1367,11 @@ static void prv_back_button_single_click_handler(ClickRecognizerRef recognizer, 
   prv_pop_notification_window(window_data);
 }
 
+//! Like Back
+static void prv_wrist_flick_handler(void) {
+  prv_pop_notification_window(&s_notification_window_data);
+}
+
 static void prv_click_config_provider(void *data) {
   NotificationWindowData *window_data = data;
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_select_single_click_handler);
@@ -1421,10 +1427,16 @@ static void prv_window_appear(Window *window) {
     data->notifications_modified = false;
     prv_reload_swap_layer(data);
   }
+  if (data->is_modal) {
+    wrist_flick_start(prv_wrist_flick_handler);
+  }
 }
 
 static void prv_window_disappear(Window *window) {
   NotificationWindowData *data = window_get_user_data(window);
+  if (data->is_modal) {
+    wrist_flick_stop(prv_wrist_flick_handler);
+  }
   prv_cleanup_timer(&data->pop_timer_id);
   LayoutLayer *layout = swap_layer_get_current_layout(&data->swap_layer);
   if (layout) {

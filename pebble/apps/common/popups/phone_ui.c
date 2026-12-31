@@ -44,6 +44,7 @@
 #include <pebble/services/timeline/timeline_resources.h>
 #include <pebble/services/vibes/vibe_client.h>
 #include <pebble/services/vibes/vibe_score.h>
+#include <pebble/services/wrist_flick.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/kino/layer.h>
 #include <pebble/ui/kino/reel/morph_square.h>
@@ -172,6 +173,7 @@ typedef struct {
   VibeScore *vibe_score;
   struct pbl_wallclock_work ring_timer;
   time_t ring_start_time;
+  bool ringing;
   bool show_ongoing_call_ui;
 
   // Incoming call reply data
@@ -496,6 +498,7 @@ static void prv_ring(struct pbl_work *work) {
 static void prv_start_ringing(void) {
   alerts_incoming_alert_analytics();
   s_phone_ui_data->ring_start_time = pbl_realtime();
+  s_phone_ui_data->ringing = true;
   unsigned int vibe_repeat_interval_sec;
   s_phone_ui_data->vibe_score = vibe_client_get_score(VibeClient_PhoneCalls);
   unsigned int vibe_interval_ms = RING_INTERVAL_WITHOUT_VIBES_MS;
@@ -510,12 +513,25 @@ static void prv_start_ringing(void) {
 }
 
 static void prv_stop_ringing(void) {
+  s_phone_ui_data->ringing = false;
   pbl_wallclock_work_stop(&s_phone_ui_data->ring_timer);
   if (s_phone_ui_data->vibe_score) {
     vibe_score_destroy(s_phone_ui_data->vibe_score);
     s_phone_ui_data->vibe_score = nullptr;
   }
   vibes_cancel();
+}
+
+//! Silences the call first, which can still be answered, then closes the window like Back
+static void prv_wrist_flick_handler(void) {
+  if (s_phone_ui_data == nullptr) {
+    return;
+  }
+  if (s_phone_ui_data->ringing) {
+    prv_stop_ringing();
+  } else {
+    prv_window_pop();
+  }
 }
 
 //! Call duration related functions
@@ -659,6 +675,7 @@ static void prv_open_reply_action_menu(void *unused) {
 
 //! Action bar click handlers
 static void prv_answer_click_handler(ClickRecognizerRef recognizer, void *unused) {
+  wrist_flick_stop(prv_wrist_flick_handler);
   prv_stop_ringing();
   phone_call_answer();
 
@@ -679,6 +696,7 @@ static void prv_answer_click_handler(ClickRecognizerRef recognizer, void *unused
 }
 
 static void prv_decline_call(void) {
+  wrist_flick_stop(prv_wrist_flick_handler);
   prv_stop_ringing();
   phone_call_decline();
 
@@ -927,6 +945,8 @@ static void prv_phone_ui_deinit(void) {
     return;
   }
 
+  wrist_flick_stop(prv_wrist_flick_handler);
+
   kino_layer_pause(&s_phone_ui_data->icon_layer);
   kino_layer_deinit(&s_phone_ui_data->icon_layer);
   // The reels will destroy intermediate images, but not the one currently on screen
@@ -1158,6 +1178,7 @@ void phone_ui_handle_incoming_call(PebblePhoneCaller *caller, bool show_ongoing_
   prv_action_bar_setup(actions);
 
   prv_start_ringing();
+  wrist_flick_start(prv_wrist_flick_handler);
 }
 
 void phone_ui_handle_outgoing_call(PebblePhoneCaller *caller) {
@@ -1205,6 +1226,7 @@ void phone_ui_handle_call_start(bool can_decline) {
     return;
   }
 
+  wrist_flick_stop(prv_wrist_flick_handler);
   prv_stop_ringing();
 
 #if PBL_RECT
@@ -1229,6 +1251,7 @@ void phone_ui_handle_call_end(bool call_accepted, bool disconnected) {
     return;
   }
 
+  wrist_flick_stop(prv_wrist_flick_handler);
   prv_stop_ringing();
 
   prv_stop_call_duration_timer();
