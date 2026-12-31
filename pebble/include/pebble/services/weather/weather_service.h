@@ -62,6 +62,8 @@ typedef struct WeatherLocationForecast {
   int today_low;
   /** Current conditions. */
   WeatherType current_weather_type;
+  /** Today's conditions, the current ones if the phone sent no daily forecast. */
+  WeatherType today_weather_type;
   /** Short description of the current conditions, owned by the forecast. */
   char *current_weather_phrase;
   /** Tomorrow's high temperature. */
