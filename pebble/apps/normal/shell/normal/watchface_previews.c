@@ -1,0 +1,252 @@
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include <string.h>
+
+#include <pbl/kernel/mutex.h>
+#include <pbl/kernel/time.h>
+#include <pbl/kernel/timezone.h>
+#include <pbl/kernel/work.h>
+#include <pbl/logging/logging.h>
+#include <pbl/util/units.h>
+
+#include <pebble/applib/tick_timer_service_private.h>
+#include <pebble/core/event_loop.h>
+#include <pebble/core/low_power.h>
+#include <pebble/graphics/draw/gtypes.h>
+#include <pebble/popups/timeline/peek.h>
+#include <pebble/process_management/app_install_manager.h>
+#include <pebble/process_management/app_manager.h>
+#include <pebble/process_management/process_manager.h>
+#include <pebble/process_management/watchface_previews.h>
+#include <pebble/services/clock.h>
+#include <pebble/services/compositor/compositor.h>
+
+//! The first picture is soon, as the user may go on to the next watchface
+#define FIRST_DELAY_MS 1500
+//! By then the watchface has its data, e.g. the weather
+#define LATER_DELAY_MS (30 * 1000)
+//! Something else was on the screen
+#define RETRY_DELAY_MS (2 * 60 * 1000)
+//! For the watchface to draw the posed time, also with an animation
+#define SETTLE_MS 400
+//! It did not draw, or it takes the real time back
+#define END_MS 1000
+
+//! The settings of the watchface may have changed since
+#define MAX_AGE_S PBL_SEC_PER_DAY
+
+//! The hands are far from each other. In the afternoon, as some watchfaces are dark at night.
+#define POSE_HOUR   14
+#define POSE_MINUTE 45
+#define POSE_SECOND 30
+
+typedef enum {
+  StepNone,
+  StepCheck,   //!< Is a picture needed?
+  StepPose,    //!< Take one
+  StepSettle,  //!< The watchface draws the posed time
+  StepWrite,   //!< Its frame is in the framebuffer, and goes to storage
+  StepRestore, //!< It gets the real time back
+} Step;
+
+// Main task, except for s_written and s_cancelled
+static Step s_step;
+static AppInstallId s_id;
+typedef struct {
+  Uuid uuid;
+  WatchfacePreviewInfo info;
+} Picture;
+static Picture s_picture;
+//! The watchface was asked for the frame of the picture
+static bool s_frame_requested;
+//! What is being written, as another watchface can start meanwhile
+static Picture s_written;
+static bool s_cancelled;
+//! Held to read the framebuffer, or to cancel that
+static PBL_MUTEX_DEFINE(s_lock);
+
+static void prv_run_step(struct pbl_work *work);
+static PBL_DELAYED_WORK_DEFINE(s_step_work, prv_run_step);
+
+static void prv_next(Step step, uint32_t delay_ms) {
+  s_step = step;
+  pbl_delayed_work_reschedule(&main_workq, &s_step_work, PBL_MSEC(delay_ms));
+}
+
+static void prv_stop(void) {
+  s_step = StepNone;
+  pbl_delayed_work_cancel(&s_step_work);
+}
+
+static bool prv_is_posing(void) {
+  return s_step == StepSettle || s_step == StepWrite;
+}
+
+bool watchface_previews_mute_app(void) {
+  return prv_is_posing() || s_step == StepRestore;
+}
+
+/////////////////////
+// Writing, on the system work queue
+
+static bool prv_get_row(int16_t y, uint8_t *row) {
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  const bool valid = !s_cancelled;
+  if (valid) {
+    const GBitmap framebuffer = compositor_get_framebuffer_as_bitmap();
+    const GBitmapDataRowInfo info = gbitmap_get_data_row_info(&framebuffer, (uint16_t)y);
+    memset(row, GColorBlackARGB8, WATCHFACE_PREVIEW_W);
+    memcpy(&row[info.min_x], &info.data[info.min_x], (size_t)(info.max_x - info.min_x + 1));
+  }
+  pbl_mutex_unlock(&s_lock);
+  return valid;
+}
+
+static void prv_written(void *data);
+
+static void prv_write([[maybe_unused]] struct pbl_work *work) {
+  const bool written = watchface_preview_write(&s_written.uuid, &s_written.info, prv_get_row);
+  main_work_call(prv_written, (void *)(uintptr_t)written);
+}
+static PBL_WORK_DEFINE(s_write_work, prv_write);
+
+static void prv_cancel_write(void) {
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  s_cancelled = true;
+  pbl_mutex_unlock(&s_lock);
+}
+
+/////////////////////
+// Posing
+
+//! Give the real time back, and show it
+static void prv_end_pose(void) {
+  clock_set_app_pose(0);
+  process_manager_call(PebbleTask_App, tick_timer_service_pose, nullptr);
+  compositor_release_app();
+  prv_next(StepRestore, END_MS);
+}
+
+static void prv_written(void *data) {
+  if (!data) {
+    PBL_LOG_DBG("No preview was written");
+  }
+  // Otherwise it was cancelled, and another watchface may be running
+  if (s_step == StepWrite && !s_cancelled) {
+    prv_end_pose();
+  }
+}
+
+static void prv_frame_composed(void) {
+  s_step = StepWrite;
+  s_written = s_picture;
+  pbl_delayed_work_cancel(&s_step_work);
+  pbl_work_submit(&pbl_sys_workq, &s_write_work);
+}
+
+static time_t prv_get_pose(time_t now) {
+  struct pbl_tm tm;
+  pbl_localtime_r(&now, &tm);
+  return now + (POSE_HOUR - tm.tm_hour) * PBL_SEC_PER_HOUR +
+         (POSE_MINUTE - tm.tm_min) * PBL_SEC_PER_MIN + (POSE_SECOND - tm.tm_sec);
+}
+
+static bool prv_can_pose(void) {
+  return app_manager_get_current_app_id() == s_id && !low_power_is_active() &&
+         timeline_peek_get_origin_y() >= PBL_DISPLAY_HEIGHT &&
+         !pbl_work_is_pending(&s_write_work) && !pbl_work_is_running(&s_write_work) &&
+         compositor_hold_app();
+}
+
+static void prv_pose(void) {
+  if (!prv_can_pose()) {
+    prv_next(StepCheck, RETRY_DELAY_MS);
+    return;
+  }
+  s_cancelled = false;
+  s_frame_requested = false;
+  s_picture.info.taken_at = pbl_realtime();
+  clock_set_app_pose(prv_get_pose(s_picture.info.taken_at));
+  prv_next(StepSettle, SETTLE_MS);
+  process_manager_call(PebbleTask_App, tick_timer_service_pose, (void *)true);
+}
+
+/////////////////////
+// Steps
+
+static void prv_check(void) {
+  WatchfacePreviewInfo info;
+  if (!watchface_preview_get_info(&s_picture.uuid, &info)) {
+    s_picture.info.is_early = true;
+    prv_pose();
+    return;
+  }
+  s_picture.info.is_early = false;
+  const time_t age = pbl_realtime() - info.taken_at;
+  // The clock can also have been set back
+  if (info.is_early || age < 0 || age > MAX_AGE_S) {
+    prv_next(StepPose, LATER_DELAY_MS);
+  } else {
+    s_step = StepNone;
+  }
+}
+
+static void prv_run_step([[maybe_unused]] struct pbl_work *work) {
+  switch (s_step) {
+    case StepCheck:
+      prv_check();
+      break;
+    case StepPose:
+      prv_pose();
+      break;
+    case StepSettle:
+      // The second time here, it did not draw
+      if (!s_frame_requested && compositor_compose_held_app(prv_frame_composed)) {
+        s_frame_requested = true;
+        prv_next(StepSettle, END_MS);
+      } else {
+        prv_end_pose();
+      }
+      break;
+    case StepRestore:
+      // Once more if the picture was an early one
+      prv_check();
+      break;
+    case StepNone:
+    case StepWrite:
+      break;
+  }
+}
+
+void watchface_previews_app_started(AppInstallId id) {
+  AppInstallEntry entry;
+  if (id == INSTALL_ID_INVALID || !app_install_get_entry_for_install_id(id, &entry) ||
+      !app_install_entry_is_watchface(&entry) || app_install_entry_is_hidden(&entry)) {
+    return;
+  }
+  s_id = id;
+  s_picture.uuid = entry.uuid;
+  prv_next(StepCheck, FIRST_DELAY_MS);
+}
+
+void watchface_previews_app_closing(void) {
+  if (prv_is_posing()) {
+    prv_cancel_write();
+    clock_set_app_pose(0);
+  }
+  prv_stop();
+}
+
+void watchface_previews_hold_lost(void) {
+  if (prv_is_posing()) {
+    prv_cancel_write();
+    clock_set_app_pose(0);
+    process_manager_call(PebbleTask_App, tick_timer_service_pose, nullptr);
+    prv_next(StepRestore, END_MS);
+  }
+}
+
+void watchface_previews_forget(const Uuid *uuid) {
+  watchface_preview_delete(uuid);
+}

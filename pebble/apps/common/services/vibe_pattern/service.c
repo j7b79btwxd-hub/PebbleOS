@@ -19,6 +19,7 @@
 #include <pbl/util/size.h>
 
 #include <pebble/core/pebble_tasks.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/services/accel_manager.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/time.h>
@@ -600,7 +601,8 @@ PBL_SYSCALL(void, sys_vibe_pattern_hold, (VAL, uint32_t, duration_ms), (VAL, uin
 }
 
 PBL_SYSCALL(void, sys_vibe_pattern_trigger_start) {
-  if (from_user && !device_mode_get_current_setting(ModeSettingAppVibration)) {
+  if (from_user && (!device_mode_get_current_setting(ModeSettingAppVibration) ||
+                    watchface_previews_mute_app())) {
     // Drop what the app queued
     vibe_pattern_clear_for_owner(prv_get_process_owner());
     return;

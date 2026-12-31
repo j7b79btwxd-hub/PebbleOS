@@ -32,6 +32,7 @@
 #include <pebble/process_management/launch_history.h>
 #include <pebble/process_management/pebble_process_md.h>
 #include <pebble/process_management/recent_apps.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/resource/resource.h>
 #include <pebble/services/app_fetch_endpoint.h>
@@ -697,6 +698,7 @@ static bool prv_app_switch(bool gracefully) {
 #endif
 
   // Kill the current app
+  watchface_previews_app_closing();
   prv_app_cleanup();
 
   if (crashed) {
@@ -736,6 +738,7 @@ static bool prv_app_switch(bool gracefully) {
   }
 
   compositor_transition(s_next_app.common.transition);
+  watchface_previews_app_started(s_app_task_context.install_id);
 
   // Display the crash dialog if appropriate
   if (crashed) {
