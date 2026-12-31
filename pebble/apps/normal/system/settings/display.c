@@ -865,6 +865,7 @@ enum SettingsDisplayItem {
 #endif
 #ifdef CONFIG_TOUCH
   SettingsDisplayTouch,
+  SettingsDisplayCover,
 #endif
 #ifdef CONFIG_ORIENTATION_MANAGER
   SettingsDisplayOrientation,
@@ -934,6 +935,9 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
     case SettingsDisplayTouch:
       prv_touch_submenu_push();
       break;
+    case SettingsDisplayCover:
+      shell_prefs_set_cover_to_watchface(!shell_prefs_get_cover_to_watchface());
+      break;
 #endif
 #ifdef CONFIG_ORIENTATION_MANAGER
     case SettingsDisplayOrientation:
@@ -991,6 +995,11 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
 #ifdef CONFIG_TOUCH
     case SettingsDisplayTouch:
       title = pbl_i18n_noop("Touch Settings");
+      break;
+    case SettingsDisplayCover:
+      title = pbl_i18n_noop("Hand Cover");
+      subtitle = shell_prefs_get_cover_to_watchface() ? pbl_i18n_noop("Go to Watchface")
+                                                      : pbl_i18n_noop("Light Off");
       break;
 #endif
 #ifdef CONFIG_ORIENTATION_MANAGER

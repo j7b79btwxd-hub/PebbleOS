@@ -104,6 +104,14 @@ void light_touch_moved(void);
 void light_touch_up(void);
 
 /**
+ * @ingroup services_light
+ * @brief Turn the backlight off as a hand covers the display.
+ *
+ * Touches and movements can't turn it back on for a moment, as the hand causes both.
+ */
+void light_handle_cover(void);
+
+/**
  * @brief Turn the watch's backlight on or put it back into automatic control.
  *
  * Developers should take care when calling this function, keeping Pebble's backlight on for long

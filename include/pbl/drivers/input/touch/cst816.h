@@ -30,6 +30,7 @@ struct pbl_touch_cst816_state {
   struct pbl_work work;
   uint64_t last_irq_ticks;
   bool enabled;
+  bool palm_seen;
   bool palm_down;
   bool palm_click_pending;
 };

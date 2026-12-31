@@ -33,6 +33,7 @@ pebble_unit_test(test_event_loop
     CONFIG_SENSOR_MAG
     CONFIG_SERVICE_STATIONARY_MODE
     CONFIG_TOUCH
+    CONFIG_SHELL_NORMAL
 )
 
 pebble_unit_test(test_pebble_tasks

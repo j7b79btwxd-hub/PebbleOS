@@ -86,6 +86,10 @@ static bool s_user_lit;
 static bool s_raised;
 static PebbleTask s_user_controlled_task;
 
+//! Until then, neither a touch nor a movement lights the display, as a hand covered it
+static uint64_t s_covered_until;
+#define COVER_HOLDOFF_MS 1500
+
 //! True while a touch is holding the backlight on. Lets app teardown release a
 //! touch whose liftoff was never delivered. Main-only.
 static bool s_touch_holding;
@@ -666,6 +670,7 @@ void light_init(void) {
   s_dark_threshold = CONFIG_SERVICE_LIGHT_DARK_THRESHOLD;
 #endif
   s_light_state = LIGHT_STATE_OFF;
+  s_covered_until = 0;
   s_current_brightness = 0;
   s_num_buttons_down = 0;
   s_user_controlled_state = false;
@@ -688,6 +693,10 @@ void light_init(void) {
 #endif
 }
 
+static bool prv_is_covered(void) {
+  return pbl_uptime_ticks() < s_covered_until;
+}
+
 static void prv_button_pressed(bool touch) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
 
@@ -702,7 +711,7 @@ static void prv_button_pressed(bool touch) {
   prv_als_prime_for_interaction();
 
   // set the state to be on; releasing buttons will start the timer counting down
-  if (prv_light_allowed()) {
+  if (!(touch && prv_is_covered()) && prv_light_allowed()) {
     // A touch alone only lights for the timeout, so a resting contact can't keep it on
     const bool timed = touch && s_num_buttons_down == 1 && !s_user_controlled_state;
     prv_change_state(timed ? LIGHT_STATE_ON_TIMED : LIGHT_STATE_ON);
@@ -745,7 +754,7 @@ void light_touch_moved(void) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
 
   if (s_touch_holding && s_num_buttons_down == 1 && !s_user_controlled_state &&
-      s_light_state != LIGHT_STATE_ON && prv_light_allowed()) {
+      s_light_state != LIGHT_STATE_ON && !prv_is_covered() && prv_light_allowed()) {
     prv_change_state(LIGHT_STATE_ON_TIMED);
   }
 
@@ -758,6 +767,16 @@ void light_touch_up(void) {
   }
   s_touch_holding = false;
   light_button_released();
+}
+
+void light_handle_cover(void) {
+  light_touch_up();
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  s_covered_until = pbl_uptime_ticks() + pbl_ms_to_ticks(COVER_HOLDOFF_MS);
+  s_user_controlled_state = false;
+  // Even with a button down, as the hand may rest on it
+  prv_change_state(LIGHT_STATE_OFF);
+  pbl_mutex_unlock(&s_mutex);
 }
 
 static void prv_light_up(bool user_initiated) {
@@ -793,11 +812,13 @@ void light_enable_interaction(bool user_initiated) {
 }
 
 void light_motion_wake(void) {
-  prv_light_up(false /* user_initiated */);
+  if (!prv_is_covered()) {
+    prv_light_up(false /* user_initiated */);
+  }
 }
 
 bool light_set_raised(bool raised) {
-  if (raised) {
+  if (raised && !prv_is_covered()) {
     prv_light_up(false /* user_initiated */);
   }
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);

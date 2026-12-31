@@ -76,6 +76,7 @@
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/shell_event_loop.h>
+#include <pebble/shell/system_shell.h>
 #include <pebble/system/die.h>
 
 static const uint32_t FORCE_QUIT_HOLD_MS = 1500;
@@ -142,6 +143,7 @@ static bool s_force_quit_was_cancelled = false;
 #ifdef CONFIG_TOUCH
 //! Whether the current contact moved or formed a gesture.
 static bool s_touch_contact_engaged;
+static bool s_touch_contact_down;
 
 static void prv_map_touch_to_app_framebuffer(TouchEvent *touch) {
   GSize app_size;
@@ -235,6 +237,7 @@ static void prv_touch_raw(void *data, void *context) {
       PBL_ANALYTICS_ADD(touch_gated_touchdown_count, 1);
     }
     s_touch_contact_engaged = false;
+    s_touch_contact_down = true;
     // A finger on the screen is ongoing interaction: halt the app idle timeout until liftoff.
     // A motionless hold emits no further touch events, so a timer refresh alone can't cover it.
     app_idle_timeout_touch_down();
@@ -243,6 +246,7 @@ static void prv_touch_raw(void *data, void *context) {
     touch_session_extend();
     light_touch_moved();
   } else if (touch.type == TouchEvent_Liftoff) {
+    s_touch_contact_down = false;
     light_touch_up();
     // A contact that neither moved nor formed a gesture is indistinguishable from a false
     // trigger; letting it extend the session would let a stream of them sustain itself.
@@ -269,13 +273,35 @@ static struct pbl_wire_subscriber s_touch_raw_subscriber = {
   .fn = prv_touch_raw,
 };
 
+static void prv_handle_cover(const GestureEvent *gesture) {
+  const bool is_modal_focused =
+      (modal_manager_get_enabled() && !(modal_manager_get_properties() & ModalProperty_Unfocused));
+  PBL_LOG_DBG("Display covered");
+  light_handle_cover();
+  touch_session_reset();
+  s_touch_contact_engaged = false;
+  if (s_touch_contact_down) {
+    // The start of the hand must not count as a tap
+    const TouchEvent cancel = {
+      .type = TouchEvent_Touchdown,
+      .non_navigational = true,
+      .x = gesture->x,
+      .y = gesture->y,
+    };
+    touch_deliver(&cancel, compositor_is_animating() || is_modal_focused);
+  }
+#ifdef CONFIG_SHELL_NORMAL
+  if (!is_modal_focused && !low_power_is_active() && !factory_reset_ongoing() &&
+      !app_manager_is_watchface_running()) {
+    shell_handle_cover();
+  }
+#endif
+}
+
 static void prv_touch_gesture(void *data, void *context) {
   const GestureEvent gesture = gesture_event_unpack(data);
   if (gesture.type == GestureEvent_Palm) {
-    // palm gesture turns off the backlight
-    light_touch_up();
-    light_enable(false);
-    touch_session_reset();
+    prv_handle_cover(&gesture);
     return;
   }
   s_touch_contact_engaged = true;

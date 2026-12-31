@@ -16,3 +16,6 @@ const CompositorTransition *shell_get_close_compositor_animation(AppInstallId cu
 const CompositorTransition *shell_get_open_compositor_animation(AppInstallId current_app_id,
                                                                 AppInstallId next_app_id,
                                                                 const LaunchConfigCommon *config);
+
+//! Go to the watchface as a hand covers an app, if the settings say so.
+void shell_handle_cover(void);
