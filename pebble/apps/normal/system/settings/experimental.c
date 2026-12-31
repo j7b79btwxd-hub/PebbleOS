@@ -13,6 +13,7 @@
 #include <pbl/util/size.h>
 
 #include <pebble/applib/app_malloc.h>
+#include <pebble/services/activity/activity.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/shell/prefs.h>
@@ -53,6 +54,15 @@ static const Feature s_features[] = {
     .title = pbl_i18n_noop("Flick to Dismiss"),
     .get = shell_prefs_get_wrist_flick,
     .set = shell_prefs_set_wrist_flick,
+    .is_paused = device_mode_is_low_power,
+  },
+#endif
+#ifdef CONFIG_SERVICE_ACTIVITY
+  {
+    /// Settings item: a screen shows how the user slept once they wake up
+    .title = pbl_i18n_noop("Morning Screen"),
+    .get = activity_prefs_morning_screen_is_enabled,
+    .set = activity_prefs_morning_screen_set_enabled,
     .is_paused = device_mode_is_low_power,
   },
 #endif
