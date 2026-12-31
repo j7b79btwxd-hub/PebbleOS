@@ -8,6 +8,7 @@
 #include <pbl/kernel/timezone.h>
 #include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
+#include <pbl/util/math.h>
 #include <pbl/util/units.h>
 
 #include <pebble/applib/tick_timer_service_private.h>
@@ -26,12 +27,17 @@
 #define FIRST_DELAY_MS 1500
 //! By then the watchface has its data, e.g. the weather
 #define LATER_DELAY_MS (30 * 1000)
-//! Something else was on the screen
-#define RETRY_DELAY_MS (2 * 60 * 1000)
+//! Something else was on the screen, or the watchface is slow to start. Doubles each time.
+#define RETRY_DELAY_MIN_MS (3 * 1000)
+#define RETRY_DELAY_MAX_MS (2 * 60 * 1000)
 //! For the watchface to draw the posed time, also with an animation
 #define SETTLE_MS 400
-//! It did not draw, or it takes the real time back
+//! A frame that takes longer does not come
+#define DRAW_MS 2500
+//! It takes the real time back
 #define END_MS 1000
+//! Then not again before the next start of the watchface
+#define MAX_FAILURES 3
 
 //! The settings of the watchface may have changed since
 #define MAX_AGE_S PBL_SEC_PER_DAY
@@ -60,6 +66,9 @@ typedef struct {
 static Picture s_picture;
 //! The watchface was asked for the frame of the picture
 static bool s_frame_requested;
+//! Pictures that were not drawn or not written since the watchface started
+static uint8_t s_failures;
+static uint32_t s_retry_delay_ms;
 //! What is being written, as another watchface can start meanwhile
 static Picture s_written;
 static bool s_cancelled;
@@ -129,11 +138,12 @@ static void prv_end_pose(void) {
 }
 
 static void prv_written(void *data) {
-  if (!data) {
-    PBL_LOG_DBG("No preview was written");
-  }
   // Otherwise it was cancelled, and another watchface may be running
   if (s_step == StepWrite && !s_cancelled) {
+    if (!data) {
+      PBL_LOG_DBG("No preview was written");
+      s_failures++;
+    }
     prv_end_pose();
   }
 }
@@ -161,7 +171,8 @@ static bool prv_can_pose(void) {
 
 static void prv_pose(void) {
   if (!prv_can_pose()) {
-    prv_next(StepCheck, RETRY_DELAY_MS);
+    prv_next(StepCheck, s_retry_delay_ms);
+    s_retry_delay_ms = PBL_MIN(2 * s_retry_delay_ms, RETRY_DELAY_MAX_MS);
     return;
   }
   s_cancelled = false;
@@ -176,10 +187,18 @@ static void prv_pose(void) {
 // Steps
 
 static void prv_check(void) {
+  if (s_failures >= MAX_FAILURES) {
+    s_step = StepNone;
+    return;
+  }
   WatchfacePreviewInfo info;
   if (!watchface_preview_get_info(&s_picture.uuid, &info)) {
-    s_picture.info.is_early = true;
-    prv_pose();
+    s_picture.info.is_early = (s_failures == 0);
+    if (s_failures == 0) {
+      prv_pose();
+    } else {
+      prv_next(StepPose, LATER_DELAY_MS);
+    }
     return;
   }
   s_picture.info.is_early = false;
@@ -204,8 +223,9 @@ static void prv_run_step([[maybe_unused]] struct pbl_work *work) {
       // The second time here, it did not draw
       if (!s_frame_requested && compositor_compose_held_app(prv_frame_composed)) {
         s_frame_requested = true;
-        prv_next(StepSettle, END_MS);
+        prv_next(StepSettle, DRAW_MS);
       } else {
+        s_failures++;
         prv_end_pose();
       }
       break;
@@ -227,6 +247,8 @@ void watchface_previews_app_started(AppInstallId id) {
   }
   s_id = id;
   s_picture.uuid = entry.uuid;
+  s_failures = 0;
+  s_retry_delay_ms = RETRY_DELAY_MIN_MS;
   prv_next(StepCheck, FIRST_DELAY_MS);
 }
 
