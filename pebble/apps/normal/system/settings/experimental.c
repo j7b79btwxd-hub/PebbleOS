@@ -37,6 +37,14 @@ static bool prv_can_set_low_levels(void) {
 #endif
 
 static const Feature s_features[] = {
+#ifdef CONFIG_SERVICE_TICK_TIMER_IDLE
+  {
+    /// Settings item: seconds on a watchface slow down while nobody looks at the watch
+    .title = pbl_i18n_noop("Slow Idle Watchface"),
+    .get = shell_prefs_get_slow_idle_watchface,
+    .set = shell_prefs_set_slow_idle_watchface,
+  },
+#endif
 #ifdef CONFIG_SERVICE_WRIST_FLICK
   {
     /// Settings item: a quick turn of the wrist closes a notification or silences a call
