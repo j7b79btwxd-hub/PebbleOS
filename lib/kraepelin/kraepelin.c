@@ -2087,6 +2087,16 @@ void pbl_kraepelin_activities_update(struct pbl_kraepelin *state, time_t utc_now
 }
 
 // ---------------------------------------------------------------------------------------
+void pbl_kraepelin_end_sleep(struct pbl_kraepelin *state, pbl_kraepelin_session_cb_t sessions_cb,
+                             void *context) {
+  if (state->sleep_state.current_stats.start_time != KALG_START_TIME_NONE) {
+    prv_sleep_activity_update(state, state->last_activity_update_utc, 0 /*vmc*/, 0 /*orientation*/,
+                              false /*definitely_not_worn*/, true /*shutting_down*/, sessions_cb,
+                              context);
+  }
+}
+
+// ---------------------------------------------------------------------------------------
 void pbl_kraepelin_set_sleep_minute(struct pbl_kraepelin *state, bool asleep) {
   state->sleep_minute_verdict =
       asleep ? KAlgSleepMinuteVerdict_Asleep : KAlgSleepMinuteVerdict_Awake;

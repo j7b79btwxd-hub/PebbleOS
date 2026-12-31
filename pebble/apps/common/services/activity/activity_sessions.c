@@ -15,6 +15,7 @@
 
 #include <pebble/applib/data_logging.h>
 #include <pebble/applib/health_service.h>
+#include <pebble/popups/morning_ui.h>
 #include <pebble/services/activity/activity.h>
 #include <pebble/services/activity/activity_algorithm.h>
 #include <pebble/services/activity/activity_insights.h>
@@ -30,6 +31,9 @@ PBL_LOG_MODULE_DECLARE(service_activity, CONFIG_SERVICE_ACTIVITY_LOG_LEVEL);
 
 //! A longer time in bed before the sleep is not a time to fall asleep
 #define MAX_SLEEP_LATENCY_SEC (4 * PBL_SEC_PER_HOUR)
+
+//! A user who was still in bed got up after these
+#define STEPS_OUT_OF_BED 50
 
 // ------------------------------------------------------------------------------------
 // Figure out the cutoff times for sleep and step activities for today given the current time
@@ -416,7 +420,7 @@ static void prv_update_sleep_metrics(time_t now_utc, time_t max_end_utc,
     uint32_t delta_min = abs((int32_t)(last_processed_utc - stats.last_exit_utc)) / PBL_SEC_PER_MIN;
 
     // Figure out our current state
-    if (delta_min > 1) {
+    if (delta_min > 1 || stats.last_exit_utc <= state->sleep_ended_utc) {
       // We are awake
       sleep_data->cur_state = ActivitySleepStateAwake;
       if (stats.last_exit_utc != 0) {
@@ -737,6 +741,101 @@ void activity_sessions_prv_init(struct pbl_settings_file *file, time_t utc_now) 
 }
 
 // --------------------------------------------------------------------------------------
+// The last nap, or all the sleep of the day without the naps. Returns nullptr if there is none.
+static SleepSummary *prv_create_sleep_summary(void) {
+  ActivityState *state = activity_private_state();
+  SleepSummary *summary = pbl_zalloc(sizeof(SleepSummary));
+  if (!summary) {
+    return nullptr;
+  }
+
+  pbl_mutex_lock(&state->mutex, PBL_FOREVER);
+  const ActivitySession *last = nullptr;
+  for (uint32_t i = 0; i < state->activity_sessions_count; i++) {
+    const ActivitySession *session = &state->activity_sessions[i];
+    const bool is_container =
+        session->type == ActivitySessionType_Sleep || session->type == ActivitySessionType_Nap;
+    if (is_container && (!last || session->start_utc > last->start_utc)) {
+      last = session;
+    }
+  }
+  if (last) {
+    summary->is_nap = last->type == ActivitySessionType_Nap;
+    summary->start_utc = last->start_utc;
+    summary->latency_min = summary->is_nap ? 0 : state->sleep_data.latency_minutes;
+    const ActivitySessionType deep_type =
+        summary->is_nap ? ActivitySessionType_RestfulNap : ActivitySessionType_RestfulSleep;
+    for (uint32_t i = 0; i < state->activity_sessions_count; i++) {
+      ActivitySession session = state->activity_sessions[i];
+      const bool is_deep = session.type == deep_type;
+      if ((!is_deep && session.type != last->type) ||
+          (summary->is_nap && session.start_utc < last->start_utc)) {
+        continue;
+      }
+      if (!is_deep) {
+        const time_t end = session.start_utc + (session.length_min * PBL_SEC_PER_MIN);
+        summary->start_utc = PBL_MIN(summary->start_utc, session.start_utc);
+        summary->end_utc = PBL_MAX(summary->end_utc, end);
+        summary->total_min += session.length_min;
+      }
+      session.type = is_deep ? ActivitySessionType_RestfulSleep : ActivitySessionType_Sleep;
+      summary->sessions[summary->num_sessions++] = session;
+    }
+  }
+  pbl_mutex_unlock(&state->mutex);
+
+  if (summary->num_sessions == 0) {
+    pbl_free(summary);
+    return nullptr;
+  }
+  return summary;
+}
+
+static void prv_show_sleep(void) {
+  ActivityState *state = activity_private_state();
+  SleepSummary *summary = prv_create_sleep_summary();
+  // No new end if the sleep was rejected after all
+  if (summary && summary->end_utc != state->shown_sleep_end_utc) {
+    state->shown_sleep_end_utc = summary->end_utc;
+    morning_ui_show(summary);
+  } else {
+    pbl_free(summary);
+  }
+}
+
+void activity_sessions_prv_report_sleep(time_t utc_sec) {
+  ActivityState *state = activity_private_state();
+  if (state->sleep_ended_utc > utc_sec) {
+    // The clock went back
+    state->sleep_ended_utc = 0;
+  }
+
+  bool asleep = state->sleep_data.cur_state != ActivitySleepStateAwake;
+  if (asleep) {
+    state->in_bed = false;
+  } else if (state->in_bed) {
+    const ActivityScalarStore steps = state->step_data.steps;
+    if (steps < state->in_bed_steps) {
+      // A new day started
+      state->in_bed_steps = 0;
+    }
+    state->in_bed = steps - state->in_bed_steps < STEPS_OUT_OF_BED;
+    asleep = state->in_bed;
+  }
+
+  device_mode_handle_sleep(asleep);
+  if (asleep == state->asleep) {
+    return;
+  }
+  state->asleep = asleep;
+  if (asleep) {
+    morning_ui_hide();
+  } else if (activity_prefs_morning_screen_is_enabled()) {
+    prv_show_sleep();
+  }
+}
+
+// --------------------------------------------------------------------------------------
 void PBL_NOINLINE activity_sessions_prv_minute_handler(time_t utc_sec) {
   ActivityState *state = activity_private_state();
   time_t last_sleep_processed_utc = activity_algorithm_get_last_sleep_utc();
@@ -759,7 +858,7 @@ void PBL_NOINLINE activity_sessions_prv_minute_handler(time_t utc_sec) {
   int last_sleep_utc_of_day =
       time_util_get_midnight_of(utc_sec) + ACTIVITY_LAST_SLEEP_MINUTE_OF_DAY * PBL_SEC_PER_MIN;
   prv_update_sleep_metrics(utc_sec, last_sleep_utc_of_day, last_sleep_processed_utc);
-  device_mode_handle_sleep(state->sleep_data.cur_state != ActivitySleepStateAwake);
+  activity_sessions_prv_report_sleep(utc_sec);
 
   // Log any new activities we detected to the phone
   prv_log_activities(utc_sec);

@@ -2370,3 +2370,25 @@ PBL_TEST(kraepelin_algorithm, sleep_verdict_is_one_shot) {
   pbl_test_assert(!prv_only_sleep_session());
   prv_sleep_verdict_test_deinit();
 }
+
+// The user ends the sleep, then falls asleep again
+PBL_TEST(kraepelin_algorithm, end_sleep) {
+  prv_sleep_verdict_test_init();
+  // Nothing to end
+  pbl_kraepelin_end_sleep(s_kalg_state, prv_sleep_session_callback, nullptr);
+  prv_feed_sleep_minutes(100, SLEEP_VERDICT_ASLEEP_VMC, SLEEP_VERDICT_NONE);
+  pbl_kraepelin_end_sleep(s_kalg_state, prv_sleep_session_callback, nullptr);
+  const KAlgTestSleepSession *session = prv_only_sleep_session();
+  pbl_test_assert(session);
+  const time_t end = session->start_utc + session->len_m * PBL_SEC_PER_MIN;
+  pbl_test_assert(pbl_realtime() - end <= PBL_KRAEPELIN_MAX_UNCERTAIN_SLEEP_M * PBL_SEC_PER_MIN);
+
+  s_num_captured_sleep_sessions = 0;
+  prv_feed_sleep_minutes(50, SLEEP_VERDICT_ASLEEP_VMC, SLEEP_VERDICT_NONE);
+  pbl_test_assert(!prv_only_sleep_session());
+  prv_feed_sleep_minutes(50, SLEEP_VERDICT_ASLEEP_VMC, SLEEP_VERDICT_NONE);
+  session = prv_only_sleep_session();
+  pbl_test_assert(session);
+  pbl_test_assert(session->start_utc >= end);
+  prv_sleep_verdict_test_deinit();
+}

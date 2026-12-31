@@ -1067,6 +1067,8 @@ static void prv_stop_tracking_cb(void *context) {
   s_activity_state.started = false;
   PBL_LOG_INFO("activity tracking stopped");
   // The end of the sleep cannot be seen anymore
+  s_activity_state.in_bed = false;
+  s_activity_state.asleep = false;
   device_mode_handle_sleep(false);
 
   pbl_wire_publish(&activity_tracking_chan, (void *)(uintptr_t)false);
@@ -1300,6 +1302,44 @@ void activity_set_bedtime(time_t utc) {
     s_activity_state.bedtime_utc = utc;
   }
   pbl_mutex_unlock(&s_activity_state.mutex);
+}
+
+// ------------------------------------------------------------------------------------------------
+static void prv_end_sleep_cb([[maybe_unused]] void *context) {
+  pbl_mutex_lock(&s_activity_state.mutex, PBL_FOREVER);
+  if (s_activity_state.started && s_activity_state.asleep) {
+    const time_t now = pbl_realtime();
+    s_activity_state.in_bed = false;
+    activity_algorithm_end_sleep();
+    s_activity_state.sleep_ended_utc = now;
+    activity_sessions_prv_minute_handler(now);
+  }
+  pbl_mutex_unlock(&s_activity_state.mutex);
+}
+
+void activity_end_sleep(void) {
+  if (s_activity_initialized) {
+    pbl_sys_work_call(prv_end_sleep_cb, nullptr);
+  }
+}
+
+// ------------------------------------------------------------------------------------------------
+static void prv_resume_sleep_cb([[maybe_unused]] void *context) {
+  pbl_mutex_lock(&s_activity_state.mutex, PBL_FOREVER);
+  if (s_activity_state.started) {
+    s_activity_state.in_bed = true;
+    s_activity_state.in_bed_steps = s_activity_state.step_data.steps;
+    // Shown again once they get up
+    s_activity_state.shown_sleep_end_utc = 0;
+    activity_sessions_prv_report_sleep(pbl_realtime());
+  }
+  pbl_mutex_unlock(&s_activity_state.mutex);
+}
+
+void activity_resume_sleep(void) {
+  if (s_activity_initialized) {
+    pbl_sys_work_call(prv_resume_sleep_cb, nullptr);
+  }
 }
 
 // ------------------------------------------------------------------------------------------------

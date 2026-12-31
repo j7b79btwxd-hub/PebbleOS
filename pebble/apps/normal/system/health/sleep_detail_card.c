@@ -15,7 +15,7 @@
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/pbl_std/pbl_std.h>
 #include <pebble/services/activity/health_util.h>
-#include <pebble/services/clock.h>
+#include <pebble/ui/sleep_chart.h>
 
 typedef struct HealthSleepDetailCard {
   HealthData *health_data;
@@ -26,23 +26,11 @@ typedef struct HealthSleepDetailCard {
   HealthDetailZone zones[MAX_NUM_ZONES];
 } HealthSleepDetailCardData;
 
-#define BG_COLOR PBL_IF_COLOR_ELSE(GColorOxfordBlue, GColorWhite)
-
-// Stage colors, shared by the hypnogram and the deep sleep block
-#define AWAKE_COLOR PBL_IF_COLOR_ELSE(GColorSunsetOrange, GColorWhite)
-#define LIGHT_COLOR PBL_IF_COLOR_ELSE(GColorVividCerulean, GColorDarkGray)
-#define DEEP_COLOR  PBL_IF_COLOR_ELSE(GColorBlueMoon, GColorBlack)
-
 #define CORNER_RADIUS (3)
 
 #ifdef HEALTH_DETAIL_LARGE
-#define CAPTION_FONT FONT_KEY_GOTHIC_18_BOLD
-#define CAPTION_H    (20)
-#define TIME_DY      (4)
-#define TIME_H       (34)
-//! Shorter on round displays, keeping the blocks below it clear of the narrowing circle
-#define HYPNOGRAM_H      PBL_IF_ROUND_ELSE(60, 76)
-#define LANE_LABEL_W     (42)
+#define CAPTION_FONT     FONT_KEY_GOTHIC_18_BOLD
+#define CAPTION_H        (20)
 #define BLOCK_H          (56)
 #define BLOCK_LABEL_DY   (5)
 #define BLOCK_VALUE_DY   (22)
@@ -52,10 +40,6 @@ typedef struct HealthSleepDetailCard {
 #else
 #define CAPTION_FONT     FONT_KEY_GOTHIC_14_BOLD
 #define CAPTION_H        (16)
-#define TIME_DY          (3)
-#define TIME_H           (22)
-#define HYPNOGRAM_H      (54)
-#define LANE_LABEL_W     (40)
 #define BLOCK_H          (40)
 #define BLOCK_LABEL_DY   (1)
 #define BLOCK_VALUE_DY   (14)
@@ -71,67 +55,6 @@ typedef struct HealthSleepDetailCard {
 #define DEEP_SLEEP_LABEL "DEEP"
 #endif
 
-typedef enum SleepStage {
-  SleepStage_Awake,
-  SleepStage_Light,
-  SleepStage_Deep,
-  SleepStageCount,
-} SleepStage;
-
-//! Last night: from falling asleep in the first sleep session to waking from the last one
-typedef struct SleepNight {
-  time_t start;
-  time_t end;
-} SleepNight;
-
-static bool prv_get_night(HealthData *health_data, SleepNight *night) {
-  const int num_sessions = health_data_sleep_get_num_sessions(health_data);
-  const ActivitySession *sessions = health_data_sleep_get_sessions(health_data);
-  *night = (SleepNight){};
-  for (int i = 0; i < num_sessions; i++) {
-    const ActivitySession *session = &sessions[i];
-    if (session->type != ActivitySessionType_Sleep || session->length_min == 0) {
-      continue;
-    }
-    const time_t end = session->start_utc + (session->length_min * PBL_SEC_PER_MIN);
-    if (night->end == 0 || session->start_utc < night->start) {
-      night->start = session->start_utc;
-    }
-    night->end = PBL_MAX(night->end, end);
-  }
-  return night->end > night->start;
-}
-
-//! LECO number fonts have no letters, so a 12h time with AM/PM falls back to Gothic
-static GFont prv_time_font(const char *text) {
-#ifdef HEALTH_DETAIL_LARGE
-  for (const char *c = text; *c; c++) {
-    const char ch = *c;
-    if (!((ch >= '0' && ch <= '9') || ch == ':' || ch == '-')) {
-      return fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
-    }
-  }
-  return fonts_get_system_font(FONT_KEY_LECO_32_BOLD_NUMBERS);
-#else
-  return fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
-#endif
-}
-
-static void prv_format_session(char *buffer, size_t buffer_size, int32_t sleep_start,
-                               int32_t sleep_end) {
-  // There's no session when either time is unset; a night without sleep can also come back as
-  // the same start and end time
-  if (sleep_start <= 0 || sleep_end <= 0 || sleep_start == sleep_end) {
-    strncpy(buffer, EN_DASH, buffer_size);
-    return;
-  }
-  int pos = clock_format_time(buffer, buffer_size, sleep_start / PBL_SEC_PER_HOUR,
-                              (sleep_start % PBL_SEC_PER_HOUR) / PBL_SEC_PER_MIN, false);
-  pos += snprintf(buffer + pos, buffer_size - pos, "-");
-  clock_format_time(buffer + pos, buffer_size - pos, sleep_end / PBL_SEC_PER_HOUR,
-                    (sleep_end % PBL_SEC_PER_HOUR) / PBL_SEC_PER_MIN, false);
-}
-
 //! The time it took to fall asleep, when the user told that they went to bed
 static void prv_format_caption(char *buffer, size_t buffer_size, int32_t latency,
                                void *i18n_owner) {
@@ -144,118 +67,6 @@ static void prv_format_caption(char *buffer, size_t buffer_size, int32_t latency
   health_util_format_hours_and_minutes(duration, sizeof(duration), latency, i18n_owner);
   /// How long it took to fall asleep, e.g. ASLEEP IN 12M
   snprintf(buffer, buffer_size, pbl_i18n_get("ASLEEP IN %s", i18n_owner), duration);
-}
-
-// Hypnogram
-//////////////
-
-typedef struct Hypnogram {
-  GRect plot;
-  int16_t lane_h;
-  SleepNight night;
-} Hypnogram;
-
-static int16_t prv_time_to_x(const Hypnogram *hypnogram, time_t time) {
-  const time_t clamped = PBL_CLAMP(time, hypnogram->night.start, hypnogram->night.end);
-  const int32_t span = hypnogram->night.end - hypnogram->night.start;
-  return hypnogram->plot.origin.x +
-         (int16_t)((int64_t)(clamped - hypnogram->night.start) * hypnogram->plot.size.w / span);
-}
-
-static void prv_fill_stage(GContext *ctx, const Hypnogram *hypnogram, SleepStage stage,
-                           time_t start, time_t end, GColor color) {
-  const int16_t x0 = prv_time_to_x(hypnogram, start);
-  const int16_t x1 = PBL_MAX(prv_time_to_x(hypnogram, end), x0 + 1);
-  const GRect rect = GRect(x0, hypnogram->plot.origin.y + (stage * hypnogram->lane_h) + 1, x1 - x0,
-                           hypnogram->lane_h - 2);
-  graphics_context_set_fill_color(ctx, color);
-  graphics_fill_rect(ctx, &rect);
-#if PBL_BW
-  if (stage == SleepStage_Awake) {
-    graphics_context_set_stroke_color(ctx, GColorBlack);
-    graphics_draw_rect(ctx, &rect);
-  }
-#endif
-}
-
-//! A dotted guide along the middle of a lane
-static void prv_draw_guide(GContext *ctx, const Hypnogram *hypnogram, SleepStage stage, int16_t x0,
-                           int16_t x1) {
-  const int16_t y =
-      hypnogram->plot.origin.y + (stage * hypnogram->lane_h) + (hypnogram->lane_h / 2);
-  graphics_context_set_stroke_color(ctx, PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack));
-  // Aligned to the plot, so redrawn stretches line up with the rest
-  const int16_t first_x = x0 + ((3 - ((x0 - hypnogram->plot.origin.x) % 3)) % 3);
-  for (int16_t x = first_x; x < x1; x += 3) {
-    graphics_draw_pixel(ctx, GPoint(x, y));
-  }
-}
-
-//! The stages of the night over time, a lane per stage: light while in a sleep session, deep
-//! while restful within it, awake in the gaps between sessions
-static void prv_draw_hypnogram(GContext *ctx, const GRect *rect, HealthData *health_data,
-                               void *i18n_owner) {
-  const GColor fg = gcolor_legible_over(BG_COLOR);
-  Hypnogram hypnogram = {
-    .plot = GRect(rect->origin.x + LANE_LABEL_W, rect->origin.y, rect->size.w - LANE_LABEL_W,
-                  rect->size.h),
-    .lane_h = rect->size.h / SleepStageCount,
-  };
-
-  const char *labels[SleepStageCount] = {
-    [SleepStage_Awake] = pbl_i18n_get("Awake", i18n_owner),
-    [SleepStage_Light] = pbl_i18n_get("Light", i18n_owner),
-    [SleepStage_Deep] = pbl_i18n_get("Deep", i18n_owner),
-  };
-  GFont label_font = fonts_get_system_font(FONT_KEY_GOTHIC_14);
-  graphics_context_set_text_color(ctx, fg);
-  for (int stage = 0; stage < SleepStageCount; stage++) {
-    const int16_t lane_y = rect->origin.y + (stage * hypnogram.lane_h);
-    const GRect label_rect =
-        GRect(rect->origin.x, lane_y + ((hypnogram.lane_h - 18) / 2), LANE_LABEL_W - 4, 18);
-    graphics_draw_text(ctx, labels[stage], label_font, label_rect, GTextOverflowModeFill,
-                       GTextAlignmentLeft, nullptr);
-
-    prv_draw_guide(ctx, &hypnogram, stage, hypnogram.plot.origin.x,
-                   grect_get_max_x(&hypnogram.plot));
-  }
-
-  if (!prv_get_night(health_data, &hypnogram.night)) {
-    return;
-  }
-
-  const int num_sessions = health_data_sleep_get_num_sessions(health_data);
-  const ActivitySession *sessions = health_data_sleep_get_sessions(health_data);
-
-  // Light through each sleep session, awake in the gaps between them
-  time_t previous_end = 0;
-  for (int i = 0; i < num_sessions; i++) {
-    const ActivitySession *session = &sessions[i];
-    if (session->type != ActivitySessionType_Sleep || session->length_min == 0) {
-      continue;
-    }
-    const time_t end = session->start_utc + (session->length_min * PBL_SEC_PER_MIN);
-    if (previous_end && session->start_utc > previous_end) {
-      prv_fill_stage(ctx, &hypnogram, SleepStage_Awake, previous_end, session->start_utc,
-                     AWAKE_COLOR);
-    }
-    prv_fill_stage(ctx, &hypnogram, SleepStage_Light, session->start_utc, end, LIGHT_COLOR);
-    previous_end = PBL_MAX(previous_end, end);
-  }
-
-  // Deep while restful, taking that stretch out of the light lane
-  for (int i = 0; i < num_sessions; i++) {
-    const ActivitySession *session = &sessions[i];
-    if (session->type != ActivitySessionType_RestfulSleep || session->length_min == 0) {
-      continue;
-    }
-    const time_t end = session->start_utc + (session->length_min * PBL_SEC_PER_MIN);
-    prv_fill_stage(ctx, &hypnogram, SleepStage_Light, session->start_utc, end, BG_COLOR);
-    prv_draw_guide(
-        ctx, &hypnogram, SleepStage_Light, prv_time_to_x(&hypnogram, session->start_utc),
-        PBL_MAX(prv_time_to_x(&hypnogram, end), prv_time_to_x(&hypnogram, session->start_utc) + 1));
-    prv_fill_stage(ctx, &hypnogram, SleepStage_Deep, session->start_utc, end, DEEP_COLOR);
-  }
 }
 
 // Hero page
@@ -293,10 +104,10 @@ static void prv_draw_stat_block(GContext *ctx, const GRect *block, GColor fill_c
 static void prv_draw_hero(GContext *ctx, const GRect *page, void *context) {
   HealthSleepDetailCardData *card_data = context;
   HealthData *health_data = card_data->health_data;
-  const GColor fg = gcolor_legible_over(BG_COLOR);
+  const GColor fg = gcolor_legible_over(SLEEP_BG_COLOR);
 
   const int16_t total_h =
-      CAPTION_H + TIME_H + HERO_GAP + HYPNOGRAM_H + HERO_BLOCK_GAP + HERO_GAP + BLOCK_H;
+      CAPTION_H + SLEEP_TIMES_H + HERO_GAP + SLEEP_CHART_H + HERO_BLOCK_GAP + HERO_GAP + BLOCK_H;
   int16_t y = (page->size.h - total_h) / 2;
 
   graphics_context_set_text_color(ctx, fg);
@@ -308,25 +119,22 @@ static void prv_draw_hero(GContext *ctx, const GRect *page, void *context) {
                      GTextOverflowModeFill, GTextAlignmentCenter, nullptr);
   y += CAPTION_H;
 
-  char time_text[24];
-  prv_format_session(time_text, sizeof(time_text), health_data_sleep_get_start_time(health_data),
-                     health_data_sleep_get_end_time(health_data));
-  GRect time_rect = health_detail_card_page_column(page, y, TIME_H);
-  time_rect.origin.y -= TIME_DY;
-  graphics_draw_text(ctx, time_text, prv_time_font(time_text), time_rect, GTextOverflowModeFill,
-                     GTextAlignmentCenter, nullptr);
-  y += TIME_H + HERO_GAP;
+  const GRect time_rect = health_detail_card_page_column(page, y, SLEEP_TIMES_H);
+  sleep_chart_draw_times(ctx, &time_rect, health_data_sleep_get_start_time(health_data),
+                         health_data_sleep_get_end_time(health_data), nullptr);
+  y += SLEEP_TIMES_H + HERO_GAP;
 
-  const GRect hypnogram_rect = health_detail_card_page_column(page, y, HYPNOGRAM_H);
-  prv_draw_hypnogram(ctx, &hypnogram_rect, health_data, card_data);
-  y += HYPNOGRAM_H + HERO_BLOCK_GAP + HERO_GAP;
+  const GRect hypnogram_rect = health_detail_card_page_column(page, y, SLEEP_CHART_H);
+  sleep_chart_draw(ctx, &hypnogram_rect, health_data_sleep_get_sessions(health_data),
+                   health_data_sleep_get_num_sessions(health_data), false /* compact */, card_data);
+  y += SLEEP_CHART_H + HERO_BLOCK_GAP + HERO_GAP;
 
   const GRect blocks = health_detail_card_page_column(page, y, BLOCK_H);
   const int16_t block_w = (blocks.size.w - HERO_BLOCK_GAP) / 2;
   const GRect left_block = GRect(blocks.origin.x, blocks.origin.y, block_w, BLOCK_H);
   const GRect right_block =
       GRect(grect_get_max_x(&blocks) - block_w, blocks.origin.y, block_w, BLOCK_H);
-  prv_draw_stat_block(ctx, &left_block, PBL_IF_COLOR_ELSE(DEEP_COLOR, GColorWhite),
+  prv_draw_stat_block(ctx, &left_block, PBL_IF_COLOR_ELSE(SLEEP_DEEP_COLOR, GColorWhite),
                       pbl_i18n_get(DEEP_SLEEP_LABEL, card_data),
                       health_data_current_deep_sleep_get(health_data), card_data);
   prv_draw_stat_block(ctx, &right_block, PBL_IF_COLOR_ELSE(GColorYellow, GColorWhite),
@@ -350,7 +158,7 @@ Window *health_sleep_detail_card_create(HealthData *health_data) {
   const HealthDetailCardConfig config = {
     .daily_avg = card_data->daily_avg,
     .weekly_max = card_data->weekly_max,
-    .bg_color = BG_COLOR,
+    .bg_color = SLEEP_BG_COLOR,
     .num_zones = card_data->num_zones,
     .zones = card_data->zones,
     .header =
