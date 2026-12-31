@@ -79,6 +79,27 @@ static uint8_t s_current_brightness;
 static void light_timer_callback(struct pbl_work *work);
 static PBL_DELAYED_WORK_DEFINE(s_timer, light_timer_callback);
 
+//! Change the brightness gradually
+static bool s_smooth;
+#define SMOOTH_ON_MS     100U
+#define SMOOTH_CHANGE_MS 200U
+#define SMOOTH_OFF_MS    1500U
+#define SMOOTH_STEP_MS   20U
+
+//! Brightness to reach, the current one unless a ramp is running
+static uint8_t s_target_brightness;
+
+//! Gradual change to s_target_brightness. The ends are light outputs, see prv_get_output().
+static struct {
+  uint16_t from;
+  uint16_t to;
+  uint16_t output; //!< shown now
+  uint8_t step;
+  uint8_t num_steps; //!< 0 if not running
+} s_ramp;
+static void prv_ramp_callback(struct pbl_work *work);
+static PBL_DELAYED_WORK_DEFINE(s_ramp_timer, prv_ramp_callback);
+
 //! Refcount of the number of buttons that are currently pushed
 static int s_num_buttons_down;
 
@@ -600,6 +621,45 @@ void light_handle_clock_change(void) {
 }
 #endif
 
+//! Light that an intensity gives, in hundredths of a percent of what the hardware can do.
+//! The levels of the hardware are rounded up, so it can be more than the intensity asks for.
+static uint16_t prv_get_output(uint8_t intensity) {
+  const uint16_t scaled = intensity * (uint16_t)CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT;
+#ifdef CONFIG_BACKLIGHT
+  if (s_fine_levels) {
+    return prv_fine_intensity(intensity) * (uint16_t)CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT;
+  }
+  if (pbl_backlight_can_dither(BACKLIGHT)) {
+    const uint32_t level = pbl_backlight_get_level(BACKLIGHT, PBL_DIV_ROUND_UP(scaled, 100U));
+    return (uint16_t)(level * PBL_BACKLIGHT_DITHERED_MAX /
+                      pbl_backlight_get_level(BACKLIGHT, PBL_BACKLIGHT_BRIGHTNESS_MAX));
+  }
+#endif
+  return scaled;
+}
+
+#ifdef CONFIG_BACKLIGHT
+//! Show a step of a ramp, with levels in between even if they are disabled otherwise
+static int prv_show_output(uint16_t output) {
+  if (!pbl_backlight_can_dither(BACKLIGHT)) {
+    return pbl_backlight_set_brightness(BACKLIGHT, (uint8_t)PBL_DIV_ROUND_UP(output, 100U));
+  }
+  const uint16_t min = prv_fine_intensity(1U) * (uint16_t)CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT;
+  return pbl_backlight_set_dithered(BACKLIGHT, PBL_MAX(output, min));
+}
+#endif
+
+//! What the backlight shows for a step of a ramp. Steps with the same one look the same.
+static uint16_t prv_get_shown_level(uint16_t output) {
+#ifdef CONFIG_BACKLIGHT
+  if (pbl_backlight_can_dither(BACKLIGHT)) {
+    return pbl_backlight_get_dithered_level(BACKLIGHT, output);
+  }
+#endif
+  return PBL_DIV_ROUND_UP(output, 100U);
+}
+
+//! Use prv_set_brightness() or prv_ramp_to() instead, which end a running ramp
 static void prv_change_brightness(uint8_t new_brightness) {
   // Scale the 0-100% to the maximum value allowed in hardware
   uint8_t scaled_brightness =
@@ -630,10 +690,16 @@ static void prv_change_brightness(uint8_t new_brightness) {
   }
 #endif
 #ifdef CONFIG_BACKLIGHT
-  int ret = s_fine_levels ? pbl_backlight_set_dithered(
-                                BACKLIGHT, prv_fine_intensity(new_brightness) *
-                                               (uint16_t)CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT)
-                          : pbl_backlight_set_brightness(BACKLIGHT, scaled_brightness);
+  int ret;
+  if (s_ramp.num_steps != 0U) {
+    ret = prv_show_output(s_ramp.output);
+  } else if (s_fine_levels) {
+    ret = pbl_backlight_set_dithered(
+        BACKLIGHT,
+        prv_fine_intensity(new_brightness) * (uint16_t)CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT);
+  } else {
+    ret = pbl_backlight_set_brightness(BACKLIGHT, scaled_brightness);
+  }
 #else
   int ret = 0;
 #endif
@@ -662,6 +728,75 @@ static void prv_change_brightness(uint8_t new_brightness) {
   if (turning_on && ret != 0) {
     PBL_LOG_WRN("Could not turn the backlight on (%d)", ret);
   }
+}
+
+//! Change the brightness at once
+static void prv_set_brightness(uint8_t brightness) {
+  pbl_delayed_work_cancel(&s_ramp_timer);
+  s_ramp.num_steps = 0;
+  s_target_brightness = brightness;
+  prv_change_brightness(brightness);
+}
+
+static uint32_t prv_isqrt(uint32_t value) {
+  uint32_t root = 0;
+  for (uint32_t bit = 1U << 15; bit != 0U; bit >>= 1) {
+    if ((root + bit) * (root + bit) <= value) {
+      root += bit;
+    }
+  }
+  return root;
+}
+
+//! Output at a step of the ramp. The eye sees dim light change more, so its root changes evenly.
+static uint16_t prv_get_ramp_output(void) {
+  const uint32_t from = prv_isqrt(s_ramp.from * 100U);
+  const uint32_t to = prv_isqrt(s_ramp.to * 100U);
+  const uint32_t root =
+      (from * (s_ramp.num_steps - s_ramp.step) + to * s_ramp.step) / s_ramp.num_steps;
+  return (uint16_t)PBL_MAX(root * root / 100U, 1U);
+}
+
+static void prv_ramp_step(void) {
+  s_ramp.step++;
+  if (s_ramp.step >= s_ramp.num_steps) {
+    prv_set_brightness(s_target_brightness);
+    if (s_light_state == LIGHT_STATE_ON_FADING) {
+      prv_change_state(LIGHT_STATE_OFF);
+    }
+    return;
+  }
+  const uint16_t previous = (s_ramp.step == 1U) ? s_ramp.from : s_ramp.output;
+  s_ramp.output = prv_get_ramp_output();
+  if (prv_get_shown_level(s_ramp.output) != prv_get_shown_level(previous)) {
+    const uint32_t brightness =
+        PBL_DIV_ROUND_UP(s_ramp.output, CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT);
+    prv_change_brightness((uint8_t)PBL_MIN(brightness, 100U));
+  }
+  pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_ramp_timer, PBL_MSEC(SMOOTH_STEP_MS));
+}
+
+static void prv_ramp_callback(struct pbl_work *work) {
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  // It may have ended while this waited for the lock
+  if (s_ramp.num_steps != 0U) {
+    prv_ramp_step();
+  }
+  pbl_mutex_unlock(&s_mutex);
+}
+
+static bool prv_is_smooth(void) {
+  return s_smooth && !device_mode_is_low_power() && !low_power_is_active();
+}
+
+//! Change the brightness gradually, from what is shown now
+static void prv_ramp_to(uint8_t brightness, uint32_t duration_ms) {
+  s_ramp.from = (s_ramp.num_steps != 0U) ? s_ramp.output : prv_get_output(s_current_brightness);
+  s_ramp.to = prv_get_output(brightness);
+  s_ramp.step = 0;
+  s_ramp.num_steps = (uint8_t)(duration_ms / SMOOTH_STEP_MS);
+  s_target_brightness = brightness;
+  prv_ramp_step();
 }
 
 //! Hardware backlight level a given intensity would produce.
@@ -717,7 +852,7 @@ static void prv_change_state(BacklightState new_state) {
   BacklightState old_state = s_light_state;
   if ((new_state == LIGHT_STATE_ON || new_state == LIGHT_STATE_ON_TIMED) && prv_mode_is_dark()) {
     if (!prv_button_lights_dark_mode()) {
-      new_state = LIGHT_STATE_OFF;
+      new_state = prv_is_smooth() ? LIGHT_STATE_ON_FADING : LIGHT_STATE_OFF;
     } else if (s_num_buttons_down == 0) {
       // An app can't keep it on
       new_state = LIGHT_STATE_ON_TIMED;
@@ -727,6 +862,7 @@ static void prv_change_state(BacklightState new_state) {
 
   // Calculate the new brightness and reset any timers based on our state.
   uint8_t new_brightness = 0;
+  bool instant = (new_state == LIGHT_STATE_OFF) || !prv_is_smooth();
 
   switch (new_state) {
     case LIGHT_STATE_ON:
@@ -740,6 +876,14 @@ static void prv_change_state(BacklightState new_state) {
       pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_timer, PBL_MSEC(prv_timed_duration_ms()));
       break;
     case LIGHT_STATE_ON_FADING:
+      if (prv_is_smooth()) {
+        // The end of the ramp turns the state to off
+        pbl_delayed_work_cancel(&s_timer);
+        if (s_current_brightness == 0U) {
+          s_light_state = LIGHT_STATE_OFF;
+        }
+        break;
+      }
       // Build the fade ladder only when we first enter fading state. Pacing
       // is normalized to a full-intensity fade, so fades from dimmer levels
       // walk fewer rungs at the same rate and finish sooner.
@@ -769,6 +913,7 @@ static void prv_change_state(BacklightState new_state) {
 #ifdef CONFIG_ALS
   if (s_live.dark) {
     new_brightness = 0;
+    instant = true;
   }
 #endif
 
@@ -777,8 +922,16 @@ static void prv_change_state(BacklightState new_state) {
     s_button_lit = false;
   }
 
-  if (s_current_brightness != new_brightness) {
-    prv_change_brightness(new_brightness);
+  if (instant ? (s_current_brightness != new_brightness || s_ramp.num_steps != 0U)
+              : (s_target_brightness != new_brightness)) {
+    if (instant) {
+      prv_set_brightness(new_brightness);
+    } else if (new_state == LIGHT_STATE_ON_FADING) {
+      prv_ramp_to(new_brightness, SMOOTH_OFF_MS);
+    } else {
+      const bool was_lit = (s_current_brightness > 0U) && (old_state != LIGHT_STATE_ON_FADING);
+      prv_ramp_to(new_brightness, was_lit ? SMOOTH_CHANGE_MS : SMOOTH_ON_MS);
+    }
   } else if (new_state == LIGHT_STATE_ON || new_state == LIGHT_STATE_ON_TIMED) {
     // A user-initiated wake with unchanged brightness would otherwise
     // short-circuit. Re-apply the driver state so the hardware is brought back
@@ -795,6 +948,11 @@ static void prv_change_state(BacklightState new_state) {
   if (was_on != is_on) {
     pbl_wire_publish(&backlight_chan, (void *)(uintptr_t)is_on);
   }
+}
+
+//! Turn the light off, gradually if the user wants it
+static void prv_turn_off(void) {
+  prv_change_state(prv_is_smooth() ? LIGHT_STATE_ON_FADING : LIGHT_STATE_OFF);
 }
 
 static bool prv_light_allowed(void) {
@@ -819,6 +977,8 @@ void light_init(void) {
   s_light_state = LIGHT_STATE_OFF;
   s_covered_until = 0;
   s_current_brightness = 0;
+  s_target_brightness = 0;
+  s_ramp.num_steps = 0;
   s_num_buttons_down = 0;
   s_user_controlled_state = false;
   s_touch_holding = false;
@@ -983,7 +1143,7 @@ void light_set_lit_in_dark_modes(bool lit) {
   s_lit_in_dark_modes = lit;
   if (!lit && s_light_state != LIGHT_STATE_OFF &&
       ((prv_mode_is_dark() && !prv_button_lights_dark_mode()) || !backlight_is_enabled())) {
-    prv_change_state(LIGHT_STATE_OFF);
+    prv_turn_off();
   }
   pbl_mutex_unlock(&s_mutex);
 }
@@ -994,7 +1154,7 @@ void light_set_preview(uint8_t intensity) {
   s_preview = intensity;
   if (intensity == LIGHT_PREVIEW_OFF) {
     if (s_light_state != LIGHT_STATE_OFF && !s_user_controlled_state) {
-      prv_change_state(LIGHT_STATE_OFF);
+      prv_turn_off();
     }
   } else if (intensity != 0U) {
     if (s_backlight_allowed && !s_user_controlled_state) {
@@ -1013,14 +1173,17 @@ void light_set_preview(uint8_t intensity) {
 static void prv_live_relight(void) {
   s_live.dark = false;
   if (s_light_state == LIGHT_STATE_ON || s_light_state == LIGHT_STATE_ON_TIMED) {
-    prv_change_brightness(prv_backlight_get_intensity());
+    prv_set_brightness(prv_backlight_get_intensity());
   }
 }
 
 static void prv_live_measure(void) {
+  if (s_light_state == LIGHT_STATE_ON_FADING) {
+    prv_change_state(LIGHT_STATE_OFF);
+  }
   s_live.dark = true;
   if (s_current_brightness > 0U) {
-    prv_change_brightness(0);
+    prv_set_brightness(0);
   } else {
     s_live.changed_ticks = pbl_uptime_ticks();
   }
@@ -1131,6 +1294,16 @@ void light_set_low_levels(bool enable) {
   pbl_mutex_unlock(&s_mutex);
 }
 
+void light_set_smooth(bool enable) {
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  s_smooth = enable;
+  if (!enable && s_ramp.num_steps != 0U) {
+    s_ramp.step = s_ramp.num_steps;
+    prv_ramp_step();
+  }
+  pbl_mutex_unlock(&s_mutex);
+}
+
 uint8_t light_get_output_percent(uint8_t intensity) {
   const uint16_t max = prv_hw_level(100U, s_fine_levels);
   return max ? (uint8_t)((prv_hw_level(intensity, s_fine_levels) * 100U + max / 2U) / max) : 0U;
@@ -1226,7 +1399,12 @@ static void prv_enable(bool enable, bool allowed) {
   } else if (s_num_buttons_down == 0) {
     // reset the state if someone calls light_enable(false);
     // (unless there are buttons pressed, then leave the backlight on)
-    prv_change_state(LIGHT_STATE_OFF);
+    if (s_user_controlled_task == PebbleTask_Main) {
+      prv_turn_off();
+    } else {
+      // Apps may blink the light
+      prv_change_state(LIGHT_STATE_OFF);
+    }
   }
 
   pbl_mutex_unlock(&s_mutex);
@@ -1270,7 +1448,7 @@ void light_reset_user_controlled_by_task(PebbleTask task) {
     s_user_controlled_state = false;
 
     if (s_num_buttons_down == 0) {
-      prv_change_state(LIGHT_STATE_OFF);
+      prv_turn_off();
     }
   }
 
@@ -1356,7 +1534,7 @@ void light_toggle_enabled(void) {
   if (prv_light_allowed()) {
     prv_change_state(LIGHT_STATE_ON_TIMED);
   } else {
-    prv_change_state(LIGHT_STATE_OFF);
+    prv_turn_off();
   }
   pbl_mutex_unlock(&s_mutex);
 }
@@ -1368,7 +1546,7 @@ void light_toggle_ambient_sensor_enabled(void) {
   if (prv_light_allowed() && !prv_als_is_light()) {
     prv_change_state(LIGHT_STATE_ON_TIMED);
   } else {
-    prv_change_state(LIGHT_STATE_OFF);
+    prv_turn_off();
     // TODO: when the backlight has timed off or you're toggling from no ambient
     // (always light on buttons) to ambient, it turns on and immediately off if it's
     // bright out.
@@ -1416,7 +1594,7 @@ PBL_SYSCALL(void, sys_light_set_system_color) {
 extern BacklightBehaviour backlight_get_behaviour(void);
 
 uint8_t light_get_current_brightness_percent(void) {
-  return s_current_brightness;
+  return s_target_brightness;
 }
 
 bool light_is_on(void) {
@@ -1454,5 +1632,9 @@ PBL_ANALYTICS_COLLECTOR_DEFINE(prv_collect_backlight_stats);
 #if UNITTEST
 struct pbl_delayed_work *light_test_get_timer(void) {
   return &s_timer;
+}
+
+struct pbl_delayed_work *light_test_get_ramp_timer(void) {
+  return &s_ramp_timer;
 }
 #endif

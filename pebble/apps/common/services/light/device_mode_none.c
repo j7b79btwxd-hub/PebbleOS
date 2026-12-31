@@ -6,6 +6,10 @@
 #include <pebble/services/device_mode.h>
 #include <pebble/shell/prefs.h>
 
+bool device_mode_is_low_power(void) {
+  return false;
+}
+
 bool device_mode_allows_auto_light(void) {
   return true;
 }

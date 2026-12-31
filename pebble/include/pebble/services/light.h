@@ -235,6 +235,11 @@ void light_set_fine_levels(bool enable);
 //! movement.
 void light_set_low_levels(bool enable);
 
+//! Turn the light on quickly, off slowly, and go from a level to another, instead of at once. The
+//! steps use the fine levels even if they are disabled. Low power mode ignores it, and apps that
+//! turn the light off still do it at once.
+void light_set_smooth(bool enable);
+
 //! @internal
 //! Light the screen as the watch is held up, and keep it on until it is lowered. Lowering it turns
 //! the light off, unless a button or touch lit the screen: then that runs out first.
@@ -320,7 +325,8 @@ void light_allow(bool allowed);
  * @ingroup services_light
  * @brief Get the current backlight brightness.
  *
- * May differ from the configured brightness when dynamic backlight is enabled.
+ * May differ from the configured brightness when dynamic backlight is enabled. While it changes
+ * gradually, this is the brightness it will reach.
  *
  * @return Brightness in percent, 0-100.
  */
