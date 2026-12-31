@@ -32,6 +32,9 @@ struct pbl_touch_cst816_state {
   bool enabled;
   bool palm_down;
   bool palm_click_pending;
+  bool rest_time_pending;
+  uint8_t rest_time_s;      // Wanted, 0 for the chip's own
+  uint8_t chip_rest_time_s; // In use, 0 for the chip's own
 };
 /** @endcond */
 

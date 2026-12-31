@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <errno.h>
+
 #include <pbl/analytics/analytics.h>
 #include <pbl/drivers/input/touch.h>
 #include <pbl/input/input.h>
@@ -232,6 +234,13 @@ void touch_set_system_hold(bool held) {
   s_system_hold_subscribed = held;
   prv_update_sensor();
   pbl_mutex_unlock(&s_touch_mutex);
+}
+
+void touch_set_quick_rest(bool quick) {
+  const int ret = pbl_touch_set_rest_time(TOUCH, quick ? 1U : 2U);
+  if (ret != 0 && ret != -ENOTSUP) {
+    PBL_LOG_WRN("Touch: could not set the rest time (%d)", ret);
+  }
 }
 
 static void prv_put_touch_event(TouchEventType type, int16_t x, int16_t y) {

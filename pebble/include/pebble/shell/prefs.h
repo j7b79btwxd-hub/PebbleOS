@@ -107,7 +107,7 @@ uint32_t backlight_get_timeout_ms(void);
 void backlight_set_timeout_ms(uint32_t timeout_ms);
 
 // Button and touch presses
-#define DEFAULT_BACKLIGHT_MANUAL_TIMEOUT_MS 15000
+#define DEFAULT_BACKLIGHT_MANUAL_TIMEOUT_MS 10000
 uint32_t backlight_get_manual_timeout_ms(void);
 void backlight_set_manual_timeout_ms(uint32_t timeout_ms);
 
@@ -233,6 +233,10 @@ bool touch_is_globally_enabled(void);
 void touch_set_globally_enabled(bool enable);
 //! Apply the touch setting of the current mode. The preference above is the one of Normal.
 void touch_set_active(bool active);
+
+//! Experimental, see touch_set_quick_rest()
+bool touch_has_quick_rest(void);
+void touch_enable_quick_rest(bool enable);
 
 // Touch-navigation sub-pref, ANDed with the master "Touch" kill switch above
 // (touch_is_globally_enabled) for the SYSTEM experience: menus, notifications

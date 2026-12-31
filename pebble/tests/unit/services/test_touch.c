@@ -119,6 +119,13 @@ int pbl_touch_disable(const struct pbl_touch *touch) {
   return 0;
 }
 
+static uint8_t s_rest_time;
+
+int pbl_touch_set_rest_time(const struct pbl_touch *touch, uint8_t seconds) {
+  s_rest_time = seconds;
+  return 0;
+}
+
 // setup and teardown
 PBL_TEST_SETUP(touch) {
   prv_reset_event_count();
@@ -663,4 +670,11 @@ PBL_TEST(touch, event_abi_unchanged) {
   pbl_test_assert_eq(offsetof(TouchEvent, x), 2);
   pbl_test_assert_eq(offsetof(TouchEvent, y), 4);
   pbl_test_assert(sizeof(TouchEvent) <= 9);
+}
+
+PBL_TEST(touch, quick_rest) {
+  touch_set_quick_rest(true);
+  pbl_test_assert_eq(s_rest_time, 1);
+  touch_set_quick_rest(false);
+  pbl_test_assert_eq(s_rest_time, 2);
 }
