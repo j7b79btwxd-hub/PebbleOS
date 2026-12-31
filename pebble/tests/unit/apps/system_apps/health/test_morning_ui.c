@@ -124,6 +124,29 @@ PBL_TEST(morning_ui, render) {
   pbl_test_assert(!s_data);
 }
 
+PBL_TEST(morning_ui, render_evening) {
+  prv_show_night(12);
+  window_render(&s_data->window, &s_ctx.gcontext);
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
+  prv_hide(nullptr);
+}
+
+PBL_TEST(morning_ui, title) {
+  static const struct {
+    int start_hour;
+    const char *title;
+  } cases[] = {
+    // The night lasts 7 h 42 min
+    {23, "GOOD MORNING"}, {5, "GOOD AFTERNOON"}, {12, "GOOD EVENING"},
+    {15, "GOOD NIGHT"},   {18, "GOOD NIGHT"},
+  };
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(cases); i++) {
+    prv_show_night(cases[i].start_hour);
+    pbl_test_assert_str_eq(prv_get_title(), cases[i].title);
+    prv_hide(nullptr);
+  }
+}
+
 PBL_TEST(morning_ui, weather) {
   const time_t today = 1700006400 + PBL_SEC_PER_DAY;
   fake_rtc_init(0, today + 7 * PBL_SEC_PER_HOUR);
