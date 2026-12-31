@@ -2393,10 +2393,48 @@ AppInstallId quick_launch_combo_up_down_get_app(void) {
   return app_install_get_id_for_uuid(&s_quick_launch_combo_up_down.uuid);
 }
 
-void watchface_set_default_install_id(AppInstallId app_id) {
+static void prv_set_normal_watchface(AppInstallId app_id) {
   Uuid uuid;
   app_install_get_uuid_for_install_id(app_id, &uuid);
   prv_pref_set(PREF_KEY_DEFAULT_WATCHFACE, &uuid, sizeof(uuid));
+}
+
+//! @return INSTALL_ID_INVALID if it is not an installed watchface
+static AppInstallId prv_find_watchface(const Uuid *uuid) {
+  const AppInstallId app_id = app_install_get_id_for_uuid(uuid);
+  AppInstallEntry entry;
+  const bool found = app_id != INSTALL_ID_INVALID &&
+                     app_install_get_entry_for_install_id(app_id, &entry) &&
+                     app_install_entry_is_watchface(&entry);
+  return found ? app_id : INSTALL_ID_INVALID;
+}
+
+//! The watchface that the current mode shows does not work
+static void prv_drop_current_watchface(void) {
+  Uuid broken;
+  if (watchface_get_for_mode(device_mode_get()) == INSTALL_ID_INVALID ||
+      !device_mode_get_watchface(device_mode_get(), &broken)) {
+    broken = s_default_watchface;
+  }
+  for (DeviceMode mode = DeviceModeNormal + 1; mode < DeviceModeCount; mode++) {
+    Uuid uuid;
+    if (device_mode_get_watchface(mode, &uuid) && uuid_equal(&uuid, &broken)) {
+      device_mode_set_watchface(mode, nullptr);
+    }
+  }
+  if (uuid_equal(&s_default_watchface, &broken)) {
+    prv_set_normal_watchface(INSTALL_ID_INVALID);
+  }
+}
+
+void watchface_set_default_install_id(AppInstallId app_id) {
+  if (app_id == INSTALL_ID_INVALID) {
+    prv_drop_current_watchface();
+    return;
+  }
+  const DeviceMode mode = device_mode_get();
+  const bool follows = (watchface_get_for_mode(mode) == INSTALL_ID_INVALID);
+  watchface_set_for_mode(follows ? DeviceModeNormal : mode, app_id);
 }
 
 static bool prv_set_default_any_watchface_enumerate_callback(AppInstallEntry *entry, void *data) {
@@ -2404,19 +2442,37 @@ static bool prv_set_default_any_watchface_enumerate_callback(AppInstallEntry *en
     return true; // continue search
   }
 
-  watchface_set_default_install_id(entry->install_id);
+  prv_set_normal_watchface(entry->install_id);
   return false;
 }
 
-AppInstallId watchface_get_default_install_id(void) {
-  AppInstallId app_id = app_install_get_id_for_uuid(&s_default_watchface);
-  AppInstallEntry entry;
-  if (app_id == INSTALL_ID_INVALID || !app_install_get_entry_for_install_id(app_id, &entry) ||
-      !app_install_entry_is_watchface(&entry)) {
+AppInstallId watchface_get_for_mode(DeviceMode mode) {
+  if (mode != DeviceModeNormal) {
+    Uuid uuid;
+    return device_mode_get_watchface(mode, &uuid) ? prv_find_watchface(&uuid) : INSTALL_ID_INVALID;
+  }
+  AppInstallId app_id = prv_find_watchface(&s_default_watchface);
+  if (app_id == INSTALL_ID_INVALID) {
     app_install_enumerate_entries(prv_set_default_any_watchface_enumerate_callback, nullptr);
     app_id = app_install_get_id_for_uuid(&s_default_watchface);
   }
   return app_id;
+}
+
+void watchface_set_for_mode(DeviceMode mode, AppInstallId app_id) {
+  if (mode == DeviceModeNormal) {
+    prv_set_normal_watchface(app_id);
+    return;
+  }
+  Uuid uuid;
+  const bool found =
+      app_id != INSTALL_ID_INVALID && app_install_get_uuid_for_install_id(app_id, &uuid);
+  device_mode_set_watchface(mode, found ? &uuid : nullptr);
+}
+
+AppInstallId watchface_get_default_install_id(void) {
+  const AppInstallId app_id = watchface_get_for_mode(device_mode_get());
+  return (app_id != INSTALL_ID_INVALID) ? app_id : watchface_get_for_mode(DeviceModeNormal);
 }
 
 void system_theme_set_content_size(PreferredContentSize content_size) {

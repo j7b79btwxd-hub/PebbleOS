@@ -247,6 +247,7 @@ void shell_event_loop_init(void) {
   app_outbox_service_init();
   app_message_sender_init();
   watchface_init();
+  watchface_modes_init();
   timeline_peek_init();
   mic_banner_init();
   // Start activity tracking if enabled

@@ -351,6 +351,7 @@ uint32_t pbl_msgq_num_used(const struct pbl_msgq *q) {
 }
 
 FAKE_VOID_FUNC(watchface_set_default_install_id, AppInstallId);
+FAKE_VOID_FUNC(watchface_handle_picked, AppInstallId);
 
 void compositor_reset_app_framebuffer_ownership(void) {
 }
@@ -389,6 +390,7 @@ PBL_TEST_SETUP(app_manager) {
   RESET_FAKE(watchface_launch_default);
   RESET_FAKE(app_install_release_md);
   RESET_FAKE(watchface_set_default_install_id);
+  RESET_FAKE(watchface_handle_picked);
   s_borked_watchface_loads = false;
   s_app_installed = true;
   s_app_running = false;
