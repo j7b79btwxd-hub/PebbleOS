@@ -24,6 +24,9 @@ void PBL_WEAK light_set_fine_levels(bool enable) {
 void PBL_WEAK light_set_low_levels(bool enable) {
 }
 
+void PBL_WEAK light_set_smooth(bool enable) {
+}
+
 void PBL_WEAK light_handle_motion(void) {
 }
 

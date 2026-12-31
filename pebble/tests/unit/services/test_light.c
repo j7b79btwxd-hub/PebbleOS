@@ -17,6 +17,8 @@
 #include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 
+extern void sys_light_enable(bool enable);
+
 // Stubs
 ///////////////////////////////////////////////////////////
 
@@ -26,11 +28,14 @@ extern const uint32_t INACTIVE_LIGHT_TIMEOUT_MS;
 extern const uint32_t LIGHT_FADE_TIME_MS;
 // number of fade-out steps
 extern const uint8_t LIGHT_FADE_STEPS;
+// the time duration of a gradual turn off
+extern const uint32_t LIGHT_SMOOTH_OFF_MS;
 
 // Stubs
 ///////////////////////////////////////////////////////////
 
 extern struct pbl_delayed_work *light_test_get_timer(void);
+extern struct pbl_delayed_work *light_test_get_ramp_timer(void);
 
 static struct pbl_delayed_work *s_light_timer;
 
@@ -78,8 +83,10 @@ uint8_t pbl_backlight_get_level(const struct pbl_backlight *bl, uint8_t brightne
   return s_hw_levels ? PBL_DIV_ROUND_UP(brightness * s_hw_levels, 100U) : brightness;
 }
 
+static bool s_can_dither = true;
+
 bool pbl_backlight_can_dither(const struct pbl_backlight *bl) {
-  return true;
+  return s_can_dither;
 }
 
 //! Last dithered brightness, 0 if none
@@ -150,6 +157,11 @@ ModeCurve device_mode_get_curve(DeviceMode mode, const LightCurve **custom) {
   *custom = &s_custom_curve;
   return s_mode_curve;
 }
+static PebbleTask s_task;
+PebbleTask pebble_task_get_current(void) {
+  return s_task;
+}
+
 static bool s_mode_allows_button_light;
 bool device_mode_allows_button_light(void) {
   return s_mode_allows_button_light;
@@ -293,6 +305,11 @@ PBL_TEST_SETUP(light) {
 }
 
 PBL_TEST_TEARDOWN(light) {
+  light_set_smooth(false);
+  light_set_fine_levels(false);
+  s_can_dither = true;
+  s_task = PebbleTask_Main;
+  s_hw_levels = 0;
   s_backlight_brightness = 0;
   s_backlight_enabled = true;
   pbl_cron_deinit();
@@ -1079,4 +1096,153 @@ PBL_TEST(light, low_levels_can_be_disabled) {
   light_set_preview(0);
   light_set_fine_levels(false);
   s_hw_levels = 0;
+}
+
+//! Run the ramp to its end. Each step must go up, or down.
+//! @return How long it took
+static uint32_t prv_finish_ramp(const uint16_t *shown, bool up) {
+  struct pbl_delayed_work *ramp = light_test_get_ramp_timer();
+  uint32_t time_ms = 0;
+  uint16_t previous = *shown;
+  while (fake_work_is_scheduled(ramp)) {
+    time_ms += fake_work_timeout_ms(ramp);
+    fake_work_fire(ramp);
+    pbl_test_assert(up ? *shown >= previous : *shown <= previous);
+    previous = *shown;
+  }
+  return time_ms;
+}
+
+static void prv_start_smooth(void) {
+  s_hw_levels = 16;
+  light_set_fine_levels(true);
+  light_set_smooth(true);
+}
+
+PBL_TEST(light, smooth_on_change_and_off) {
+  prv_start_smooth();
+  light_enable_interaction(true);
+  pbl_test_assert(s_dithered > 0 && s_dithered < 2500);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 100);
+  pbl_test_assert(prv_finish_ramp(&s_dithered, true) <= 100);
+  pbl_test_assert_eq(s_dithered, 2500);
+
+  s_backlight_intensity = 20;
+  light_enable_interaction(true);
+  pbl_test_assert(s_dithered > 500);
+  pbl_test_assert(prv_finish_ramp(&s_dithered, false) <= 200);
+  pbl_test_assert_eq(s_dithered, 500);
+
+  // As slow from a dim level
+  fake_work_fire(s_light_timer);
+  pbl_test_assert(light_is_on());
+  pbl_test_assert(prv_finish_ramp(&s_dithered, false) >= LIGHT_SMOOTH_OFF_MS - 100);
+  pbl_test_assert_eq(s_dithered, 0);
+  pbl_test_assert(!light_is_on());
+  pbl_test_assert(!fake_work_is_scheduled(s_light_timer));
+  pbl_test_assert_eq(s_als_suspend_count, 0);
+}
+
+PBL_TEST(light, smooth_ramp_goes_on_after_the_same_request) {
+  prv_start_smooth();
+  light_button_pressed();
+  const uint16_t first = s_dithered;
+  light_button_released();
+  pbl_test_assert_eq(s_dithered, first);
+  prv_finish_ramp(&s_dithered, true);
+  pbl_test_assert_eq(s_dithered, 2500);
+  pbl_test_assert(fake_work_is_scheduled(s_light_timer));
+}
+
+PBL_TEST(light, smooth_off_can_be_interrupted) {
+  prv_start_smooth();
+  light_enable_interaction(true);
+  prv_finish_ramp(&s_dithered, true);
+  fake_work_fire(s_light_timer);
+  for (int i = 0; i < 30; i++) {
+    fake_work_fire(light_test_get_ramp_timer());
+  }
+  const uint16_t dimmed = s_dithered;
+  pbl_test_assert(dimmed < 2500);
+  // From there, not from the dark
+  light_button_pressed();
+  pbl_test_assert(s_dithered >= dimmed);
+  prv_finish_ramp(&s_dithered, true);
+  pbl_test_assert_eq(s_dithered, 2500);
+  pbl_test_assert(light_is_on());
+  light_button_released();
+}
+
+PBL_TEST(light, smooth_without_fine_levels_ends_on_a_hardware_level) {
+  s_hw_levels = 16;
+  light_set_smooth(true);
+  s_backlight_intensity = 30;
+  s_dithered = 0;
+  light_enable_interaction(true);
+  // 30% shows as level 2 of 16
+  pbl_test_assert(prv_finish_ramp(&s_dithered, true) <= 100);
+  pbl_test_assert(s_dithered > 700 && s_dithered < 1250);
+  pbl_test_assert_eq(s_backlight_brightness, 8);
+  fake_work_fire(s_light_timer);
+  prv_finish_ramp(&s_dithered, false);
+  pbl_test_assert_eq(s_backlight_brightness, 0);
+  pbl_test_assert(!light_is_on());
+}
+
+PBL_TEST(light, smooth_without_dithering) {
+  s_can_dither = false;
+  light_set_smooth(true);
+  light_enable_interaction(true);
+  pbl_test_assert(s_backlight_brightness > 0 && s_backlight_brightness < 25);
+  while (fake_work_is_scheduled(light_test_get_ramp_timer())) {
+    fake_work_fire(light_test_get_ramp_timer());
+  }
+  check_on_timed();
+}
+
+PBL_TEST(light, smooth_leaves_out_covering_and_apps) {
+  prv_start_smooth();
+  light_enable_interaction(true);
+  light_handle_cover();
+  pbl_test_assert_eq(s_dithered, 0);
+  pbl_test_assert(!light_is_on());
+  pbl_test_assert(!fake_work_is_scheduled(light_test_get_ramp_timer()));
+
+  // Apps may blink the light
+  s_task = PebbleTask_App;
+  sys_light_enable(true);
+  prv_finish_ramp(&s_dithered, true);
+  sys_light_enable(false);
+  pbl_test_assert_eq(s_dithered, 0);
+
+  // The system does not
+  s_task = PebbleTask_Main;
+  light_enable(true);
+  prv_finish_ramp(&s_dithered, true);
+  light_enable(false);
+  pbl_test_assert(s_dithered > 0);
+  prv_finish_ramp(&s_dithered, false);
+  pbl_test_assert_eq(s_dithered, 0);
+}
+
+PBL_TEST(light, live_ambient_ends_a_smooth_off) {
+  prv_start_smooth();
+  light_enable_interaction(true);
+  prv_finish_ramp(&s_dithered, true);
+  fake_work_fire(s_light_timer);
+  light_set_live_ambient(true);
+  pbl_test_assert_eq(s_dithered, 0);
+  pbl_test_assert(!light_is_on());
+  light_set_live_ambient(false);
+}
+
+PBL_TEST(light, smooth_off_starts_earlier) {
+  prv_start_smooth();
+  light_enable_interaction(true);
+  pbl_test_assert_eq(fake_work_timeout_ms(s_light_timer), 15000 - LIGHT_SMOOTH_OFF_MS / 2);
+  // Lowered: the time of automatic light
+  light_set_raised(false);
+  pbl_test_assert_eq(fake_work_timeout_ms(s_light_timer), 5000 - LIGHT_SMOOTH_OFF_MS / 2);
+  light_enable(false);
+  prv_finish_ramp(&s_dithered, false);
 }

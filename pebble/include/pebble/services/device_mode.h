@@ -7,7 +7,6 @@
 #include <stdint.h>
 
 #include <pebble/services/light_curve.h>
-
 //! The single mode the watch is in. Only one mode is active at a time.
 typedef enum {
   //! Nothing special. Stored as the default and set again on reboot.

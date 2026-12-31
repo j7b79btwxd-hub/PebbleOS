@@ -518,6 +518,12 @@ PBL_TEST(shell_prefs, touch_navigation_needs_both_prefs) {
 // Other prefs
 ///////////////////////////////////////////////////////////
 
+PBL_TEST(shell_prefs, smooth_brightness) {
+  pbl_test_assert(backlight_is_smooth());
+  backlight_set_smooth(false);
+  pbl_test_assert(!backlight_is_smooth());
+}
+
 PBL_TEST(shell_prefs, simple_flags) {
   display_orientation_set_left(true);
   pbl_test_assert(display_orientation_is_left());
