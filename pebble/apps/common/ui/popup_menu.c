@@ -5,9 +5,11 @@
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/graphics/ui/menu_layer.h>
+#include <pebble/graphics/ui/menu_layer_private.h>
 #include <pebble/graphics/ui/window.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/shell/prefs.h>
+#include <pebble/shell/system_theme.h>
 #include <pebble/ui/app_window_stack.h>
 #include <pebble/ui/menu_groups.h>
 #include <pebble/ui/popup_frame.h>
@@ -17,6 +19,10 @@
 //! A row with less room than this is at the round edge, scrolling in or out
 #define MIN_TEXT_W 60
 #define TEXT_PAD   PBL_IF_ROUND_ELSE(12, 10)
+//! As in other lists
+#define STEP_REPEAT_MS 100
+#define DOT_R          4
+#define DOT_GAP        6
 
 typedef struct PopupMenu {
   Window window;
@@ -24,9 +30,10 @@ typedef struct PopupMenu {
   MenuLayer menu_layer;
   uint16_t num_items;
   uint16_t selected; //!< at first
+  int8_t step;       //!< a button moves the selection: -1 up, 1 down
   const PopupMenuConfig *config;
   void *context;
-  ClickConfigProvider list_clicks; //!< of the list, which Back is added to
+  ClickConfigProvider list_clicks; //!< of the list, for Select
   void *list_clicks_context;
 } PopupMenu;
 
@@ -41,6 +48,20 @@ static MenuGroups prv_get_groups(const PopupMenu *menu) {
 static uint16_t prv_get_item(const PopupMenu *menu, MenuIndex index) {
   const MenuGroups groups = prv_get_groups(menu);
   return menu_groups_get_item(&groups, index);
+}
+
+static bool prv_is_overridden(const PopupMenu *menu, uint16_t item) {
+  return menu->config->is_overridden && menu->config->is_overridden(item, menu->context);
+}
+
+//! @return The nearest item from here on that can be selected, or the number of items
+static uint16_t prv_skip_overridden(const PopupMenu *menu, uint16_t item, int8_t step) {
+  const uint16_t num_items = prv_get_groups(menu).num_items;
+  while (item < num_items && prv_is_overridden(menu, item)) {
+    // Wraps around past the first one
+    item += step;
+  }
+  return PBL_MIN(item, num_items);
 }
 
 static uint16_t prv_num_sections([[maybe_unused]] MenuLayer *menu_layer, void *context) {
@@ -91,6 +112,11 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
     return;
   }
   const uint16_t item = prv_get_item(menu, *cell_index);
+  const bool overridden = prv_is_overridden(menu, item);
+  if (overridden) {
+    graphics_context_set_text_color(ctx,
+                                    system_theme_is_dark_mode() ? GColorLightGray : GColorDarkGray);
+  }
   if (menu->config->get_value) {
     const char *value = menu->config->get_value(item, menu->context);
     const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
@@ -100,9 +126,19 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
                        GTextAlignmentRight, nullptr);
     text.size.w -= size.w + 6;
   }
-  graphics_draw_text(ctx, menu->config->get_label(item, menu->context),
-                     fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD), text,
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+  const char *label = menu->config->get_label(item, menu->context);
+  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  if (overridden) {
+    text.size.w -= DOT_GAP + 2 * DOT_R;
+    const GSize size = graphics_text_layout_get_max_used_size(
+        ctx, label, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+    graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(GColorYellow, GColorLightGray));
+    graphics_fill_circle(
+        ctx, GPoint(text.origin.x + size.w + DOT_GAP + DOT_R, cell_layer->bounds.size.h / 2),
+        DOT_R);
+  }
+  graphics_draw_text(ctx, label, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft,
+                     nullptr);
 }
 
 static void prv_draw_header(GContext *ctx, const Layer *cell_layer, uint16_t section_index,
@@ -129,7 +165,11 @@ static void prv_reload(PopupMenu *menu) {
 static void prv_select([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_index,
                        void *context) {
   PopupMenu *menu = context;
-  if (!menu->config->select(prv_get_item(menu, *cell_index), menu->context)) {
+  const uint16_t item = prv_get_item(menu, *cell_index);
+  if (prv_is_overridden(menu, item)) {
+    return;
+  }
+  if (!menu->config->select(item, menu->context)) {
     prv_reload(menu);
     return;
   }
@@ -152,8 +192,33 @@ static void prv_update_accent(PopupMenu *menu, uint16_t index) {
 }
 
 static void prv_selection_will_change([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *new_index,
-                                      [[maybe_unused]] MenuIndex old_index, void *context) {
-  prv_update_accent(context, prv_get_item(context, *new_index));
+                                      MenuIndex old_index, void *context) {
+  PopupMenu *menu = context;
+  uint16_t item = prv_get_item(menu, *new_index);
+  if (prv_is_overridden(menu, item)) {
+    // A finger leaves the selection where it is, a button goes on to the next item
+    const MenuGroups groups = prv_get_groups(menu);
+    item = menu->step ? prv_skip_overridden(menu, item, menu->step) : groups.num_items;
+    *new_index = (item < groups.num_items) ? menu_groups_get_index(&groups, item) : old_index;
+    if (item == groups.num_items) {
+      return;
+    }
+  }
+  prv_update_accent(menu, item);
+}
+
+static void prv_up(ClickRecognizerRef recognizer, void *context) {
+  PopupMenu *menu = context;
+  menu->step = -1;
+  menu_up_click_handler(recognizer, &menu->menu_layer);
+  menu->step = 0;
+}
+
+static void prv_down(ClickRecognizerRef recognizer, void *context) {
+  PopupMenu *menu = context;
+  menu->step = 1;
+  menu_down_click_handler(recognizer, &menu->menu_layer);
+  menu->step = 0;
 }
 
 static void prv_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
@@ -166,9 +231,11 @@ static void prv_back([[maybe_unused]] ClickRecognizerRef recognizer, void *conte
 static void prv_click_config(void *context) {
   PopupMenu *menu = context;
   menu->list_clicks(menu->list_clicks_context);
-  window_set_click_context(BUTTON_ID_UP, menu->list_clicks_context);
-  window_set_click_context(BUTTON_ID_DOWN, menu->list_clicks_context);
-  window_single_click_subscribe(BUTTON_ID_BACK, prv_back);
+  window_single_repeating_click_subscribe(BUTTON_ID_UP, STEP_REPEAT_MS, prv_up);
+  window_single_repeating_click_subscribe(BUTTON_ID_DOWN, STEP_REPEAT_MS, prv_down);
+  if (menu->config->can_close) {
+    window_single_click_subscribe(BUTTON_ID_BACK, prv_back);
+  }
 }
 
 static void prv_appear(Window *window) {
@@ -197,6 +264,10 @@ static void prv_load(Window *window) {
                              .select_click = prv_select,
                              .selection_will_change = prv_selection_will_change,
                            });
+  const uint16_t selected = prv_skip_overridden(menu, menu->selected, 1 /* step */);
+  if (selected < prv_get_groups(menu).num_items) {
+    menu->selected = selected;
+  }
   if (menu->selected > 0) {
     const MenuGroups groups = prv_get_groups(menu);
     menu_layer_set_selected_index(&menu->menu_layer, menu_groups_get_index(&groups, menu->selected),
@@ -204,12 +275,10 @@ static void prv_load(Window *window) {
   }
   prv_update_accent(menu, menu->selected);
   menu_layer_set_click_config_onto_window(&menu->menu_layer, window);
-  if (menu->config->can_close) {
-    menu->list_clicks = window->click_config_provider;
-    menu->list_clicks_context = window->click_config_context;
-    window_set_overrides_back_button(window, true);
-    window_set_click_config_provider_with_context(window, prv_click_config, menu);
-  }
+  menu->list_clicks = window->click_config_provider;
+  menu->list_clicks_context = window->click_config_context;
+  window_set_overrides_back_button(window, menu->config->can_close != nullptr);
+  window_set_click_config_provider_with_context(window, prv_click_config, menu);
   layer_add_child(root, menu_layer_get_layer(&menu->menu_layer));
 
   layer_add_child(root, &menu->frame.front);

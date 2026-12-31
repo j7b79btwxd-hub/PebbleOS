@@ -567,7 +567,7 @@ static void prv_change_page(bool next, [[maybe_unused]] void *context) {
 //! A press on the line needs no box, as the name is there
 static void prv_page_slid(bool next, [[maybe_unused]] void *context) {
   LauncherAppWindowData *data = app_state_get_user_data();
-  title_box_show(&data->order_box, prv_order_name(prv_get_order(data, next)));
+  title_box_show(&data->order_box, prv_order_name(prv_get_order(data, next)), nullptr);
 }
 
 static void prv_next_order([[maybe_unused]] void *context) {
