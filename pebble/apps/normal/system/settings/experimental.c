@@ -3,6 +3,7 @@
 
 #include "experimental.h"
 
+#include "touch_test.h"
 #include "window.h"
 
 #ifdef CONFIG_SETTINGS_EXPERIMENTAL
@@ -17,9 +18,10 @@
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/ui.h>
 
-//! A feature that can be turned on or off. To add one, add it to s_features.
+//! A feature that can be turned on or off, or a screen. To add one, add it to s_features.
 typedef struct {
   const char *title;
+  void (*open)(void); //!< Opens a screen, which has no state. NULL for the others.
   bool (*get)(void);
   void (*set)(bool enabled);
   bool (*is_visible)(void); //!< NULL if always
@@ -68,6 +70,20 @@ static const Feature s_features[] = {
     .is_visible = prv_can_set_low_levels,
   },
 #endif
+#ifdef CONFIG_TOUCH
+  {
+    /// Settings item: the touch sensor saves power 1 second after a touch, instead of 2
+    .title = pbl_i18n_noop("Quick Touch Rest"),
+    .get = touch_has_quick_rest,
+    .set = touch_enable_quick_rest,
+    .is_visible = touch_is_globally_enabled,
+  },
+  {
+    .title = pbl_i18n_noop("Touch Test"),
+    .open = settings_touch_test_push,
+    .is_visible = touch_is_globally_enabled,
+  },
+#endif
 };
 
 static bool prv_is_visible(const Feature *feature) {
@@ -96,6 +112,10 @@ static uint16_t prv_num_rows_cb(SettingsCallbacks *context) {
 static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Layer *cell_layer,
                             uint16_t row, bool selected) {
   const Feature *feature = prv_get_feature(row);
+  if (feature->open != nullptr) {
+    menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(feature->title, context), nullptr, nullptr);
+    return;
+  }
   const char *state = pbl_i18n_noop("On");
   if (!feature->get()) {
     state = pbl_i18n_noop("Off");
@@ -108,6 +128,10 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
 
 static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
   const Feature *feature = prv_get_feature(row);
+  if (feature->open != nullptr) {
+    feature->open();
+    return;
+  }
   feature->set(!feature->get());
   // Others may appear or disappear
   settings_menu_reload_data(SettingsMenuItemExperimental);
