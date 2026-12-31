@@ -19,6 +19,7 @@
 #include <pebble/services/notifications/alerts_preferences_private.h>
 #include <pebble/services/notifications/alerts_private.h>
 #include <pebble/services/timeline/notification_layout.h>
+#include <pebble/shell/prefs.h>
 #include <pebble/ui/app_window_stack.h>
 #include <pebble/ui/option_menu_window.h>
 #include <pebble/ui/ui.h>
@@ -41,6 +42,9 @@ enum NotificationsItem {
   NotificationsItemVibeDelay,
   NotificationsItemGroupBySender,
   NotificationsItemStatusBarStyle,
+#ifdef CONFIG_SERVICE_WRIST_FLICK
+  NotificationsItemWristFlick,
+#endif
   NotificationsItem_Count,
 };
 
@@ -389,6 +393,14 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
       subtitle = s_status_bar_style_labels[prv_status_bar_style_get_selection_index()];
       break;
     }
+#ifdef CONFIG_SERVICE_WRIST_FLICK
+    case NotificationsItemWristFlick: {
+      /// Settings item: a quick turn of the wrist closes a notification or silences a call
+      title = pbl_i18n_noop("Flick to Dismiss");
+      subtitle = shell_prefs_get_wrist_flick() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
+      break;
+    }
+#endif
     default:
       pbl_panic();
   }
@@ -430,6 +442,11 @@ static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
     case NotificationsItemStatusBarStyle:
       prv_status_bar_style_menu_push(data);
       break;
+#ifdef CONFIG_SERVICE_WRIST_FLICK
+    case NotificationsItemWristFlick:
+      shell_prefs_set_wrist_flick(!shell_prefs_get_wrist_flick());
+      break;
+#endif
     default:
       pbl_panic();
   }
