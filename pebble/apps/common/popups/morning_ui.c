@@ -15,7 +15,6 @@
 #include <pebble/popups/morning_ui.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_manager.h>
-#include <pebble/services/activity/health_util.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/lock.h>
 #include <pebble/services/time.h>
@@ -33,45 +32,52 @@
 
 #ifdef SLEEP_CHART_LARGE
 //! Of the sky, down to the horizon
-#define SKY_H       PBL_IF_ROUND_ELSE(46, 32)
+#define SKY_H       PBL_IF_ROUND_ELSE(52, 42)
 #define TITLE_FONT  FONT_KEY_GOTHIC_28_BOLD
 #define TITLE_H     30
 #define TITLE_DY    4
+#define TIMES_DY    4
 #define TEXT_FONT   FONT_KEY_GOTHIC_18_BOLD
+#define TIMES_FONT  FONT_KEY_GOTHIC_18
 #define TEXT_H      20
 #define CHART_H     60
 #define BUTTON_FONT FONT_KEY_GOTHIC_18_BOLD
 #define BUTTON_H    34
 #define BUTTON_DY   5
 #define GAP         6
-#define SUN_R       10
-#define SUN_RAY     5
+#define SUN_R       PBL_IF_ROUND_ELSE(22, 20)
+#define SUN_RAY     PBL_IF_ROUND_ELSE(8, 7)
+#define MOON_R      PBL_IF_ROUND_ELSE(17, 16)
 /// Button for a user who did not get up yet
 #define IN_BED_LABEL "Still in bed"
 #else
-#define SKY_H        26
+#define SKY_H        31
 #define TITLE_FONT   FONT_KEY_GOTHIC_18_BOLD
 #define TITLE_H      20
 #define TITLE_DY     2
+#define TIMES_DY     2
 #define TEXT_FONT    FONT_KEY_GOTHIC_14_BOLD
+#define TIMES_FONT   FONT_KEY_GOTHIC_14
 #define TEXT_H       16
 #define CHART_H      48
 #define BUTTON_FONT  FONT_KEY_GOTHIC_14_BOLD
 #define BUTTON_H     26
 #define BUTTON_DY    3
 #define GAP          4
-#define SUN_R        8
-#define SUN_RAY      4
+#define SUN_R        15
+#define SUN_RAY      5
+#define MOON_R       12
 #define IN_BED_LABEL "In bed"
 #endif
 #define MARGIN 8
 #define CORNER 4
 //! From the sun to its rays
-#define SUN_GAP 3
+#define SUN_GAP 4
 //! Below the content, where a round display is too narrow for text
 #define BOTTOM_H PBL_IF_ROUND_ELSE(12, 0)
 
-#define SKY_COLOR PBL_IF_COLOR_ELSE(GColorCobaltBlue, GColorWhite)
+#define DAY_SKY_COLOR   PBL_IF_COLOR_ELSE(GColorPictonBlue, GColorWhite)
+#define NIGHT_SKY_COLOR PBL_IF_COLOR_ELSE(GColorCobaltBlue, GColorWhite)
 
 #define MORNING_START_HOUR   4
 #define AFTERNOON_START_HOUR 12
@@ -124,14 +130,13 @@ typedef struct {
 
 //! Spread the content evenly under the sky
 static MorningLayout prv_get_layout(const GRect *bounds) {
-  const int16_t gap = (bounds->size.h -
-                       (SKY_H + TITLE_H + CHART_H + SLEEP_TIMES_H + BUTTON_H + TEXT_H + BOTTOM_H)) /
-                      5;
+  const int16_t gap =
+      (bounds->size.h - (SKY_H + TITLE_H + CHART_H + TEXT_H + BUTTON_H + TEXT_H + BOTTOM_H)) / 5;
   MorningLayout layout;
   layout.title_y = SKY_H + gap / 2;
   layout.chart_y = layout.title_y + TITLE_H + gap;
   layout.times_y = layout.chart_y + CHART_H + gap;
-  layout.buttons_y = layout.times_y + SLEEP_TIMES_H + gap;
+  layout.buttons_y = layout.times_y + TEXT_H + gap;
   layout.duration_y = layout.buttons_y + BUTTON_H + gap;
   return layout;
 }
@@ -153,20 +158,25 @@ static int prv_get_hour(void) {
   return time_util_get_minute_of_day(s_data->summary->end_utc) / PBL_MIN_PER_HOUR;
 }
 
+static bool prv_is_day(void) {
+  const int hour = prv_get_hour();
+  return hour >= MORNING_START_HOUR && hour < EVENING_START_HOUR;
+}
+
 static const char *prv_get_title(void) {
   const int hour = prv_get_hour();
   if (hour < MORNING_START_HOUR || hour >= NIGHT_START_HOUR) {
     /// Title of the screen shown when a sleep ends during the night
-    return pbl_i18n_noop("GOOD NIGHT");
+    return pbl_i18n_noop("Good night");
   } else if (hour < AFTERNOON_START_HOUR) {
     /// Title of the screen shown when a sleep ends in the morning
-    return pbl_i18n_noop("GOOD MORNING");
+    return pbl_i18n_noop("Good morning");
   } else if (hour < EVENING_START_HOUR) {
     /// Title of the screen shown when a sleep ends in the afternoon
-    return pbl_i18n_noop("GOOD AFTERNOON");
+    return pbl_i18n_noop("Good afternoon");
   }
   /// Title of the screen shown when a sleep ends in the evening
-  return pbl_i18n_noop("GOOD EVENING");
+  return pbl_i18n_noop("Good evening");
 }
 
 static void prv_draw_text(GContext *ctx, const char *text, const char *font, GRect rect) {
@@ -177,9 +187,9 @@ static void prv_draw_text(GContext *ctx, const char *text, const char *font, GRe
 //! Draw a crescent
 static void prv_draw_moon(GContext *ctx, GPoint center) {
   graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(GColorPastelYellow, GColorBlack));
-  graphics_fill_circle(ctx, center, SUN_R);
-  graphics_context_set_fill_color(ctx, SKY_COLOR);
-  graphics_fill_circle(ctx, GPoint(center.x + SUN_R / 2, center.y - SUN_R / 3), SUN_R - 1);
+  graphics_fill_circle(ctx, center, MOON_R);
+  graphics_context_set_fill_color(ctx, NIGHT_SKY_COLOR);
+  graphics_fill_circle(ctx, GPoint(center.x + MOON_R / 2, center.y - MOON_R / 3), MOON_R - 1);
 }
 
 //! Draw a sun, whose lower half gets hidden by the ground
@@ -220,7 +230,7 @@ static void prv_draw_weather(GContext *ctx, const GRect *bounds, int16_t bottom)
                     .w;
   const int16_t gap = text[0] ? GAP : 0;
   const int16_t x = (bounds->size.w - icon.w - gap - rect.size.w) / 2;
-  const GColor color = gcolor_legible_over(SKY_COLOR);
+  const GColor color = prv_is_day() ? GColorBlack : gcolor_legible_over(NIGHT_SKY_COLOR);
   kino_reel_draw_tinted(s_data->weather_icon, ctx, GPoint(x, bottom - icon.h), color);
   // The icon leaves its own width
   graphics_context_set_stroke_width(ctx, 1);
@@ -232,14 +242,13 @@ static void prv_draw_weather(GContext *ctx, const GRect *bounds, int16_t bottom)
 static void prv_draw_button(GContext *ctx, const GRect *bounds, Button button, const char *label) {
   const bool focused = s_data->focus == button;
   GRect rect = prv_button_rect(bounds, button);
-  const GColor fill = focused ? shell_prefs_get_theme_highlight_color()
-                              : PBL_IF_COLOR_ELSE(GColorDarkGray, GColorWhite);
+  const GColor fill = focused ? shell_prefs_get_theme_highlight_color() : SLEEP_BG_COLOR;
   graphics_context_set_fill_color(ctx, fill);
   graphics_fill_round_rect(ctx, &rect, CORNER, GCornersAll);
-#if PBL_BW
-  graphics_context_set_stroke_color(ctx, GColorBlack);
-  graphics_draw_round_rect(ctx, &rect, CORNER);
-#endif
+  if (!focused) {
+    graphics_context_set_stroke_color(ctx, PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack));
+    graphics_draw_round_rect(ctx, &rect, CORNER);
+  }
   graphics_context_set_text_color(ctx, gcolor_legible_over(fill));
   rect.origin.y += BUTTON_DY;
   rect.size.h -= BUTTON_DY;
@@ -247,15 +256,16 @@ static void prv_draw_button(GContext *ctx, const GRect *bounds, Button button, c
 }
 
 static void prv_draw_sky(GContext *ctx, const GRect *bounds) {
-  graphics_context_set_fill_color(ctx, SKY_COLOR);
+  const bool is_day = prv_is_day();
+  graphics_context_set_fill_color(ctx, is_day ? DAY_SKY_COLOR : NIGHT_SKY_COLOR);
   graphics_fill_rect(ctx, &GRect(0, 0, bounds->size.w, SKY_H));
-  const int hour = prv_get_hour();
   if (s_data->weather_icon) {
     prv_draw_weather(ctx, bounds, SKY_H - PBL_IF_ROUND_ELSE(4, (SKY_H - 24) / 2));
-  } else if (hour >= MORNING_START_HOUR && hour < EVENING_START_HOUR) {
+  } else if (is_day) {
     prv_draw_sun(ctx, GPoint(bounds->size.w / 2, SKY_H));
   } else {
-    prv_draw_moon(ctx, GPoint(bounds->size.w / 2, SKY_H - SUN_R - 3));
+    prv_draw_moon(ctx,
+                  GPoint(bounds->size.w / 2, PBL_IF_ROUND_ELSE(SKY_H - MOON_R - 5, SKY_H / 2)));
   }
 
   graphics_context_set_fill_color(ctx, SLEEP_BG_COLOR);
@@ -263,6 +273,13 @@ static void prv_draw_sky(GContext *ctx, const GRect *bounds) {
 #if PBL_BW
   graphics_context_set_stroke_color(ctx, GColorBlack);
   graphics_draw_line(ctx, GPoint(0, SKY_H), GPoint(bounds->size.w - 1, SKY_H));
+#else
+  if (is_day && !s_data->weather_icon) {
+    // The sun shines on the horizon
+    const int16_t half_w = SUN_R + SUN_GAP + SUN_RAY;
+    graphics_context_set_fill_color(ctx, GColorChromeYellow);
+    graphics_fill_rect(ctx, &GRect(bounds->size.w / 2 - half_w, SKY_H, 2 * half_w + 1, 2));
+  }
 #endif
 }
 
@@ -277,19 +294,18 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
                 prv_row(bounds, layout.title_y - TITLE_DY, TITLE_H));
 
   const GRect chart = prv_row(bounds, layout.chart_y, CHART_H);
-  sleep_chart_draw(ctx, &chart, summary->sessions, summary->num_sessions, true /* show_durations */,
+  sleep_chart_draw(ctx, &chart, summary->sessions, summary->num_sessions, true /* compact */,
                    s_data);
 
-  const GRect times = prv_row(bounds, layout.times_y, SLEEP_TIMES_H);
+  const GRect times = prv_row(bounds, layout.times_y - TIMES_DY, TEXT_H);
   sleep_chart_draw_times(ctx, &times, prv_second_of_day(summary->start_utc),
-                         prv_second_of_day(summary->end_utc));
+                         prv_second_of_day(summary->end_utc), fonts_get_system_font(TIMES_FONT));
 
   char duration[16];
-  health_util_format_hours_and_minutes(duration, sizeof(duration),
-                                       summary->total_min * PBL_SEC_PER_MIN, s_data);
+  sleep_chart_format_duration(duration, sizeof(duration), summary->total_min, s_data);
   char text[40];
-  /// How long the user slept, e.g. SLEPT 7H 42M
-  snprintf(text, sizeof(text), pbl_i18n_get("SLEPT %s", s_data), duration);
+  /// How long the user slept, e.g. Slept 7h 42m
+  snprintf(text, sizeof(text), pbl_i18n_get("Slept %s", s_data), duration);
   graphics_context_set_text_color(ctx, gcolor_legible_over(SLEEP_BG_COLOR));
   prv_draw_text(ctx, text, TEXT_FONT, prv_row(bounds, layout.duration_y, TEXT_H));
 

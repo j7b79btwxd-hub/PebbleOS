@@ -137,8 +137,8 @@ PBL_TEST(morning_ui, title) {
     const char *title;
   } cases[] = {
     // The night lasts 7 h 42 min
-    {23, "GOOD MORNING"}, {5, "GOOD AFTERNOON"}, {12, "GOOD EVENING"},
-    {15, "GOOD NIGHT"},   {18, "GOOD NIGHT"},
+    {23, "Good morning"}, {5, "Good afternoon"}, {12, "Good evening"},
+    {15, "Good night"},   {18, "Good night"},
   };
   for (size_t i = 0; i < PBL_ARRAY_SIZE(cases); i++) {
     prv_show_night(cases[i].start_hour);
@@ -176,6 +176,23 @@ PBL_TEST(morning_ui, weather) {
   pbl_test_assert(s_data->weather_icon);
   pbl_test_assert_eq(s_data->temp_low, 5);
   pbl_test_assert_eq(s_data->temp_high, 9);
+  prv_hide(nullptr);
+  s_forecast = nullptr;
+}
+
+PBL_TEST(morning_ui, weather_evening) {
+  const time_t today = 1700006400;
+  fake_rtc_init(0, today + 20 * PBL_SEC_PER_HOUR);
+  WeatherLocationForecast forecast = {
+    .time_updated_utc = today,
+    .today_weather_type = WeatherType_LightRain,
+    .today_low = 5,
+    .today_high = 9,
+  };
+  s_forecast = &forecast;
+  prv_show_night(12);
+  window_render(&s_data->window, &s_ctx.gcontext);
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
   prv_hide(nullptr);
   s_forecast = nullptr;
 }

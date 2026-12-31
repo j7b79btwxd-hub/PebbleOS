@@ -9,7 +9,6 @@
 #include <pbl/util/units.h>
 
 #include <pebble/applib/graphics/fonts.h>
-#include <pebble/services/activity/health_util.h>
 #include <pebble/services/clock.h>
 #include <pebble/ui/sleep_chart.h>
 
@@ -87,6 +86,7 @@ static void prv_format_session(char *buffer, size_t buffer_size, int32_t sleep_s
 typedef struct Hypnogram {
   GRect plot;
   int16_t lane_h;
+  int16_t bar_h;
   SleepNight night;
 } Hypnogram;
 
@@ -101,8 +101,9 @@ static void prv_fill_stage(GContext *ctx, const Hypnogram *hypnogram, SleepStage
                            time_t start, time_t end, GColor color) {
   const int16_t x0 = prv_time_to_x(hypnogram, start);
   const int16_t x1 = PBL_MAX(prv_time_to_x(hypnogram, end), x0 + 1);
-  const GRect rect = GRect(x0, hypnogram->plot.origin.y + (stage * hypnogram->lane_h) + 1, x1 - x0,
-                           hypnogram->lane_h - 2);
+  const int16_t dy = (hypnogram->lane_h - hypnogram->bar_h) / 2;
+  const GRect rect = GRect(x0, hypnogram->plot.origin.y + (stage * hypnogram->lane_h) + dy, x1 - x0,
+                           hypnogram->bar_h);
   graphics_context_set_fill_color(ctx, color);
   graphics_fill_rect(ctx, &rect);
 #if PBL_BW
@@ -123,6 +124,17 @@ static void prv_draw_guide(GContext *ctx, const Hypnogram *hypnogram, SleepStage
   const int16_t first_x = x0 + ((3 - ((x0 - hypnogram->plot.origin.x) % 3)) % 3);
   for (int16_t x = first_x; x < x1; x += 3) {
     graphics_draw_pixel(ctx, GPoint(x, y));
+  }
+}
+
+void sleep_chart_format_duration(char *buffer, size_t size, int minutes, void *i18n_owner) {
+  const int hours = minutes / PBL_MIN_PER_HOUR;
+  if (hours > 0) {
+    /// A duration in hours and minutes, e.g. 7h 30m
+    snprintf(buffer, size, pbl_i18n_get("%dh %dm", i18n_owner), hours, minutes % PBL_MIN_PER_HOUR);
+  } else {
+    /// A duration in minutes, e.g. 30m
+    snprintf(buffer, size, pbl_i18n_get("%dm", i18n_owner), minutes);
   }
 }
 
@@ -150,8 +162,7 @@ static void prv_draw_durations(GContext *ctx, const GRect *rect, const ActivityS
   };
   for (int stage = 0; stage < SleepStageCount; stage++) {
     char text[16];
-    health_util_format_hours_and_minutes(text, sizeof(text),
-                                         PBL_MAX(minutes[stage], 0) * PBL_SEC_PER_MIN, i18n_owner);
+    sleep_chart_format_duration(text, sizeof(text), PBL_MAX(minutes[stage], 0), i18n_owner);
     graphics_draw_text(
         ctx, text, fonts_get_system_font(FONT_KEY_GOTHIC_14),
         prv_lane_text_rect(rect, stage, grect_get_max_x(rect) - DURATION_W, DURATION_W),
@@ -160,13 +171,14 @@ static void prv_draw_durations(GContext *ctx, const GRect *rect, const ActivityS
 }
 
 void sleep_chart_draw(GContext *ctx, const GRect *rect, const ActivitySession *sessions,
-                      int num_sessions, bool show_durations, void *i18n_owner) {
+                      int num_sessions, bool compact, void *i18n_owner) {
   const GColor fg = gcolor_legible_over(SLEEP_BG_COLOR);
   Hypnogram hypnogram = {
     .plot = GRect(rect->origin.x + LANE_LABEL_W, rect->origin.y,
-                  rect->size.w - LANE_LABEL_W - (show_durations ? DURATION_W : 0), rect->size.h),
+                  rect->size.w - LANE_LABEL_W - (compact ? DURATION_W : 0), rect->size.h),
     .lane_h = rect->size.h / SleepStageCount,
   };
+  hypnogram.bar_h = compact ? hypnogram.lane_h / 2 : hypnogram.lane_h - 2;
 
   const char *labels[SleepStageCount] = {
     [SleepStage_Awake] = pbl_i18n_get("Awake", i18n_owner),
@@ -174,20 +186,23 @@ void sleep_chart_draw(GContext *ctx, const GRect *rect, const ActivitySession *s
     [SleepStage_Deep] = pbl_i18n_get("Deep", i18n_owner),
   };
   GFont label_font = fonts_get_system_font(FONT_KEY_GOTHIC_14);
-  graphics_context_set_text_color(ctx, fg);
+  graphics_context_set_text_color(ctx, compact ? SLEEP_DIM_COLOR : fg);
   for (int stage = 0; stage < SleepStageCount; stage++) {
     graphics_draw_text(ctx, labels[stage], label_font,
                        prv_lane_text_rect(rect, stage, rect->origin.x, LANE_LABEL_W - 4),
                        GTextOverflowModeFill, GTextAlignmentLeft, nullptr);
 
-    prv_draw_guide(ctx, &hypnogram, stage, hypnogram.plot.origin.x,
-                   grect_get_max_x(&hypnogram.plot));
+    if (!compact) {
+      prv_draw_guide(ctx, &hypnogram, stage, hypnogram.plot.origin.x,
+                     grect_get_max_x(&hypnogram.plot));
+    }
   }
 
   if (!prv_get_night(sessions, num_sessions, &hypnogram.night)) {
     return;
   }
-  if (show_durations) {
+  if (compact) {
+    graphics_context_set_text_color(ctx, fg);
     prv_draw_durations(ctx, rect, sessions, num_sessions, &hypnogram.night, i18n_owner);
   }
 
@@ -215,18 +230,24 @@ void sleep_chart_draw(GContext *ctx, const GRect *rect, const ActivitySession *s
     }
     const time_t end = session->start_utc + (session->length_min * PBL_SEC_PER_MIN);
     prv_fill_stage(ctx, &hypnogram, SleepStage_Light, session->start_utc, end, SLEEP_BG_COLOR);
-    prv_draw_guide(
-        ctx, &hypnogram, SleepStage_Light, prv_time_to_x(&hypnogram, session->start_utc),
-        PBL_MAX(prv_time_to_x(&hypnogram, end), prv_time_to_x(&hypnogram, session->start_utc) + 1));
+    if (!compact) {
+      prv_draw_guide(ctx, &hypnogram, SleepStage_Light,
+                     prv_time_to_x(&hypnogram, session->start_utc),
+                     PBL_MAX(prv_time_to_x(&hypnogram, end),
+                             prv_time_to_x(&hypnogram, session->start_utc) + 1));
+    }
     prv_fill_stage(ctx, &hypnogram, SleepStage_Deep, session->start_utc, end, SLEEP_DEEP_COLOR);
   }
 }
 
-void sleep_chart_draw_times(GContext *ctx, const GRect *rect, int32_t start, int32_t end) {
+void sleep_chart_draw_times(GContext *ctx, const GRect *rect, int32_t start, int32_t end,
+                            GFont font) {
   char text[24];
   prv_format_session(text, sizeof(text), start, end);
-  graphics_context_set_text_color(ctx, gcolor_legible_over(SLEEP_BG_COLOR));
-  graphics_draw_text(ctx, text, prv_time_font(text),
-                     GRect(rect->origin.x, rect->origin.y - TIME_DY, rect->size.w, rect->size.h),
-                     GTextOverflowModeFill, GTextAlignmentCenter, nullptr);
+  graphics_context_set_text_color(ctx,
+                                  font ? SLEEP_DIM_COLOR : gcolor_legible_over(SLEEP_BG_COLOR));
+  graphics_draw_text(
+      ctx, text, font ?: prv_time_font(text),
+      GRect(rect->origin.x, rect->origin.y - (font ? 0 : TIME_DY), rect->size.w, rect->size.h),
+      GTextOverflowModeFill, GTextAlignmentCenter, nullptr);
 }
