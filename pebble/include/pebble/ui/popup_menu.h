@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include <pebble/ui/kino/reel.h>
+#include <pebble/ui/modals/modal_manager.h>
 #include <pebble/ui/popup_frame.h>
 
 //! A short menu that pops up for something on screen, e.g. from a long press.
@@ -56,3 +57,7 @@ void popup_menu_push(const char *title, KinoReel *icon, uint16_t num_items,
 //! As popup_menu_push(), with an item other than the first selected
 void popup_menu_push_selected(const char *title, KinoReel *icon, uint16_t num_items,
                               uint16_t selected, const PopupMenuConfig *config, void *context);
+
+//! As popup_menu_push(), over the running app. Only from the main task.
+void popup_menu_push_modal(const char *title, uint16_t num_items, const PopupMenuConfig *config,
+                           void *context, ModalPriority priority);
