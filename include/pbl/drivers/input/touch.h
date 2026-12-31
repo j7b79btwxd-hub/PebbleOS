@@ -106,4 +106,15 @@ bool pbl_touch_is_enabled(const struct pbl_touch *touch);
  */
 void pbl_touch_get_last(const struct pbl_touch *touch, struct pbl_touch_sample *sample);
 
+/**
+ * @brief Check whether the controller is awake.
+ *
+ * It scans slowly, and does not answer, from a while after the last contact to the next one.
+ *
+ * @param touch Touchscreen.
+ * @return 0 if awake, -EAGAIN while it rests, -ENODEV if the touchscreen is not ready or powered
+ *         down, -ENOTSUP, or another negative errno.
+ */
+int pbl_touch_check_awake(const struct pbl_touch *touch);
+
 /** @} */

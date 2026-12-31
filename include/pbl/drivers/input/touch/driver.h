@@ -32,6 +32,8 @@ struct pbl_touch_ops {
   int (*enable)(const struct pbl_touch *touch);
   /** Stop reporting and power the touchscreen down. */
   int (*disable)(const struct pbl_touch *touch);
+  /** Return 0 if the controller is awake, -EAGAIN while it rests. Optional. */
+  int (*check_awake)(const struct pbl_touch *touch);
 };
 
 /** @brief Touchscreen runtime state. */

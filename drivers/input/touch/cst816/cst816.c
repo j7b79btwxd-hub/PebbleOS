@@ -524,10 +524,19 @@ static int prv_disable(const struct pbl_touch *touch) {
   return prv_sleep(prv_from_touch(touch), false);
 }
 
+static int prv_check_awake(const struct pbl_touch *touch) {
+  uint8_t chip_id;
+  const int ret = prv_read(prv_from_touch(touch), CST816_CHIP_ID_REG, &chip_id, sizeof(chip_id));
+
+  // It does not acknowledge its address while it rests
+  return (ret == -ENXIO) ? -EAGAIN : ret;
+}
+
 const struct pbl_touch_ops pbl_touch_cst816_ops = {
   .init = prv_init,
   .enable = prv_enable,
   .disable = prv_disable,
+  .check_awake = prv_check_awake,
 };
 
 #include PBL_DT_INSTANCES(hynitron_cst816s)
