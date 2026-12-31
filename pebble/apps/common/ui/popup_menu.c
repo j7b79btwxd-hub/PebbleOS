@@ -5,7 +5,6 @@
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/graphics/ui/menu_layer.h>
-#include <pebble/graphics/ui/menu_layer_private.h>
 #include <pebble/graphics/ui/window.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/shell/prefs.h>
@@ -19,10 +18,8 @@
 //! A row with less room than this is at the round edge, scrolling in or out
 #define MIN_TEXT_W 60
 #define TEXT_PAD   PBL_IF_ROUND_ELSE(12, 10)
-//! As in other lists
-#define STEP_REPEAT_MS 100
-#define DOT_R          4
-#define DOT_GAP        6
+#define DOT_R      4
+#define DOT_GAP    6
 
 // A title and two lines. The box is narrower on rectangular displays.
 #define NOTICE_LINE_H     PBL_IF_ROUND_ELSE(22, 18)
@@ -36,10 +33,9 @@ typedef struct PopupMenu {
   MenuLayer menu_layer;
   uint16_t num_items;
   uint16_t selected; //!< at first
-  int8_t step;       //!< a button moves the selection: -1 up, 1 down
   const PopupMenuConfig *config;
   void *context;
-  ClickConfigProvider list_clicks; //!< of the list, for Select
+  ClickConfigProvider list_clicks; //!< of the list, which Back is added to
   void *list_clicks_context;
 } PopupMenu;
 
@@ -64,16 +60,9 @@ static bool prv_is_notice(const PopupMenu *menu, uint16_t item) {
   return item == 0 && menu->config->get_notice && menu->config->get_notice(menu->context);
 }
 
-//! The list stops on these for reading, without the highlight
+//! The highlight is gray on these, and Select does nothing
 static bool prv_is_read_only(const PopupMenu *menu, uint16_t item) {
   return prv_is_notice(menu, item) || prv_is_overridden(menu, item);
-}
-
-//! A single overridden item shows next to the ones around it, so the buttons go past it. They stop
-//! on each of several, and on the first item, which the list could not show otherwise.
-static bool prv_is_skipped(const PopupMenu *menu, uint16_t item) {
-  return item > 0 && prv_is_overridden(menu, item) && !prv_is_overridden(menu, item - 1) &&
-         (item + 1 >= prv_get_groups(menu).num_items || !prv_is_overridden(menu, item + 1));
 }
 
 static uint16_t prv_num_sections([[maybe_unused]] MenuLayer *menu_layer, void *context) {
@@ -123,9 +112,12 @@ static void prv_draw_dot(GContext *ctx, int16_t left, int16_t middle_y) {
   graphics_fill_circle(ctx, GPoint(left + DOT_R, middle_y), DOT_R);
 }
 
-static void prv_hide_highlight(GContext *ctx, const Layer *cell_layer) {
-  graphics_context_set_fill_color(ctx, system_theme_get_bg_color());
-  graphics_fill_rect(ctx, &cell_layer->bounds);
+static void prv_draw_read_only_highlight(GContext *ctx, const Layer *cell_layer) {
+  if (menu_cell_layer_is_highlighted(cell_layer)) {
+    graphics_context_set_fill_color(ctx,
+                                    system_theme_is_dark_mode() ? GColorDarkGray : GColorLightGray);
+    graphics_fill_rect(ctx, &cell_layer->bounds);
+  }
 }
 
 static void prv_draw_notice(GContext *ctx, const PopupMenu *menu, const Layer *cell_layer) {
@@ -138,7 +130,7 @@ static void prv_draw_notice(GContext *ctx, const PopupMenu *menu, const Layer *c
                               GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr)
                               .w;
   const int16_t left = (size.w - title_w - DOT_GAP - 2 * DOT_R) / 2;
-  prv_hide_highlight(ctx, cell_layer);
+  prv_draw_read_only_highlight(ctx, cell_layer);
   graphics_context_set_text_color(ctx, system_theme_get_fg_color());
   graphics_draw_text(ctx, notice->title, title_font, GRect(left, 0, title_w + 1, NOTICE_LINE_H),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
@@ -162,12 +154,12 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
     return;
   }
   const bool overridden = prv_is_overridden(menu, item);
-  if (menu_cell_layer_is_highlighted(cell_layer) && overridden) {
-    prv_hide_highlight(ctx, cell_layer);
-  }
   if (overridden) {
-    graphics_context_set_text_color(ctx,
-                                    system_theme_is_dark_mode() ? GColorLightGray : GColorDarkGray);
+    prv_draw_read_only_highlight(ctx, cell_layer);
+    const GColor lighter = system_theme_is_dark_mode() ? GColorLightGray : GColorDarkGray;
+    // The lighter text would be hard to read on the gray highlight
+    graphics_context_set_text_color(
+        ctx, menu_cell_layer_is_highlighted(cell_layer) ? system_theme_get_fg_color() : lighter);
   }
   if (menu->config->get_value) {
     const char *value = menu->config->get_value(item, menu->context);
@@ -241,34 +233,8 @@ static void prv_update_accent(PopupMenu *menu, uint16_t index) {
 }
 
 static void prv_selection_will_change([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *new_index,
-                                      MenuIndex old_index, void *context) {
-  PopupMenu *menu = context;
-  uint16_t item = prv_get_item(menu, *new_index);
-  if (prv_is_skipped(menu, item)) {
-    // A finger leaves the selection where it is, a button goes on to the next item
-    const MenuGroups groups = prv_get_groups(menu);
-    item += menu->step;
-    if (menu->step == 0 || item >= groups.num_items) {
-      *new_index = old_index;
-      return;
-    }
-    *new_index = menu_groups_get_index(&groups, item);
-  }
-  prv_update_accent(menu, item);
-}
-
-static void prv_up(ClickRecognizerRef recognizer, void *context) {
-  PopupMenu *menu = context;
-  menu->step = -1;
-  menu_up_click_handler(recognizer, &menu->menu_layer);
-  menu->step = 0;
-}
-
-static void prv_down(ClickRecognizerRef recognizer, void *context) {
-  PopupMenu *menu = context;
-  menu->step = 1;
-  menu_down_click_handler(recognizer, &menu->menu_layer);
-  menu->step = 0;
+                                      [[maybe_unused]] MenuIndex old_index, void *context) {
+  prv_update_accent(context, prv_get_item(context, *new_index));
 }
 
 static void prv_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
@@ -281,11 +247,9 @@ static void prv_back([[maybe_unused]] ClickRecognizerRef recognizer, void *conte
 static void prv_click_config(void *context) {
   PopupMenu *menu = context;
   menu->list_clicks(menu->list_clicks_context);
-  window_single_repeating_click_subscribe(BUTTON_ID_UP, STEP_REPEAT_MS, prv_up);
-  window_single_repeating_click_subscribe(BUTTON_ID_DOWN, STEP_REPEAT_MS, prv_down);
-  if (menu->config->can_close) {
-    window_single_click_subscribe(BUTTON_ID_BACK, prv_back);
-  }
+  window_set_click_context(BUTTON_ID_UP, menu->list_clicks_context);
+  window_set_click_context(BUTTON_ID_DOWN, menu->list_clicks_context);
+  window_single_click_subscribe(BUTTON_ID_BACK, prv_back);
 }
 
 static void prv_appear(Window *window) {
@@ -321,10 +285,12 @@ static void prv_load(Window *window) {
   }
   prv_update_accent(menu, menu->selected);
   menu_layer_set_click_config_onto_window(&menu->menu_layer, window);
-  menu->list_clicks = window->click_config_provider;
-  menu->list_clicks_context = window->click_config_context;
-  window_set_overrides_back_button(window, menu->config->can_close != nullptr);
-  window_set_click_config_provider_with_context(window, prv_click_config, menu);
+  if (menu->config->can_close) {
+    menu->list_clicks = window->click_config_provider;
+    menu->list_clicks_context = window->click_config_context;
+    window_set_overrides_back_button(window, true);
+    window_set_click_config_provider_with_context(window, prv_click_config, menu);
+  }
   layer_add_child(root, menu_layer_get_layer(&menu->menu_layer));
 
   layer_add_child(root, &menu->frame.front);
