@@ -21,6 +21,7 @@
 #include <pbl/util/units.h>
 
 #include <pebble/applib/applib_malloc.h>
+#include <pebble/applib/ui/vibes_private.h>
 #include <pebble/apps/system/lock_app.h>
 #include <pebble/apps/system/timeline/peek_layer.h>
 #include <pebble/core/event_loop.h>
@@ -28,6 +29,7 @@
 #include <pebble/graphics/ui/window.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/graphics/ui/window_stack.h>
+#include <pebble/popups/info_popup.h>
 #include <pebble/popups/notifications/notification_window.h>
 #include <pebble/popups/notifications/notifications_presented_list.h>
 #include <pebble/process_management/app_manager.h>
@@ -1369,7 +1371,14 @@ static void prv_back_button_single_click_handler(ClickRecognizerRef recognizer, 
 
 //! Like Back
 static void prv_wrist_flick_handler(void) {
+  if (s_notification_window_data.window_frozen || !s_in_use) {
+    return;
+  }
+  const bool several = notifications_presented_list_count() > 1;
   prv_pop_notification_window(&s_notification_window_data);
+  info_popup_show(several ? "Notifications closed" : "Notification closed", "by wrist flick");
+  // The pop stopped the vibration of the notification
+  vibes_play_effect(VibeEffect_Click);
 }
 
 static void prv_click_config_provider(void *data) {

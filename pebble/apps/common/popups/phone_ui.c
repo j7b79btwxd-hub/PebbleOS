@@ -23,12 +23,14 @@
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/ui/action_bar_layer.h>
 #include <pebble/applib/ui/status_bar_layer.h>
+#include <pebble/applib/ui/vibes_private.h>
 #include <pebble/core/event_loop.h>
 #include <pebble/graphics/fonts/fonts.h>
 #include <pebble/graphics/ui/action_bar_layer.h>
 #include <pebble/graphics/ui/action_bar_layer_private.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/graphics/ui/window_stack.h>
+#include <pebble/popups/info_popup.h>
 #include <pebble/popups/notifications/notifications_presented_list.h>
 #include <pebble/popups/phone_ui.h>
 #include <pebble/services/blob_db/ios_notif_pref_db.h>
@@ -529,9 +531,12 @@ static void prv_wrist_flick_handler(void) {
   }
   if (s_phone_ui_data->ringing) {
     prv_stop_ringing();
+    info_popup_show("Call silenced", "by wrist flick");
   } else {
     prv_window_pop();
+    info_popup_show("Call closed", "by wrist flick");
   }
+  vibes_play_effect(VibeEffect_Click);
 }
 
 //! Call duration related functions
