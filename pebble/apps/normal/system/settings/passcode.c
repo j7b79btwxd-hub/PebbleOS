@@ -9,23 +9,60 @@
 
 #include <pbl/i18n/i18n.h>
 #include <pbl/kernel/fatal.h>
+#include <pbl/util/size.h>
 
 #include <pebble/applib/app_malloc.h>
 #include <pebble/apps/system/lock_app.h>
 #include <pebble/apps/system/settings/menu.h>
+#include <pebble/apps/system/settings/option_menu.h>
 #include <pebble/graphics/ui/menu_layer.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/services/lock.h>
+#include <pebble/shell/prefs.h>
+#include <pebble/ui/app_window_stack.h>
+#include <pebble/ui/option_menu_window.h>
 
 typedef enum {
-  PasscodeItemSet,  //!< Set the passcode, or show that it is set
-  PasscodeItemLock, //!< Lock the watch now
+  PasscodeItemSet,   //!< Set the passcode, or show that it is set
+  PasscodeItemDelay, //!< Minutes without movement before it locks
+  PasscodeItemLock,  //!< Lock the watch now
   PasscodeItem_Count,
 } PasscodeItem;
 
 typedef struct {
   SettingsCallbacks callbacks;
 } SettingsPasscodeData;
+
+static const uint8_t s_delay_values[] = {5, 10, 15, 30};
+static const char *s_delay_labels[] = {
+  pbl_i18n_noop("5 Minutes"),
+  pbl_i18n_noop("10 Minutes"),
+  pbl_i18n_noop("15 Minutes"),
+  pbl_i18n_noop("30 Minutes"),
+};
+
+static int prv_delay_get_index(void) {
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_delay_values); i++) {
+    if (s_delay_values[i] == shell_prefs_get_auto_lock_mins()) {
+      return i;
+    }
+  }
+  return 0;
+}
+
+static void prv_delay_select(OptionMenu *option_menu, int selection, void *context) {
+  shell_prefs_set_auto_lock_mins(s_delay_values[selection]);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_delay_menu_push(SettingsPasscodeData *data) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_delay_select,
+  };
+  settings_option_menu_push(pbl_i18n_noop("Auto Lock"), OptionMenuContentType_SingleLine,
+                            prv_delay_get_index(), &callbacks, PBL_ARRAY_SIZE(s_delay_labels),
+                            true /* icons_enabled */, s_delay_labels, data);
+}
 
 static void prv_deinit_cb(SettingsCallbacks *context) {
   SettingsPasscodeData *data = (SettingsPasscodeData *)context;
@@ -45,6 +82,10 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
       title = pbl_i18n_get("Passcode", data);
       subtitle = set ? pbl_i18n_get("Set", data) : pbl_i18n_get("Not set", data);
       break;
+    case PasscodeItemDelay:
+      title = pbl_i18n_get("Auto Lock", data);
+      subtitle = pbl_i18n_get(s_delay_labels[prv_delay_get_index()], data);
+      break;
     case PasscodeItemLock:
       title = pbl_i18n_get("Lock now", data);
       subtitle = set ? nullptr : pbl_i18n_get("Set a passcode first", data);
@@ -62,6 +103,9 @@ static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
       if (!set) {
         app_manager_put_launch_system_app(lock_app_get_setup_info());
       }
+      break;
+    case PasscodeItemDelay:
+      prv_delay_menu_push((SettingsPasscodeData *)context);
       break;
     case PasscodeItemLock:
       if (set) {
