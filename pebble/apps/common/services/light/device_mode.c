@@ -5,8 +5,11 @@
 
 #include <string.h>
 
+#include <pbl/kernel/work.h>
+
 #include <pebble/services/accel_manager.h>
 #include <pebble/services/activity/activity.h>
+#include <pebble/services/activity/workout_service.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
@@ -47,6 +50,9 @@ static LightCurve s_custom_curves[DeviceModeCount];
 //! from_hour is SETTING_DEFAULT if not set. Normal is in the shell prefs.
 static DarkModeSchedule s_dark_hours[DeviceModeCount];
 static bool s_ready;
+static bool s_low_power;
+//! The app keeps touch on in low power
+static bool s_low_power_touch;
 
 // Quiet is never stored: it comes from Quiet Time. Stored modes are Normal, Theater or Sleep.
 static DeviceMode s_stored = DeviceModeNormal;
@@ -106,6 +112,11 @@ void device_mode_init(void) {
   if (!device_mode_store_get(DARK_HOURS_KEY, s_dark_hours, sizeof(s_dark_hours))) {
     memset(s_dark_hours, SETTING_DEFAULT, sizeof(s_dark_hours));
   }
+  if (!device_mode_store_get(LOW_POWER_KEY, &s_low_power, sizeof(s_low_power))) {
+    s_low_power = false;
+  }
+  // No workout goes on at boot
+  activity_set_paused(s_low_power);
   s_ready = true;
   prv_store(DeviceModeNormal);
   if (do_not_disturb_is_manually_enabled()) {
@@ -192,6 +203,42 @@ void device_mode_resume_quiet(void) {
     s_quiet_interrupted = false;
     do_not_disturb_resume();
   }
+}
+
+bool device_mode_is_low_power(void) {
+  return s_low_power;
+}
+
+//! On the system work queue, as Health saves its data when it stops
+static void prv_update_health([[maybe_unused]] void *data) {
+  activity_set_paused(s_low_power && !workout_service_is_workout_ongoing());
+}
+
+void device_mode_set_low_power(bool on) {
+  if (on == s_low_power) {
+    return;
+  }
+  s_low_power = on;
+  device_mode_store_set(LOW_POWER_KEY, &s_low_power, sizeof(s_low_power));
+  pbl_sys_work_call(prv_update_health, nullptr);
+  device_mode_changed();
+}
+
+void device_mode_set_touch_in_low_power(bool on) {
+  if (on != s_low_power_touch) {
+    s_low_power_touch = on;
+    device_mode_changed();
+  }
+}
+
+void device_mode_handle_workout_change(void) {
+  if (s_low_power) {
+    pbl_sys_work_call(prv_update_health, nullptr);
+  }
+}
+
+bool device_mode_is_off_in_low_power(ModeSetting setting) {
+  return setting == ModeSettingWake || setting == ModeSettingTouch;
 }
 
 bool device_mode_allows_auto_light(void) {
@@ -384,6 +431,10 @@ uint8_t device_mode_get_setting(DeviceMode mode, ModeSetting setting) {
 }
 
 uint8_t device_mode_get_current_setting(ModeSetting setting) {
+  if (s_low_power && device_mode_is_off_in_low_power(setting) &&
+      !(setting == ModeSettingTouch && s_low_power_touch)) {
+    return false;
+  }
   return device_mode_get_setting(device_mode_get(), setting);
 }
 
@@ -523,7 +574,7 @@ ModeBrightness device_mode_get_brightness(void) {
 }
 
 bool device_mode_wakes_on_motion(void) {
-  return s_ready && device_mode_get_setting(device_mode_get(), ModeSettingWake);
+  return s_ready && device_mode_get_current_setting(ModeSettingWake);
 }
 
 void device_mode_changed(void) {

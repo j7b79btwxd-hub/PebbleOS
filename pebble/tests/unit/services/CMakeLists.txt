@@ -190,7 +190,7 @@ pebble_unit_test(test_device_mode
     subsys/cron/cron.c
     tests/unit/support/fakes/fake_rtc.c
     pebble/tests/unit/support/fakes/fake_tz_storage.c
-  DEFINES CONFIG_DYNAMIC_BACKLIGHT CONFIG_SERVICE_ACTIVITY
+  DEFINES CONFIG_DYNAMIC_BACKLIGHT CONFIG_SERVICE_ACTIVITY CONFIG_TOUCH
 )
 
 pebble_unit_test(test_light_curve
@@ -877,6 +877,12 @@ pebble_unit_test(test_raise
 pebble_unit_test(test_auto_lock
   SOURCES
     pebble/apps/common/services/lock/auto_lock.c
+)
+
+pebble_unit_test(test_wrist_flick
+  SOURCES
+    lib/util/math.c
+    pebble/apps/common/services/wrist_flick/flick_core.c
 )
 
 pebble_unit_test(test_pin_entry

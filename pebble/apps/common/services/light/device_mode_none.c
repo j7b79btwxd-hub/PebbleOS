@@ -48,3 +48,6 @@ void device_mode_handle_clock_change(void) {
 
 void device_mode_handle_sleep([[maybe_unused]] bool asleep) {
 }
+
+void device_mode_set_touch_in_low_power(bool on) {
+}

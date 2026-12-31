@@ -89,3 +89,20 @@ void PBL_WEAK device_mode_handle_clock_change(void) {
 
 void PBL_WEAK device_mode_handle_sleep(bool asleep) {
 }
+
+bool PBL_WEAK device_mode_is_low_power(void) {
+  return false;
+}
+
+void PBL_WEAK device_mode_set_low_power(bool on) {
+}
+
+void PBL_WEAK device_mode_set_touch_in_low_power(bool on) {
+}
+
+void PBL_WEAK device_mode_handle_workout_change(void) {
+}
+
+bool PBL_WEAK device_mode_is_off_in_low_power(ModeSetting setting) {
+  return false;
+}

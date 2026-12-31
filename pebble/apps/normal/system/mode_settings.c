@@ -336,7 +336,15 @@ static const char *prv_get_label(uint16_t index, void *context) {
 
 static const char *prv_get_value(uint16_t index, void *context) {
   const Item *item = prv_get_item(index, context);
-  return item->get_value ? item->get_value() : prv_on_off(prv_get(item->setting));
+  if (item->get_value) {
+    return item->get_value();
+  }
+  const bool on = prv_get(item->setting);
+  if (on && prv_is_current() && device_mode_is_low_power() &&
+      device_mode_is_off_in_low_power(item->setting)) {
+    return "Paused";
+  }
+  return prv_on_off(on);
 }
 
 static const char *prv_get_header(uint16_t index, void *context) {

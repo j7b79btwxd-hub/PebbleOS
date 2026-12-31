@@ -6,7 +6,6 @@
 #include "folder_store_service.h"
 #include "menu_model.h"
 #include "recents_layer.h"
-#include "title_box.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -38,6 +37,7 @@
 #include <pebble/ui/popup_frame.h>
 #include <pebble/ui/popup_menu.h>
 #include <pebble/ui/text_entry.h>
+#include <pebble/ui/title_box.h>
 
 //! What a list of rows reads from: the folders and the app data source
 typedef struct LauncherRowsContext {

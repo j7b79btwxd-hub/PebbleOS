@@ -523,6 +523,12 @@ PBL_TEST(shell_prefs, touch_navigation_needs_both_prefs) {
 // Other prefs
 ///////////////////////////////////////////////////////////
 
+PBL_TEST(shell_prefs, wrist_flick) {
+  pbl_test_assert(shell_prefs_get_wrist_flick());
+  shell_prefs_set_wrist_flick(false);
+  pbl_test_assert(!shell_prefs_get_wrist_flick());
+}
+
 PBL_TEST(shell_prefs, auto_lock_mins) {
   pbl_test_assert_eq(shell_prefs_get_auto_lock_mins(), AUTO_LOCK_MINS_DEFAULT);
   shell_prefs_set_auto_lock_mins(30);

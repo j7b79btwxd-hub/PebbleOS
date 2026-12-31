@@ -20,6 +20,7 @@ enum {
   MORE_SETTINGS_KEY = 7,
   LAST_SETTINGS_KEY = 8,
   CALENDAR_MODE_KEY = 9,
+  LOW_POWER_KEY = 30,
   //! From here, one for each mode
   CUSTOM_CURVE_KEY = 10,
   SCHEDULE_KEY = 20,
