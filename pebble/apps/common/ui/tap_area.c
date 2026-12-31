@@ -15,6 +15,11 @@ static void prv_tap(void *w, GPoint point) {
   area->tap(point, area->context);
 }
 
+static void prv_long_press(void *w, GPoint point) {
+  const TapArea *area = w;
+  area->long_press(point, area->context);
+}
+
 static void prv_swipe(void *w, SwipeDirection direction) {
   const TapArea *area = w;
   area->swipe(direction, area->context);
@@ -39,19 +44,16 @@ static void prv_pan_update([[maybe_unused]] void *w, [[maybe_unused]] GPoint bas
                            [[maybe_unused]] GPoint delta) {
 }
 
-static const TouchNavWidgetOps s_ops = {
-  .pan_started = prv_nop,
-  .get_base_offset = prv_get_base,
-  .pan_update = prv_pan_update,
-  .pan_snap = prv_pan_snap,
-  .pan_cancel = prv_nop,
-  .tap = prv_tap,
-  .swipe = prv_swipe,
-};
+#define OPS                                                                              \
+  .pan_started = prv_nop, .get_base_offset = prv_get_base, .pan_update = prv_pan_update, \
+  .pan_snap = prv_pan_snap, .pan_cancel = prv_nop, .tap = prv_tap, .swipe = prv_swipe
+
+static const TouchNavWidgetOps s_ops = {OPS};
+static const TouchNavWidgetOps s_long_press_ops = {OPS, .long_press = prv_long_press};
 
 void tap_area_init(TapArea *area, Layer *layer) {
   touch_nav_registry_add(window_manager_get_touch_nav_state(), TouchNavWidgetType_Scroll,
-                         &area->node, layer, &s_ops, area);
+                         &area->node, layer, area->long_press ? &s_long_press_ops : &s_ops, area);
 }
 
 void tap_area_deinit(TapArea *area) {

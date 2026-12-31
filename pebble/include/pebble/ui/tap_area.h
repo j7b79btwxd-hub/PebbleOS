@@ -11,6 +11,8 @@ typedef struct TapArea {
   TouchNavWidgetNode node;
   //! @param point In screen coordinates
   void (*tap)(GPoint point, void *context);
+  //! Optional. A finger held still, in place of the tap. Without it, that is a tap.
+  void (*long_press)(GPoint point, void *context);
   void (*swipe)(SwipeDirection direction, void *context);
   void *context;
 } TapArea;

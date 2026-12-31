@@ -7,6 +7,7 @@
 
 #include <pbl/kernel/assert.h>
 #include <pbl/util/math.h>
+#include <pbl/util/size.h>
 
 #include <pebble/applib/applib_malloc.h>
 #include <pebble/applib/graphics/fonts.h>
@@ -41,6 +42,12 @@
 #define CHOICE_TOP 8
 #define CHOICE_H   36
 #define CHOICE_W   140
+
+//! The variants of a held key: the key by itself, then rows of the others
+#define VARIANTS_PER_ROW 5
+#define VARIANTS_TOP     4
+#define VARIANT_W        34
+#define VARIANT_H        38
 
 //! The last lines of a message, in the header
 #define MESSAGE_LINES  2
@@ -111,6 +118,19 @@ typedef struct {
   char c;
 } Key;
 
+//! What holding a key offers: accents in lower case, or symbols that have no key
+static const struct {
+  char c;
+  const char *variants;
+} s_variants[] = {
+  {'a', "àâæáäãåāą"}, {'c', "çćč"},  {'e', "éèêëēęė"}, {'i', "îïíìī"}, {'l', "ł"},   {'n', "ñń"},
+  {'o', "ôœóöòõøō"},  {'s', "ßśš"},  {'u', "ùûüúū"},   {'y', "ÿý"},    {'z', "žźż"}, {'0', "°"},
+  {'1', "½"},         {'2', "²"},    {'3', "³"},       {'.', "…·"},    {',', ";"},   {'!', "¡"},
+  {'?', "¿"},         {'\'', "’‘`"}, {'"', "«»“”"},    {'-', "–—•~"},  {'_', "|\\"}, {'+', "=*%÷±"},
+  {'&', "§"},         {'@', "©®™"},  {'#', "€$£¥"},    {'/', "\\|"},   {':', ";"},   {'(', "[{<"},
+  {')', "]}>"},
+};
+
 typedef struct TextEntryData {
   Window window;
   PopupFrame frame;
@@ -126,9 +146,11 @@ typedef struct TextEntryData {
   bool message;  //!< see text_entry_push_message()
   bool replace;  //!< the next character replaces the initial text
   uint8_t page;
-  uint8_t caps;     //!< a CapsState
-  uint8_t selected; //!< index of a key: the rows, then the bottom row
-  char text[];      //!< max_len, and one more for the cursor
+  uint8_t caps;         //!< a CapsState
+  const char *variants; //!< of the held key while they replace the keys, or NULL
+  uint8_t variant;      //!< the selected one, 0 for the key itself
+  uint8_t selected;     //!< index of a key: the rows, then the bottom row
+  char text[];          //!< max_len, and one more for the cursor
 } TextEntryData;
 
 static const Layout *prv_layout(void) {
@@ -366,6 +388,91 @@ static void prv_draw_word(const TextEntryData *data, GContext *ctx) {
                      GTextAlignmentCenter, nullptr);
 }
 
+//! Size in bytes of the character at the start of a text
+static size_t prv_char_size(const char *text) {
+  const uint8_t c = (uint8_t)text[0];
+  return c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+}
+
+//! With the key itself
+static int prv_num_variants(const TextEntryData *data) {
+  int count = 1;
+  for (const char *c = data->variants; *c; c += prv_char_size(c)) {
+    count++;
+  }
+  return count;
+}
+
+//! The capital of an accented letter. It is as long, and one or 32 before in Unicode.
+static void prv_to_upper(char c[5]) {
+  if (prv_char_size(c) != 2) {
+    return;
+  }
+  unsigned int code = (((unsigned int)c[0] & 0x1f) << 6) | ((unsigned int)c[1] & 0x3f);
+  if (code == 0xff) {
+    code = 0x178; // Y with dots
+  } else if (code >= 0xe0 && code < 0xff) {
+    code -= 0x20;
+  } else if (code >= 0x100) {
+    code--;
+  }
+  c[0] = (char)(0xc0 | (code >> 6));
+  c[1] = (char)(0x80 | (code & 0x3f));
+}
+
+static void prv_get_variant(const TextEntryData *data, int index, char out[5]) {
+  if (index == 0) {
+    const Key key = prv_get_key(data, data->selected);
+    prv_key_label(data, &key, out);
+    return;
+  }
+  const char *c = data->variants;
+  while (--index > 0) {
+    c += prv_char_size(c);
+  }
+  const size_t size = prv_char_size(c);
+  memcpy(out, c, size);
+  out[size] = '\0';
+  if (data->page == 0 && prv_is_upper(data)) {
+    prv_to_upper(out);
+  }
+}
+
+static GRect prv_variant_rect(const TextEntryData *data, int index) {
+  const GRect content = popup_frame_get_content(&data->frame);
+  int row = 0;
+  int column = 0;
+  int in_row = 1;
+  if (index > 0) {
+    row = 1 + (index - 1) / VARIANTS_PER_ROW;
+    column = (index - 1) % VARIANTS_PER_ROW;
+    in_row = PBL_MIN(prv_num_variants(data) - 1 - (row - 1) * VARIANTS_PER_ROW, VARIANTS_PER_ROW);
+  }
+  const int x = (data->layer.bounds.size.w - in_row * VARIANT_W) / 2 + column * VARIANT_W;
+  const int y = content.origin.y + VARIANTS_TOP + row * VARIANT_H;
+  return GRect((int16_t)x, (int16_t)y, VARIANT_W, VARIANT_H);
+}
+
+static void prv_draw_variants(const TextEntryData *data, GContext *ctx) {
+  const GColor highlight = shell_prefs_get_theme_highlight_color();
+  for (int i = 0; i < prv_num_variants(data); i++) {
+    const GRect rect = prv_variant_rect(data, i);
+    const bool selected = (i == data->variant);
+    if (selected) {
+      graphics_context_set_fill_color(ctx, highlight);
+      graphics_fill_round_rect(ctx, &rect, 6, GCornersAll);
+    }
+    char text[5];
+    prv_get_variant(data, i, text);
+    graphics_context_set_text_color(
+        ctx, selected ? gcolor_legible_over(highlight) : system_theme_get_fg_color());
+    graphics_draw_text(ctx, text,
+                       fonts_get_system_font(i == 0 ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_24),
+                       GRect(rect.origin.x, rect.origin.y + (i == 0 ? 0 : 3), rect.size.w, 32),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+  }
+}
+
 static GRect prv_choice_rect(const TextEntryData *data, int choice) {
   const GRect content = popup_frame_get_content(&data->frame);
   const int16_t y = content.origin.y + CHOICE_TOP + (int16_t)choice * CHOICE_H;
@@ -412,6 +519,10 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   } else {
     prv_draw_word(data, ctx);
   }
+  if (data->variants) {
+    prv_draw_variants(data, ctx);
+    return;
+  }
 
   const GFont key_font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
   const int num_keys = prv_num_keys(data);
@@ -456,7 +567,7 @@ static void prv_delete_last(char *text) {
 
 //! Back deletes what was typed, then closes. It does not touch the initial text.
 static bool prv_back_deletes(const TextEntryData *data) {
-  return !data->choosing && !data->replace && data->text[0] != '\0';
+  return !data->choosing && !data->variants && !data->replace && data->text[0] != '\0';
 }
 
 static void prv_changed(TextEntryData *data) {
@@ -511,6 +622,18 @@ static void prv_dictate(TextEntryData *data) {
   dictation_session_start(data->dictation);
 }
 
+//! Add a character, if it fits
+static void prv_type(TextEntryData *data, const char *c) {
+  const size_t len = data->replace ? 0 : strlen(data->text);
+  if (len + strlen(c) < data->max_len && !(len == 0 && c[0] == ' ')) {
+    strcpy(&data->text[len], c);
+  }
+  data->replace = false;
+  if (data->caps == CapsSwap) {
+    data->caps = CapsAuto;
+  }
+}
+
 static void prv_choose(TextEntryData *data) {
   shell_prefs_set_keyboard_layout((KeyboardLayout)data->selected);
   data->choosing = false;
@@ -520,12 +643,23 @@ static void prv_choose(TextEntryData *data) {
 
 //! How many things there are to select
 static int prv_num_items(const TextEntryData *data) {
+  if (data->variants) {
+    return prv_num_variants(data);
+  }
   return data->choosing ? KeyboardLayoutCount : prv_num_keys(data);
 }
 
 static void prv_press(TextEntryData *data) {
   if (data->choosing) {
     prv_choose(data);
+    return;
+  }
+  if (data->variants) {
+    char c[5];
+    prv_get_variant(data, data->variant, c);
+    data->variants = nullptr;
+    prv_type(data, c);
+    prv_changed(data);
     return;
   }
   size_t len = strlen(data->text);
@@ -553,40 +687,63 @@ static void prv_press(TextEntryData *data) {
     prv_key_label(data, &key, label);
     if (label[0] == KEY_DELETE) {
       prv_delete_last(data->text);
+      data->replace = false;
+      if (data->caps == CapsSwap) {
+        data->caps = CapsAuto;
+      }
     } else {
-      if (data->replace) {
-        len = 0;
-      }
-      if (len + 1 < data->max_len && !(len == 0 && label[0] == ' ')) {
-        data->text[len] = label[0];
-        data->text[len + 1] = '\0';
-      }
-    }
-    data->replace = false;
-    if (data->caps == CapsSwap) {
-      data->caps = CapsAuto;
+      prv_type(data, label);
     }
   }
   prv_changed(data);
 }
 
-static void prv_up([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
-  TextEntryData *data = context;
-  data->selected = (uint8_t)((data->selected + prv_num_items(data) - 1) % prv_num_items(data));
+static void prv_move(TextEntryData *data, int step) {
+  uint8_t *selected = data->variants ? &data->variant : &data->selected;
+  const int count = prv_num_items(data);
+  *selected = (uint8_t)((*selected + count + step) % count);
   prv_changed(data);
 }
 
+//! Offer the variants of the selected key. A key without any is pressed.
+static void prv_hold(TextEntryData *data) {
+  if (!data->choosing && !data->variants) {
+    const Key key = prv_get_key(data, data->selected);
+    for (size_t i = 0; key.action == KeyActionType && i < PBL_ARRAY_SIZE(s_variants); i++) {
+      if (s_variants[i].c == key.c) {
+        data->variants = s_variants[i].variants;
+        data->variant = 0;
+        graphics_input_haptic(GraphicsHaptic_TouchTick);
+        prv_changed(data);
+        return;
+      }
+    }
+  }
+  prv_press(data);
+}
+
+static void prv_up([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  prv_move(context, -1);
+}
+
 static void prv_down([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
-  TextEntryData *data = context;
-  data->selected = (uint8_t)((data->selected + 1) % prv_num_items(data));
-  prv_changed(data);
+  prv_move(context, 1);
 }
 
 static void prv_select([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
   prv_press(context);
 }
 
+static void prv_select_hold([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  prv_hold(context);
+}
+
 static void prv_back(TextEntryData *data) {
+  if (data->variants) {
+    data->variants = nullptr;
+    prv_changed(data);
+    return;
+  }
   if (prv_back_deletes(data)) {
     prv_delete_last(data->text);
     prv_changed(data);
@@ -610,14 +767,26 @@ static void prv_click_config(void *context) {
   window_single_repeating_click_subscribe(BUTTON_ID_UP, 80, prv_up);
   window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 80, prv_down);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_select);
+  window_long_click_subscribe(BUTTON_ID_SELECT, 0 /* default delay */, prv_select_hold, nullptr);
   window_single_click_subscribe(BUTTON_ID_BACK, prv_back_click);
   if (data->message) {
     window_long_click_subscribe(BUTTON_ID_BACK, 0 /* default delay */, prv_back_hold, nullptr);
   }
 }
 
-static void prv_tap(GPoint point, void *context) {
-  TextEntryData *data = context;
+static void prv_touch(TextEntryData *data, GPoint point, bool held) {
+  if (data->variants) {
+    for (int i = 0; i < prv_num_variants(data); i++) {
+      const GRect rect = prv_variant_rect(data, i);
+      if (grect_contains_point(&rect, &point)) {
+        data->variant = (uint8_t)i;
+        graphics_input_haptic(GraphicsHaptic_TouchTick);
+        prv_press(data);
+        return;
+      }
+    }
+    return;
+  }
   for (int i = 0; data->choosing && i < KeyboardLayoutCount; i++) {
     const GRect rect = prv_choice_rect(data, i);
     if (grect_contains_point(&rect, &point)) {
@@ -639,11 +808,23 @@ static void prv_tap(GPoint point, void *context) {
     }
     if (grect_contains_point(&rect, &point)) {
       data->selected = (uint8_t)key;
+      if (held) {
+        prv_hold(data);
+        return;
+      }
       graphics_input_haptic(GraphicsHaptic_TouchTick);
       prv_press(data);
       return;
     }
   }
+}
+
+static void prv_tap(GPoint point, void *context) {
+  prv_touch(context, point, false);
+}
+
+static void prv_long_press(GPoint point, void *context) {
+  prv_touch(context, point, true);
 }
 
 static void prv_swipe(SwipeDirection direction, void *context) {
@@ -662,7 +843,8 @@ static void prv_load(Window *window) {
   layer_set_update_proc(&data->layer, prv_update_proc);
   layer_add_child(root, &data->layer);
   layer_add_child(root, &data->frame.front);
-  data->tap_area = (TapArea){.tap = prv_tap, .swipe = prv_swipe, .context = data};
+  data->tap_area =
+      (TapArea){.tap = prv_tap, .long_press = prv_long_press, .swipe = prv_swipe, .context = data};
   tap_area_init(&data->tap_area, &data->layer);
 }
 
