@@ -6,6 +6,7 @@
 #include <pbl/i18n/i18n.h>
 #include <pbl/kernel/malloc.h>
 #include <pbl/util/math.h>
+#include <pbl/util/trig.h>
 #include <pbl/util/units.h>
 
 #include <pebble/applib/graphics/fonts.h>
@@ -32,6 +33,10 @@
 #define BUTTON_H    36
 #define BUTTON_DY   6
 #define GAP         6
+#define SUN_R       8
+#define SUN_RAY     4
+// Shorter on rectangular displays, to leave room for the sun
+#define CHART_H PBL_IF_ROUND_ELSE(SLEEP_CHART_H, 66)
 /// Button for a user who did not get up yet
 #define IN_BED_LABEL "Still in bed"
 #else
@@ -41,10 +46,16 @@
 #define BUTTON_H     26
 #define BUTTON_DY    3
 #define GAP          4
+#define SUN_R        5
+#define SUN_RAY      3
+#define CHART_H      SLEEP_CHART_H
 #define IN_BED_LABEL "In bed"
 #endif
 #define MARGIN 8
 #define CORNER 4
+//! From the sun to its rays
+#define SUN_GAP 3
+#define SUN_H   (SUN_R + SUN_GAP + SUN_RAY + 1)
 
 //! Between these hours, the end of a sleep is a morning
 #define MORNING_START_HOUR 4
@@ -83,14 +94,22 @@ static GRect prv_row(const GRect *bounds, int16_t y, int16_t h) {
 #endif
 }
 
-static int16_t prv_top(const GRect *bounds) {
+static bool prv_is_morning(const SleepSummary *summary) {
+  const int hour = time_util_get_minute_of_day(summary->end_utc) / PBL_MIN_PER_HOUR;
+  return !summary->is_nap && hour >= MORNING_START_HOUR && hour < MORNING_END_HOUR;
+}
+
+//! @return The space above and below the content
+static int16_t prv_margin(const GRect *bounds) {
+  // A round display has room for the sun above the content
+  const int16_t sun_h = PBL_IF_ROUND_ELSE(0, prv_is_morning(s_data->summary) ? SUN_H : 0);
   return (bounds->size.h -
-          (TEXT_H + SLEEP_TIMES_H + GAP + SLEEP_CHART_H + GAP + TEXT_H + GAP + BUTTON_H)) /
+          (sun_h + TEXT_H + SLEEP_TIMES_H + GAP + CHART_H + GAP + TEXT_H + GAP + BUTTON_H)) /
          2;
 }
 
 static GRect prv_button_rect(const GRect *bounds, Button button) {
-  const int16_t bottom = bounds->size.h - prv_top(bounds);
+  const int16_t bottom = bounds->size.h - prv_margin(bounds);
   const GRect row = prv_row(bounds, bottom - BUTTON_H, BUTTON_H);
   const int16_t w = (row.size.w - GAP) / ButtonCount;
   return GRect(row.origin.x + button * (w + GAP), row.origin.y, w, BUTTON_H);
@@ -104,12 +123,11 @@ static int32_t prv_second_of_day(time_t utc) {
 }
 
 static const char *prv_get_title(const SleepSummary *summary) {
-  const int hour = time_util_get_minute_of_day(summary->end_utc) / PBL_MIN_PER_HOUR;
   if (summary->is_nap) {
     /// Title of the screen shown after a nap
     return pbl_i18n_noop("NAP");
   }
-  if (hour >= MORNING_START_HOUR && hour < MORNING_END_HOUR) {
+  if (prv_is_morning(summary)) {
     /// Title of the screen shown after the night
     return pbl_i18n_noop("GOOD MORNING");
   }
@@ -119,6 +137,29 @@ static const char *prv_get_title(const SleepSummary *summary) {
 static void prv_draw_text(GContext *ctx, const char *text, const char *font, GRect rect) {
   graphics_draw_text(ctx, text, fonts_get_system_font(font), rect,
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+}
+
+//! Draw a sun halfway over the horizon
+//! @param center Of the sun, on the horizon
+static void prv_draw_sun(GContext *ctx, GPoint center) {
+  const GColor color = PBL_IF_COLOR_ELSE(GColorChromeYellow, GColorBlack);
+  graphics_context_set_fill_color(ctx, color);
+  graphics_fill_circle(ctx, center, SUN_R);
+  graphics_context_set_fill_color(ctx, SLEEP_BG_COLOR);
+  graphics_fill_rect(ctx, &GRect(center.x - SUN_R - 1, center.y, 2 * SUN_R + 3, SUN_R + 2));
+
+  graphics_context_set_stroke_color(ctx, color);
+  const int16_t from = SUN_R + SUN_GAP;
+  const int16_t to = from + SUN_RAY;
+  graphics_draw_line(ctx, GPoint(center.x - to, center.y), GPoint(center.x + to, center.y));
+  for (int deg = -60; deg <= 60; deg += 30) {
+    const int32_t angle = PBL_DEG_TO_TRIGANGLE(deg);
+    const int32_t sin = sin_lookup(angle);
+    const int32_t cos = cos_lookup(angle);
+    graphics_draw_line(
+        ctx, GPoint(center.x + from * sin / TRIG_MAX_RATIO, center.y - from * cos / TRIG_MAX_RATIO),
+        GPoint(center.x + to * sin / TRIG_MAX_RATIO, center.y - to * cos / TRIG_MAX_RATIO));
+  }
 }
 
 static void prv_draw_button(GContext *ctx, const GRect *bounds, Button button, const char *label) {
@@ -144,7 +185,11 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   graphics_context_set_fill_color(ctx, SLEEP_BG_COLOR);
   graphics_fill_rect(ctx, bounds);
 
-  int16_t y = prv_top(bounds);
+  int16_t y = prv_margin(bounds);
+  if (prv_is_morning(summary)) {
+    y += PBL_IF_ROUND_ELSE(0, SUN_H);
+    prv_draw_sun(ctx, GPoint(bounds->size.w / 2, y - 1));
+  }
   graphics_context_set_text_color(ctx, gcolor_legible_over(SLEEP_BG_COLOR));
   prv_draw_text(ctx, pbl_i18n_get(prv_get_title(summary), s_data), TEXT_FONT,
                 prv_row(bounds, y, TEXT_H));
@@ -155,9 +200,10 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
                          prv_second_of_day(summary->end_utc));
   y += SLEEP_TIMES_H + GAP;
 
-  const GRect chart = prv_row(bounds, y, SLEEP_CHART_H);
-  sleep_chart_draw(ctx, &chart, summary->sessions, summary->num_sessions, s_data);
-  y += SLEEP_CHART_H + GAP;
+  const GRect chart = prv_row(bounds, y, CHART_H);
+  sleep_chart_draw(ctx, &chart, summary->sessions, summary->num_sessions, true /* show_durations */,
+                   s_data);
+  y += CHART_H + GAP;
 
   char duration[16];
   health_util_format_hours_and_minutes(duration, sizeof(duration),
