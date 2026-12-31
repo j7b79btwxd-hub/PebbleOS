@@ -879,6 +879,12 @@ pebble_unit_test(test_auto_lock
     pebble/apps/common/services/lock/auto_lock.c
 )
 
+pebble_unit_test(test_wrist_flick
+  SOURCES
+    lib/util/math.c
+    pebble/apps/common/services/wrist_flick/flick_core.c
+)
+
 pebble_unit_test(test_pin_entry
   SOURCES
     pebble/apps/common/services/lock/lock_core.c

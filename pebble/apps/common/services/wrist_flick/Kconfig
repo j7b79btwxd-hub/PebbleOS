@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+config SERVICE_WRIST_FLICK
+    bool "Wrist flick"
+    depends on SERVICE_ACCEL_MANAGER && SENSOR_ACCEL
+    help
+      Detects a quick turn of the wrist away and back, to close a notification
+      or silence a call.
+
+module = SERVICE_WRIST_FLICK
+module-str = Wrist flick
+source "subsys/logging/Kconfig.template.log_level"
