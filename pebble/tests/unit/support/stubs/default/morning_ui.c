@@ -12,3 +12,6 @@ void PBL_WEAK morning_ui_show(SleepSummary *summary) {
 
 void PBL_WEAK morning_ui_hide(void) {
 }
+
+void PBL_WEAK morning_ui_handle_lock(void) {
+}

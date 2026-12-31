@@ -491,8 +491,9 @@ static void prv_app_cleanup(void) {
   launcher_cancel_force_quit();
 
   if (prv_is_lock_app(s_app_task_context.app_md)) {
-    // A notification hides while the passcode is asked from it
+    // Notifications and the morning screen hide while the passcode is asked from them
     modal_manager_set_hidden(ModalPriorityNotification, false);
+    modal_manager_set_hidden(ModalPriorityGeneric, false);
   }
 
   // Always notify the phone that the application is not running

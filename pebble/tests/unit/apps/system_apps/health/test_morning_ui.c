@@ -71,6 +71,26 @@ void app_manager_put_launch_app_event(const AppLaunchEventConfig *config) {
   s_launch = *config;
 }
 
+static bool s_locked;
+static const PebbleProcessMd *s_launched_md;
+static bool s_hidden;
+
+bool lock_service_is_locked(void) {
+  return s_locked;
+}
+
+const PebbleProcessMd *app_manager_get_current_app_md(void) {
+  return nullptr;
+}
+
+void app_manager_put_launch_system_app(const PebbleProcessMd *md) {
+  s_launched_md = md;
+}
+
+void modal_manager_set_hidden(ModalPriority priority, bool hidden) {
+  s_hidden = hidden;
+}
+
 static WeatherLocationForecast *s_forecast;
 
 WeatherLocationForecast *weather_service_create_default_forecast(void) {
@@ -195,6 +215,28 @@ PBL_TEST(morning_ui, weather_evening) {
   pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
   prv_hide(nullptr);
   s_forecast = nullptr;
+}
+
+PBL_TEST(morning_ui, locked) {
+  s_locked = true;
+  prv_show_night(23);
+  window_render(&s_data->window, &s_ctx.gcontext);
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
+
+  // Health asks for the passcode, and the screen stays for later
+  s_launch = (AppLaunchEventConfig){};
+  const GRect rect = prv_button_rect(&s_data->layer.bounds, ButtonHealth);
+  prv_tap(grect_center_point(&rect), nullptr);
+  pbl_test_assert(s_launched_md == lock_app_get_app_info());
+  pbl_test_assert(s_hidden);
+  pbl_test_assert(s_data);
+  pbl_test_assert_eq((uintptr_t)s_launch.common.args, 0);
+
+  // Now it opens Health
+  s_locked = false;
+  prv_click_select(nullptr, nullptr);
+  pbl_test_assert_eq((uintptr_t)s_launch.common.args, HealthCardType_Sleep);
+  pbl_test_assert(!s_data);
 }
 
 PBL_TEST(morning_ui, buttons) {

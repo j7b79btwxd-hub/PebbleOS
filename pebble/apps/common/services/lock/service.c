@@ -15,6 +15,7 @@
 
 #include <pebble/core/event_loop.h>
 #include <pebble/core/input_buttons.h>
+#include <pebble/popups/morning_ui.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/services/accel_manager.h>
 #include <pebble/services/battery/battery_charger.h>
@@ -187,6 +188,7 @@ bool lock_service_is_locked(void) {
 
 void lock_service_lock(void) {
   lock_model_lock(&s_model);
+  morning_ui_handle_lock();
 }
 
 int lock_service_set_pin(const char pin[4]) {
