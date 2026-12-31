@@ -175,6 +175,12 @@ static bool prv_has_failed(AppInstallId id) {
   return false;
 }
 
+void watchface_previews_retry_failed(void) {
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_failed); i++) {
+    s_failed[i] = INSTALL_ID_INVALID;
+  }
+}
+
 static bool prv_can_start(AppInstallId id) {
   return !app_install_id_from_app_db(id) || app_cache_entry_exists(id) ||
          pbl_pp_session_get_system() != nullptr;
@@ -315,7 +321,7 @@ static void prv_run([[maybe_unused]] struct pbl_work *work) {
 bool watchface_previews_generate_app_started(AppInstallId id, bool crashed) {
   Generator *generator = s_generator;
   if (!generator) {
-    return true;
+    return false;
   }
   if (generator->is_ending) {
     s_is_reopening = (id == APP_ID_WATCHFACES);

@@ -16,7 +16,7 @@
 
 static uint8_t s_pixels[H][W];
 static const Uuid s_uuid = {.byte0 = 1, .byte15 = 2};
-static const WatchfacePreviewInfo s_info = {.taken_at = 1234567890, .is_early = true};
+static const WatchfacePreviewInfo s_info = {.taken_at = 1234567890};
 
 static bool prv_get_row(int16_t y, uint8_t *row) {
   memcpy(row, s_pixels[y], W);
@@ -63,7 +63,6 @@ PBL_TEST(watchface_preview_store, reads_what_it_wrote) {
   WatchfacePreviewInfo info;
   pbl_test_assert(watchface_preview_get_info(&s_uuid, &info));
   pbl_test_assert_eq(info.taken_at, s_info.taken_at);
-  pbl_test_assert(info.is_early);
   prv_assert_picture(&s_uuid);
 }
 

@@ -36,7 +36,7 @@ static_assert(H * ROW_MAX_BYTES == WATCHFACE_PREVIEW_MAX_LEN);
 
 typedef struct {
   uint8_t version;
-  bool is_early;
+  uint8_t unused;
   uint16_t width;
   uint16_t height;
   uint16_t reserved;
@@ -148,7 +148,6 @@ bool watchface_preview_write(const Uuid *uuid, const WatchfacePreviewInfo *info,
                              WatchfacePreviewGetRow get_row) {
   FileHeader header = {
     .version = FILE_VERSION,
-    .is_early = info->is_early,
     .width = info->is_half ? WATCHFACE_PREVIEW_HALF_W : W,
     .height = info->is_half ? WATCHFACE_PREVIEW_HALF_H : H,
     .uuid = *uuid,
@@ -270,7 +269,6 @@ bool watchface_preview_get_info(const Uuid *uuid, WatchfacePreviewInfo *info) {
   prv_close(&file);
   *info = (WatchfacePreviewInfo){
     .taken_at = (time_t)header.taken_at,
-    .is_early = header.is_early,
     .is_half = prv_is_half(&header),
   };
   return true;

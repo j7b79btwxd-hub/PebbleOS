@@ -18,5 +18,8 @@ bool watchface_previews_can_take(void);
 //! @return True if the next app to start is a watchface that starts only for its picture
 bool watchface_previews_can_take_next(void);
 
+//! A watchface changed, so the ones that had no picture may have one now. From any task.
+void watchface_previews_retry_failed(void);
+
 //! The watchface that was started for its picture is done
 void watchface_previews_generated(bool success);

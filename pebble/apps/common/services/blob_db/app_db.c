@@ -382,6 +382,9 @@ int app_db_insert(const uint8_t *key, int key_len, const uint8_t *val, int val_l
     }
     // Permission-only updates must not terminate or invalidate the cached app.
     if (!permissions_only) {
+      if (!new_install) {
+        watchface_previews_forget(&incoming.uuid);
+      }
       if (new_install && !(incoming.info_flags & PROCESS_INFO_WATCH_FACE)) {
         launch_history_record_install(&incoming.uuid);
       }

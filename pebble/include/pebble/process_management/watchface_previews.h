@@ -14,8 +14,8 @@
 #include <pebble/applib/graphics/gtypes.h>
 #include <pebble/process_management/app_install_types.h>
 
-//! Pictures of the watchfaces, for the menu that changes them. The watch takes one a moment after a
-//! watchface starts, while its clock is posed at 10:10:30.
+//! Pictures of the watchfaces, for the menu that changes them. The menu takes the
+//! missing ones when it opens, while the clock of each watchface is posed at 10:10:30.
 
 #define WATCHFACE_PREVIEW_W      PBL_DISPLAY_WIDTH
 #define WATCHFACE_PREVIEW_H      PBL_DISPLAY_HEIGHT
@@ -41,11 +41,14 @@ bool watchface_previews_is_generating(void);
 void watchface_previews_start_refused(void);
 //! A transition needs the framebuffer
 void watchface_previews_hold_lost(void);
-//! The posed clock must not make a watchface vibrate, e.g. for a new hour
-bool watchface_previews_mute_app(void);
+//! The phone sent a message to the running app. From any task.
+void watchface_previews_message_received(void);
+//! @return True if the picture of the running app is out of date once its saved data changes
+bool watchface_previews_watches_data(void);
+void watchface_previews_data_changed(const Uuid *uuid);
 //! The menu needs pictures of another size, or none: delete the ones there are
 void watchface_previews_style_changed(void);
-//! The watchface was uninstalled
+//! The watchface was uninstalled, or has a new version
 void watchface_previews_forget(const Uuid *uuid);
 //! Delete pictures as an app needs the space, but not while the missing ones are taken
 //! @return The number of bytes that are free now
@@ -62,8 +65,12 @@ static inline void watchface_previews_start_refused(void) {
 }
 static inline void watchface_previews_hold_lost(void) {
 }
-static inline bool watchface_previews_mute_app(void) {
+static inline void watchface_previews_message_received(void) {
+}
+static inline bool watchface_previews_watches_data(void) {
   return false;
+}
+static inline void watchface_previews_data_changed(const Uuid *uuid) {
 }
 static inline void watchface_previews_style_changed(void) {
 }
@@ -79,8 +86,7 @@ static inline uint32_t watchface_previews_free_up_space(uint32_t bytes) {
 
 typedef struct WatchfacePreviewInfo {
   time_t taken_at;
-  bool is_early; //!< taken right after the start, maybe before all of the data was there
-  bool is_half;  //!< kept at half the size, to use less space
+  bool is_half; //!< kept at half the size, to use less space
 } WatchfacePreviewInfo;
 
 //! @return False if there is no picture

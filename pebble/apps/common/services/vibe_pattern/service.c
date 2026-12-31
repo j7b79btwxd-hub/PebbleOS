@@ -602,7 +602,7 @@ PBL_SYSCALL(void, sys_vibe_pattern_hold, (VAL, uint32_t, duration_ms), (VAL, uin
 
 PBL_SYSCALL(void, sys_vibe_pattern_trigger_start) {
   if (from_user && (!device_mode_get_current_setting(ModeSettingAppVibration) ||
-                    watchface_previews_mute_app())) {
+                    watchface_previews_is_generating())) {
     // Drop what the app queued
     vibe_pattern_clear_for_owner(prv_get_process_owner());
     return;

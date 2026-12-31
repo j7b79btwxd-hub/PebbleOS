@@ -431,13 +431,9 @@ static void prv_send_app_render_request(void) {
   process_manager_call(PebbleTask_App, app_render_request, nullptr);
 }
 
-bool compositor_hold_app(bool behind_modal) {
+bool compositor_hold_app(void) {
   PBL_ASSERT_TASK(PebbleTask_Main);
-  // The timeline peek is a transparent modal that is always there
-  const bool is_app_shown =
-      (s_state == CompositorState_App || s_state == CompositorState_AppAndModal);
-  if (!(is_app_shown || (behind_modal && s_state == CompositorState_Modal)) ||
-      !prv_should_render()) {
+  if (compositor_is_animating() || !prv_should_render()) {
     return false;
   }
   s_app_hold = AppHold_Drop;
