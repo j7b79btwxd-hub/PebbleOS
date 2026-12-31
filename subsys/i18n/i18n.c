@@ -38,6 +38,7 @@
 #include <pbl/logging/logging.h>
 #include <pbl/util/list.h>
 #include <pbl/util/math.h>
+#include <pbl/util/size.h>
 
 PBL_LOG_MODULE_DEFINE(i18n, CONFIG_I18N_LOG_LEVEL);
 
@@ -66,6 +67,9 @@ static struct pbl_i18n__domain {
   struct pbl_i18n__string *strings_list;
   struct pbl_i18n_catalog_info info;
 } s_system_domain;
+
+// Searched in order for what s_system_domain lacks
+static struct pbl_i18n__domain s_fallbacks[PBL_I18N_MAX_FALLBACKS];
 
 static PBL_MUTEX_DEFINE(s_mutex);
 
@@ -317,6 +321,14 @@ static void prv_lookup(const char *msgid, struct pbl_i18n__domain *db, size_t *r
   }
 }
 
+//! prv_lookup() in the catalog, then in its fallbacks
+static void prv_lookup_any(const char *msgid, size_t *rlen, char *rstring, size_t rstring_len) {
+  prv_lookup(msgid, &s_system_domain, rlen, rstring, rstring_len);
+  for (size_t i = 0; *rlen == 0 && i < PBL_ARRAY_SIZE(s_fallbacks); ++i) {
+    prv_lookup(msgid, &s_fallbacks[i], rlen, rstring, rstring_len);
+  }
+}
+
 ///////////////////////////////////////////////////
 // MO File Mapping & Lookup
 
@@ -463,6 +475,24 @@ static void prv_list_flush(void) {
   s_system_domain.strings_list = nullptr;
 }
 
+static void prv_list_remove_string(struct pbl_i18n__string *i18n_string) {
+  list_remove(&i18n_string->node, (ListNode **)&s_system_domain.strings_list, nullptr);
+  pbl_free(i18n_string);
+}
+
+//! Forget which strings have no translation. The translated ones may still be in use.
+static void prv_list_flush_misses(void) {
+  ListNode *cur = (ListNode *)s_system_domain.strings_list;
+  while (cur) {
+    ListNode *next = list_get_next(cur);
+    struct pbl_i18n__string *i18n_string = (struct pbl_i18n__string *)cur;
+    if (!i18n_string->translated_string[0]) {
+      prv_list_remove_string(i18n_string);
+    }
+    cur = next;
+  }
+}
+
 static bool prv_list_string_filter_callback(ListNode *found_node, void *data) {
   struct pbl_i18n__string *i18n_string = (struct pbl_i18n__string *)found_node;
   struct pbl_i18n__lookup *lookup_info = data;
@@ -524,11 +554,6 @@ static const char *prv_list_add_string(const char *original_string, const char *
   }
 }
 
-static void prv_list_remove_string(struct pbl_i18n__string *i18n_string) {
-  list_remove(&i18n_string->node, (ListNode **)&s_system_domain.strings_list, nullptr);
-  pbl_free(i18n_string);
-}
-
 static bool prv_check_domain(struct pbl_i18n__domain *db) {
   return db->mohandle.mo.mo_htable != nullptr;
 }
@@ -575,13 +600,13 @@ static const char *prv_get_locked(const char *msgid, const void *owner) {
 
   // Lookup the translation from the language pack and add it to our cache
   size_t len = 0;
-  prv_lookup(msgid, db, &len, nullptr, 0);
+  prv_lookup_any(msgid, &len, nullptr, 0);
 
   if (len) {
     const size_t size = PBL_MIN(len, I18N_MAX_TRANSLATION_LEN) + 1;
     char *translated = pbl_malloc_check(size);
     translated[0] = '\0';
-    prv_lookup(msgid, db, &len, translated, size);
+    prv_lookup_any(msgid, &len, translated, size);
     if (len >= size) {
       PBL_LOG_WRN("Truncated string: <%s>", msgid);
     }
@@ -614,7 +639,7 @@ static void prv_get_with_buffer_locked(const char *msgid, char *buffer, size_t l
   }
 
   size_t len = 0;
-  prv_lookup(msgid, db, &len, buffer, length);
+  prv_lookup_any(msgid, &len, buffer, length);
   if (len >= length) {
     PBL_LOG_WRN("Truncated string: <%s>", msgid);
   }
@@ -641,7 +666,7 @@ static size_t prv_get_length_locked(const char *msgid) {
   }
 
   size_t len = 0;
-  prv_lookup(msgid, db, &len, nullptr, 0);
+  prv_lookup_any(msgid, &len, nullptr, 0);
   if (len) { // String was found
     return len;
   }
@@ -671,11 +696,18 @@ static void prv_free_all_locked(const void *owner) {
   }
 }
 
+static void prv_unmap_fallbacks(void) {
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_fallbacks); ++i) {
+    prv_unmapit(&s_fallbacks[i]);
+  }
+}
+
 static int prv_set_catalog_locked(const struct pbl_i18n_catalog *catalog) {
   struct pbl_i18n__domain *db = &s_system_domain;
 
   prv_list_flush();
   prv_unmapit(db);
+  prv_unmap_fallbacks();
   if (catalog == nullptr) {
     return 0;
   }
@@ -686,6 +718,25 @@ static int prv_set_catalog_locked(const struct pbl_i18n_catalog *catalog) {
     prv_unmapit(db);
   }
   return ret;
+}
+
+static int prv_set_fallbacks_locked(const struct pbl_i18n_catalog *catalogs, size_t count) {
+  prv_unmap_fallbacks();
+  prv_list_flush_misses();
+  if (count > PBL_ARRAY_SIZE(s_fallbacks) || (count > 0 && !prv_check_domain(&s_system_domain))) {
+    return -EINVAL;
+  }
+
+  int result = 0;
+  for (size_t i = 0; i < count; ++i) {
+    s_fallbacks[i].catalog = catalogs[i];
+    const int ret = prv_mapit(&s_fallbacks[i]);
+    if (ret != 0) {
+      prv_unmapit(&s_fallbacks[i]);
+      result = ret;
+    }
+  }
+  return result;
 }
 
 const char *pbl_i18n_get(const char *msgid, const void *owner) {
@@ -718,6 +769,13 @@ void pbl_i18n_free_all(const void *owner) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
   prv_free_all_locked(owner);
   pbl_mutex_unlock(&s_mutex);
+}
+
+int pbl_i18n_set_fallbacks(const struct pbl_i18n_catalog *catalogs, size_t count) {
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  const int ret = prv_set_fallbacks_locked(catalogs, count);
+  pbl_mutex_unlock(&s_mutex);
+  return ret;
 }
 
 int pbl_i18n_set_catalog(const struct pbl_i18n_catalog *catalog) {

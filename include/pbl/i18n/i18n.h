@@ -42,6 +42,8 @@
 #define PBL_I18N_LOCALE_LEN 6
 /** @brief Size of a language name buffer, including the terminator. */
 #define PBL_I18N_NAME_LEN 30
+/** @brief How many fallback catalogs pbl_i18n_set_fallbacks() takes. */
+#define PBL_I18N_MAX_FALLBACKS 3
 
 /** @brief Metadata of a catalog. */
 struct pbl_i18n_catalog_info {
@@ -82,6 +84,19 @@ struct pbl_i18n_catalog {
  * @return 0 on success, negative errno otherwise.
  */
 int pbl_i18n_set_catalog(const struct pbl_i18n_catalog *catalog);
+
+/**
+ * @brief Set the catalogs to search for strings that the catalog does not translate.
+ *
+ * They replace the previous ones, and are dropped by pbl_i18n_set_catalog(). Cached translations
+ * stay valid. A catalog that cannot be used is skipped.
+ *
+ * @param catalogs Catalogs in the order to search them, copied like the one of
+ *                 pbl_i18n_set_catalog(). Not used if @p count is 0.
+ * @param count Number of catalogs, up to @ref PBL_I18N_MAX_FALLBACKS.
+ * @return 0 on success, negative errno if a catalog was skipped or no catalog is set.
+ */
+int pbl_i18n_set_fallbacks(const struct pbl_i18n_catalog *catalogs, size_t count);
 
 /**
  * @brief Read the metadata of a catalog without setting it.

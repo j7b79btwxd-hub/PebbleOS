@@ -15,6 +15,22 @@ slots 1 to 3 are `lang1`, `lang2` and `lang3`
 (`pebble/include/pebble/resource/language_pack.h`). A slot is occupied by any file, including one
 whose metadata can't be read.
 
+## Supplemental packs
+
+A string that the selected pack does not translate is looked up in the other
+installed packs of the same language, in slot order. The region does not
+matter: a pack for `fr` completes one for `fr_CA`, whichever is selected.
+
+The catalogs in `pebble/apps/normal/lang/` translate the text that the official
+packs do not have. Build one pack per language with:
+
+```shell
+python pebble/tools/make_language_packs.py --output-dir build/lang
+```
+
+Their locale has no region, so that they are not taken for another version of an
+official pack. Install them next to it, with `lang-add`.
+
 ## Installing
 
 Packs are installed with an ordinary PutBytes file transfer:
