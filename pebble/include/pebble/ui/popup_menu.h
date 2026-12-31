@@ -26,8 +26,7 @@ typedef struct PopupMenuConfig {
   //! Optional. @return A short text shown after the title, read when the popup opens
   const char *(*get_note)(void *context);
   //! Optional. @return True for an item that low power mode overrides for now. It is drawn lighter,
-  //! with a yellow dot, and cannot be changed. The buttons only stop on it where it could not be
-  //! read otherwise, and then it has no highlight.
+  //! with a yellow dot, and cannot be changed. The highlight is gray on it.
   bool (*is_overridden)(uint16_t index, void *context);
   //! Optional. @return What the first item shows instead of a label and a value, or NULL if it is
   //! like the others. It is only to read. The answer must not change while the popup is open.
