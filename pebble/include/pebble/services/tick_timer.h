@@ -16,8 +16,8 @@
  *
  * Ticks are only generated while a task subscribes to @ref tick_timer_chan: every second while a
  * task asked for @c SECOND_UNIT through sys_tick_timer_subscribe(), every minute otherwise. With
- * CONFIG_SERVICE_TICK_TIMER_IDLE, a watchface that asked for seconds gets a tick every 15 seconds
- * while it is probably not looked at.
+ * CONFIG_SERVICE_TICK_TIMER_IDLE, a watchface that asked for seconds gets a tick every
+ * shell_prefs_get_idle_watchface_s() seconds while it is probably not looked at.
  * @{
  */
 

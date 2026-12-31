@@ -17,14 +17,14 @@ static int s_ticks;
 static time_t s_now;
 static time_t s_tick_time;
 static bool s_is_watchface;
-static bool s_slow_enabled;
+static uint8_t s_idle_s;
 
 bool app_manager_is_watchface_running(void) {
   return s_is_watchface;
 }
 
-bool shell_prefs_get_slow_idle_watchface(void) {
-  return s_slow_enabled;
+uint8_t shell_prefs_get_idle_watchface_s(void) {
+  return s_idle_s;
 }
 
 void pbl_wire_publish(struct pbl_wire_channel *subscribers, void *data) {
@@ -88,7 +88,7 @@ PBL_TEST_SETUP(tick_timer) {
   s_now = 1000000;
   s_tick_time = 0;
   s_is_watchface = false;
-  s_slow_enabled = true;
+  s_idle_s = 15;
   stub_pebble_tasks_set_current(PebbleTask_App);
 }
 
@@ -241,10 +241,26 @@ PBL_TEST(tick_timer, only_seconds_of_a_watchface_slow_down) {
 }
 
 PBL_TEST(tick_timer, slow_watchface_can_be_turned_off) {
-  s_slow_enabled = false;
+  s_idle_s = 1;
   prv_start_watchface();
   prv_view_timeout();
   pbl_test_assert(prv_ticking_seconds());
   pbl_test_assert(!prv_ticking_slowly());
+  prv_stop_app();
+}
+
+PBL_TEST(tick_timer, slow_watchface_uses_the_chosen_interval) {
+  s_idle_s = 5;
+  prv_start_watchface();
+  prv_view_timeout();
+  pbl_test_assert(prv_ticks_every(5));
+  pbl_test_assert(!prv_ticking_slowly());
+
+  // From the next time it slows down
+  s_idle_s = 30;
+  tick_timer_set_in_view();
+  prv_view_timeout();
+  pbl_test_assert(prv_ticks_every(30));
+  pbl_test_assert(!prv_ticks_every(5));
   prv_stop_app();
 }

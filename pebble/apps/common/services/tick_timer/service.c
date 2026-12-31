@@ -25,8 +25,6 @@ static PebbleTaskBitset s_second_tasks;
 static struct pbl_wallclock_work *s_active_timer;
 
 #ifdef CONFIG_SERVICE_TICK_TIMER_IDLE
-//! Divides a minute, so that ticks still land on each new minute
-#define IDLE_TICK_S 15
 //! Seconds go on for this long after the last use or raise
 #define IN_VIEW_MS (2 * 60 * 1000)
 //! The same once the watch is lowered, as it may still be in use
@@ -35,6 +33,8 @@ static struct pbl_wallclock_work *s_active_timer;
 static void prv_view_timeout(struct pbl_work *work);
 static PBL_DELAYED_WORK_DEFINE(s_view_work, prv_view_timeout);
 static struct pbl_wallclock_work s_idle_timer_info;
+//! Divides a minute, so that ticks still land on each new minute
+static uint8_t s_idle_tick_s;
 static bool s_in_view;
 //! The app that asked for seconds is a watchface
 static bool s_app_is_watchface;
@@ -65,9 +65,11 @@ static struct pbl_wallclock_work s_minute_timer_info;
 static struct pbl_wallclock_work *prv_get_second_timer(void) {
 #ifdef CONFIG_SERVICE_TICK_TIMER_IDLE
   // Only a watchface can wait
-  if (s_second_tasks == (1u << PebbleTask_App) && s_app_is_watchface && !s_in_view &&
-      shell_prefs_get_slow_idle_watchface()) {
-    return &s_idle_timer_info;
+  if (s_second_tasks == (1u << PebbleTask_App) && s_app_is_watchface && !s_in_view) {
+    s_idle_tick_s = shell_prefs_get_idle_watchface_s();
+    if (s_idle_tick_s > 1) {
+      return &s_idle_timer_info;
+    }
   }
 #endif
   return &s_second_timer_info;
@@ -103,8 +105,8 @@ static void prv_update_timer_locked(void) {
     pbl_wallclock_work_start(&pbl_sys_workq_high, timer, 60, 1);
 #ifdef CONFIG_SERVICE_TICK_TIMER_IDLE
   } else if (timer == &s_idle_timer_info) {
-    PBL_LOG_DBG("ticking every %d seconds", IDLE_TICK_S);
-    pbl_wallclock_work_start(&pbl_sys_workq_high, timer, IDLE_TICK_S, 1);
+    PBL_LOG_DBG("ticking every %d seconds", s_idle_tick_s);
+    pbl_wallclock_work_start(&pbl_sys_workq_high, timer, s_idle_tick_s, 1);
 #endif
   } else {
     PBL_LOG_DBG("stopping tick timer");
