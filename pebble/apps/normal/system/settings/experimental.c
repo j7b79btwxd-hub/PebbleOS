@@ -1,0 +1,135 @@
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include "experimental.h"
+
+#include "window.h"
+
+#ifdef CONFIG_SETTINGS_EXPERIMENTAL
+
+#include <pbl/i18n/i18n.h>
+#include <pbl/kernel/fatal.h>
+#include <pbl/util/size.h>
+
+#include <pebble/applib/app_malloc.h>
+#include <pebble/services/device_mode.h>
+#include <pebble/services/light.h>
+#include <pebble/shell/prefs.h>
+#include <pebble/ui/ui.h>
+
+//! A feature that can be turned on or off. To add one, add it to s_features.
+typedef struct {
+  const char *title;
+  bool (*get)(void);
+  void (*set)(bool enabled);
+  bool (*is_visible)(void); //!< NULL if always
+  bool (*is_paused)(void);  //!< On, but without effect for now. NULL if never.
+} Feature;
+
+#ifdef CONFIG_BACKLIGHT
+static bool prv_can_set_fine_levels(void) {
+  return backlight_is_enabled() && light_can_set_fine_levels();
+}
+
+static bool prv_can_set_low_levels(void) {
+  return prv_can_set_fine_levels() && backlight_has_fine_levels();
+}
+#endif
+
+static const Feature s_features[] = {
+#ifdef CONFIG_SERVICE_WRIST_FLICK
+  {
+    /// Settings item: a quick turn of the wrist closes a notification or silences a call
+    .title = pbl_i18n_noop("Flick to Dismiss"),
+    .get = shell_prefs_get_wrist_flick,
+    .set = shell_prefs_set_wrist_flick,
+    .is_paused = device_mode_is_low_power,
+  },
+#endif
+#ifdef CONFIG_BACKLIGHT
+  {
+    .title = pbl_i18n_noop("Finer Brightness"),
+    .get = backlight_has_fine_levels,
+    .set = backlight_set_fine_levels,
+    .is_visible = prv_can_set_fine_levels,
+  },
+  {
+    .title = pbl_i18n_noop("Low Brightness"),
+    .get = backlight_has_low_levels,
+    .set = backlight_set_low_levels,
+    .is_visible = prv_can_set_low_levels,
+  },
+#endif
+};
+
+static bool prv_is_visible(const Feature *feature) {
+  return feature->is_visible == nullptr || feature->is_visible();
+}
+
+static const Feature *prv_get_feature(uint16_t row) {
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_features); i++) {
+    if (prv_is_visible(&s_features[i]) && row-- == 0) {
+      return &s_features[i];
+    }
+  }
+  pbl_panic();
+}
+
+static uint16_t prv_num_rows_cb(SettingsCallbacks *context) {
+  uint16_t rows = 0;
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_features); i++) {
+    if (prv_is_visible(&s_features[i])) {
+      rows++;
+    }
+  }
+  return rows;
+}
+
+static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Layer *cell_layer,
+                            uint16_t row, bool selected) {
+  const Feature *feature = prv_get_feature(row);
+  const char *state = pbl_i18n_noop("On");
+  if (!feature->get()) {
+    state = pbl_i18n_noop("Off");
+  } else if (feature->is_paused != nullptr && feature->is_paused()) {
+    state = pbl_i18n_noop("Paused");
+  }
+  menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(feature->title, context),
+                       pbl_i18n_get(state, context), nullptr);
+}
+
+static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
+  const Feature *feature = prv_get_feature(row);
+  feature->set(!feature->get());
+  // Others may appear or disappear
+  settings_menu_reload_data(SettingsMenuItemExperimental);
+  settings_menu_mark_dirty(SettingsMenuItemExperimental);
+}
+
+static void prv_deinit_cb(SettingsCallbacks *context) {
+  pbl_i18n_free_all(context);
+  app_free(context);
+}
+
+static Window *prv_init(void) {
+  SettingsCallbacks *callbacks = app_malloc_check(sizeof(*callbacks));
+  *callbacks = (SettingsCallbacks){
+    .deinit = prv_deinit_cb,
+    .draw_row = prv_draw_row_cb,
+    .select_click = prv_select_click_cb,
+    .num_rows = prv_num_rows_cb,
+  };
+  return settings_window_create(SettingsMenuItemExperimental, callbacks);
+}
+
+const SettingsModuleMetadata *settings_experimental_get_info(void) {
+  static const SettingsModuleMetadata s_module_info = {
+    /// Title of the page in Settings with features that are still being tried out
+    .name = pbl_i18n_noop("Experimental"),
+    .init = prv_init,
+  };
+
+  return &s_module_info;
+}
+
+#endif
