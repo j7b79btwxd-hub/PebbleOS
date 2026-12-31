@@ -132,6 +132,11 @@ void device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value
 uint32_t device_mode_get_light_time_ms(DeviceMode mode);
 //! @param time_ms Whole seconds, 1 to 255
 void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms);
+//! @return The time, or a short one if it is longer than that in low power
+uint32_t device_mode_limit_light_time_ms(uint32_t time_ms);
+
+//! @return The vibration level, or a medium one if it is stronger than that in low power
+uint8_t device_mode_limit_vibration(uint8_t percent);
 
 //! Dark mode in a mode. Until it is set, it is on in Theater and Sleep, and the same as Normal in
 //! Quiet.

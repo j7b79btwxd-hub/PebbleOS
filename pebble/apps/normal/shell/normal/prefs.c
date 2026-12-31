@@ -514,7 +514,7 @@ static bool prv_backlight_intensity_is_valid(uint8_t intensity) {
 static bool prv_set_s_vibe_level(uint8_t *percent) {
   const bool valid = (*percent <= 100);
   s_vibe_level = valid ? *percent : 100;
-  vibe_pattern_set_level(s_vibe_level);
+  vibe_pattern_set_level(device_mode_limit_vibration(s_vibe_level));
   device_mode_changed();
   return valid;
 }

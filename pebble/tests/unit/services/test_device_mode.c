@@ -204,7 +204,9 @@ bool workout_service_is_workout_ongoing(void) {
 void light_update_wake_gesture(void) {
 }
 
+static uint8_t s_vibration;
 void vibe_pattern_set_level(uint8_t level) {
+  s_vibration = level;
 }
 
 PBL_TEST_SETUP(device_mode) {
@@ -670,6 +672,28 @@ PBL_TEST(device_mode, low_power_goes_with_any_mode_and_stays_after_a_restart) {
   pbl_test_assert(device_mode_is_low_power());
   pbl_test_assert(!s_touch_active);
   pbl_test_assert(s_health_paused);
+}
+
+PBL_TEST(device_mode, low_power_limits_the_light_time) {
+  pbl_test_assert_eq(device_mode_limit_light_time_ms(15000), 15000);
+  device_mode_set_low_power(true);
+  pbl_test_assert_eq(device_mode_limit_light_time_ms(15000), 5000);
+  pbl_test_assert_eq(device_mode_limit_light_time_ms(3000), 3000);
+  // The mode keeps its own time
+  pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeNormal), 15000);
+}
+
+PBL_TEST(device_mode, low_power_limits_vibration) {
+  device_mode_set_setting(DeviceModeNormal, ModeSettingVibration, 100);
+  pbl_test_assert_eq(s_vibration, 100);
+  device_mode_set_low_power(true);
+  pbl_test_assert_eq(s_vibration, 60);
+  device_mode_set_setting(DeviceModeNormal, ModeSettingVibration, 40);
+  pbl_test_assert_eq(s_vibration, 40);
+  device_mode_set_setting(DeviceModeNormal, ModeSettingVibration, 100);
+  pbl_test_assert_eq(s_vibration, 60);
+  device_mode_set_low_power(false);
+  pbl_test_assert_eq(s_vibration, 100);
 }
 
 PBL_TEST(device_mode, low_power_tracks_workouts) {

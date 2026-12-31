@@ -38,6 +38,14 @@ uint32_t PBL_WEAK device_mode_get_light_time_ms(DeviceMode mode) {
   return 15000;
 }
 
+uint32_t PBL_WEAK device_mode_limit_light_time_ms(uint32_t time_ms) {
+  return time_ms;
+}
+
+uint8_t PBL_WEAK device_mode_limit_vibration(uint8_t percent) {
+  return percent;
+}
+
 void PBL_WEAK device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {
 }
 
