@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include "../../system/watchface_carousel.h"
 #include "watchface_previews_private.h"
 
 #include <stdio.h>
@@ -46,9 +47,11 @@
 #define START_TIMEOUT_MS  (60 * 1000)
 #define REOPEN_TIMEOUT_MS (5 * 1000)
 
-#define BAR_W      PBL_IF_ROUND_ELSE(150, 140)
+#define BAR_W      120
 #define BAR_H      10
 #define BAR_CORNER (BAR_H / 2)
+//! The three texts together
+#define TEXT_H 82
 
 typedef struct {
   Window window;
@@ -81,8 +84,7 @@ bool watchface_previews_is_generating(void) {
 
 static void prv_draw_bar(const Generator *generator, GContext *ctx, int16_t left, int16_t top) {
   const GRect bar = GRect(left, top, BAR_W, BAR_H);
-  graphics_context_set_fill_color(ctx,
-                                  system_theme_is_dark_mode() ? GColorDarkGray : GColorLightGray);
+  graphics_context_set_fill_color(ctx, system_theme_get_bg_color());
   graphics_fill_round_rect(ctx, &bar, BAR_CORNER, GCornersAll);
   // A watchface that runs is half done, so the bar also moves with only one
   const int16_t halves = 2 * generator->num_done + (generator->is_started ? 1 : 0);
@@ -95,27 +97,25 @@ static void prv_draw_bar(const Generator *generator, GContext *ctx, int16_t left
 
 static void prv_draw(Layer *layer, GContext *ctx) {
   const Generator *generator = window_get_user_data(layer_get_window(layer));
-  const GRect bounds = layer->bounds;
-  graphics_context_set_fill_color(ctx, system_theme_get_bg_color());
-  graphics_fill_rect(ctx, &bounds);
+  watchface_carousel_draw_empty(ctx, generator);
+  const GRect card = WATCHFACE_CAROUSEL_CARD;
+  const int16_t top = card.origin.y + (card.size.h - TEXT_H) / 2;
   graphics_context_set_text_color(ctx, system_theme_get_fg_color());
-  const int16_t middle = bounds.size.h / 2;
-  const int16_t margin = PBL_IF_ROUND_ELSE(24, 8);
-  const int16_t width = bounds.size.w - 2 * margin;
   graphics_draw_text(ctx, pbl_i18n_get("Generating previews", generator),
-                     fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                     GRect(margin, middle - 60, width, 30), GTextOverflowModeTrailingEllipsis,
+                     fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                     GRect(card.origin.x + 8, top, card.size.w - 16, 40), GTextOverflowModeWordWrap,
                      GTextAlignmentCenter, nullptr);
   graphics_draw_text(ctx, pbl_i18n_get("Please wait", generator),
-                     fonts_get_system_font(FONT_KEY_GOTHIC_24),
-                     GRect(margin, middle - 32, width, 30), GTextOverflowModeTrailingEllipsis,
-                     GTextAlignmentCenter, nullptr);
-  prv_draw_bar(generator, ctx, (bounds.size.w - BAR_W) / 2, middle + 10);
+                     fonts_get_system_font(FONT_KEY_GOTHIC_18),
+                     GRect(card.origin.x, top + 38, card.size.w, 22),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
   char progress[16];
   snprintf(progress, sizeof(progress), "%u / %u", generator->next, generator->count);
-  graphics_draw_text(ctx, progress, fonts_get_system_font(FONT_KEY_GOTHIC_18),
-                     GRect(margin, middle + 24, width, 24), GTextOverflowModeTrailingEllipsis,
-                     GTextAlignmentCenter, nullptr);
+  graphics_draw_text(ctx, progress, fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                     GRect(card.origin.x, top + 60, card.size.w, 18),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+  prv_draw_bar(generator, ctx, (layer->bounds.size.w - BAR_W) / 2,
+               WATCHFACE_CAROUSEL_NAME_MIDDLE - BAR_H / 2);
 }
 
 static void prv_end(bool reopen);
@@ -152,11 +152,12 @@ static void prv_push(Generator *generator) {
   layer_init(&generator->layer, &root->bounds);
   layer_set_update_proc(&generator->layer, prv_draw);
   layer_add_child(root, &generator->layer);
-  modal_window_push(window, ModalPriorityGeneric, true /* animated */);
+  // It takes the place of the menu, which looks the same
+  modal_window_push(window, ModalPriorityGeneric, false /* animated */);
 }
 
 static void prv_close(void) {
-  window_stack_remove(&s_generator->window, true /* animated */);
+  window_stack_remove(&s_generator->window, false /* animated */);
 }
 
 /////////////////////

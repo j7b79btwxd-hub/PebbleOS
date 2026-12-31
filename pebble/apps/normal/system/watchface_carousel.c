@@ -34,14 +34,15 @@
 //! Space between two cards
 #define CARD_GAP  PBL_IF_ROUND_ELSE(24, 18)
 #define FULL_GAP  12
-#define CARD_TOP  ((FULL_H - CARD_H) / 2)
+#define CARD_TOP  WATCHFACE_CAROUSEL_CARD.origin.y
 #define TITLE_TOP PBL_IF_ROUND_ELSE(28, 16)
 #define TITLE_H   24
-#define NAME_TOP  (CARD_TOP + CARD_H + PBL_IF_ROUND_ELSE(10, 12))
 #define NAME_H    30
+#define NAME_TOP  (WATCHFACE_CAROUSEL_NAME_MIDDLE - NAME_H / 2)
 //! What a line of text there can use
-#define NAME_MAX_W PBL_IF_ROUND_ELSE(164, 188)
-#define ICON_GAP   6
+#define NAME_MAX_W  PBL_IF_ROUND_ELSE(164, 188)
+#define TITLE_MAX_W 164
+#define ICON_GAP    6
 
 #define TILE_PADDING 3
 #define TILE_CORNER  6
@@ -373,12 +374,22 @@ static const char *prv_get_name(Carousel *carousel, int16_t index) {
   return node ? node->name : carousel->config.first_label;
 }
 
-static void prv_draw_title(Carousel *carousel, GContext *ctx) {
+static void prv_draw_title(GContext *ctx, const void *i18n_owner) {
   graphics_context_set_text_color(ctx, system_theme_get_fg_color());
-  graphics_draw_text(ctx, pbl_i18n_get("Change watchface", carousel),
+  graphics_draw_text(ctx, pbl_i18n_get("Change watchface", i18n_owner),
                      fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
-                     GRect((FULL_W - NAME_MAX_W) / 2, TITLE_TOP, NAME_MAX_W, TITLE_H),
+                     GRect((FULL_W - TITLE_MAX_W) / 2, TITLE_TOP, TITLE_MAX_W, TITLE_H),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+}
+
+void watchface_carousel_draw_empty(GContext *ctx, const void *i18n_owner) {
+  graphics_context_set_fill_color(ctx, prv_background());
+  graphics_fill_rect(ctx, &GRect(0, 0, FULL_W, FULL_H));
+  prv_draw_title(ctx, i18n_owner);
+  const GRect card = WATCHFACE_CAROUSEL_CARD;
+  graphics_context_set_fill_color(ctx, system_theme_get_bg_color());
+  graphics_fill_round_rect(ctx, &card, PBL_IF_ROUND_ELSE(CARD_W / 2, CARD_CORNER), GCornersAll);
+  prv_draw_border(ctx, card.origin.x, true /* selected */);
 }
 
 //! @return The width of a text on one line
@@ -458,7 +469,7 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   if (full) {
     prv_draw_label(carousel, ctx);
   } else {
-    prv_draw_title(carousel, ctx);
+    prv_draw_title(ctx, carousel);
     prv_draw_name(carousel, ctx);
   }
 }
