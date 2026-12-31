@@ -137,8 +137,8 @@ PBL_TEST(morning_ui, title) {
     const char *title;
   } cases[] = {
     // The night lasts 7 h 42 min
-    {23, "GOOD MORNING"}, {5, "GOOD AFTERNOON"}, {12, "GOOD EVENING"},
-    {15, "GOOD NIGHT"},   {18, "GOOD NIGHT"},
+    {23, "Good morning"}, {5, "Good afternoon"}, {12, "Good evening"},
+    {15, "Good night"},   {18, "Good night"},
   };
   for (size_t i = 0; i < PBL_ARRAY_SIZE(cases); i++) {
     prv_show_night(cases[i].start_hour);

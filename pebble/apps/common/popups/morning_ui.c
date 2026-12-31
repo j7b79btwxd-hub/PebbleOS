@@ -15,7 +15,6 @@
 #include <pebble/popups/morning_ui.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_manager.h>
-#include <pebble/services/activity/health_util.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/lock.h>
 #include <pebble/services/time.h>
@@ -39,6 +38,7 @@
 #define TITLE_DY    4
 #define TIMES_DY    4
 #define TEXT_FONT   FONT_KEY_GOTHIC_18_BOLD
+#define TIMES_FONT  FONT_KEY_GOTHIC_18
 #define TEXT_H      20
 #define CHART_H     60
 #define BUTTON_FONT FONT_KEY_GOTHIC_18_BOLD
@@ -57,6 +57,7 @@
 #define TITLE_DY     2
 #define TIMES_DY     2
 #define TEXT_FONT    FONT_KEY_GOTHIC_14_BOLD
+#define TIMES_FONT   FONT_KEY_GOTHIC_14
 #define TEXT_H       16
 #define CHART_H      48
 #define BUTTON_FONT  FONT_KEY_GOTHIC_14_BOLD
@@ -166,16 +167,16 @@ static const char *prv_get_title(void) {
   const int hour = prv_get_hour();
   if (hour < MORNING_START_HOUR || hour >= NIGHT_START_HOUR) {
     /// Title of the screen shown when a sleep ends during the night
-    return pbl_i18n_noop("GOOD NIGHT");
+    return pbl_i18n_noop("Good night");
   } else if (hour < AFTERNOON_START_HOUR) {
     /// Title of the screen shown when a sleep ends in the morning
-    return pbl_i18n_noop("GOOD MORNING");
+    return pbl_i18n_noop("Good morning");
   } else if (hour < EVENING_START_HOUR) {
     /// Title of the screen shown when a sleep ends in the afternoon
-    return pbl_i18n_noop("GOOD AFTERNOON");
+    return pbl_i18n_noop("Good afternoon");
   }
   /// Title of the screen shown when a sleep ends in the evening
-  return pbl_i18n_noop("GOOD EVENING");
+  return pbl_i18n_noop("Good evening");
 }
 
 static void prv_draw_text(GContext *ctx, const char *text, const char *font, GRect rect) {
@@ -241,14 +242,13 @@ static void prv_draw_weather(GContext *ctx, const GRect *bounds, int16_t bottom)
 static void prv_draw_button(GContext *ctx, const GRect *bounds, Button button, const char *label) {
   const bool focused = s_data->focus == button;
   GRect rect = prv_button_rect(bounds, button);
-  const GColor fill = focused ? shell_prefs_get_theme_highlight_color()
-                              : PBL_IF_COLOR_ELSE(GColorDarkGray, GColorWhite);
+  const GColor fill = focused ? shell_prefs_get_theme_highlight_color() : SLEEP_BG_COLOR;
   graphics_context_set_fill_color(ctx, fill);
   graphics_fill_round_rect(ctx, &rect, CORNER, GCornersAll);
-#if PBL_BW
-  graphics_context_set_stroke_color(ctx, GColorBlack);
-  graphics_draw_round_rect(ctx, &rect, CORNER);
-#endif
+  if (!focused) {
+    graphics_context_set_stroke_color(ctx, PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack));
+    graphics_draw_round_rect(ctx, &rect, CORNER);
+  }
   graphics_context_set_text_color(ctx, gcolor_legible_over(fill));
   rect.origin.y += BUTTON_DY;
   rect.size.h -= BUTTON_DY;
@@ -294,19 +294,18 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
                 prv_row(bounds, layout.title_y - TITLE_DY, TITLE_H));
 
   const GRect chart = prv_row(bounds, layout.chart_y, CHART_H);
-  sleep_chart_draw(ctx, &chart, summary->sessions, summary->num_sessions, true /* show_durations */,
+  sleep_chart_draw(ctx, &chart, summary->sessions, summary->num_sessions, true /* compact */,
                    s_data);
 
   const GRect times = prv_row(bounds, layout.times_y - TIMES_DY, TEXT_H);
   sleep_chart_draw_times(ctx, &times, prv_second_of_day(summary->start_utc),
-                         prv_second_of_day(summary->end_utc), fonts_get_system_font(TEXT_FONT));
+                         prv_second_of_day(summary->end_utc), fonts_get_system_font(TIMES_FONT));
 
   char duration[16];
-  health_util_format_hours_and_minutes(duration, sizeof(duration),
-                                       summary->total_min * PBL_SEC_PER_MIN, s_data);
+  sleep_chart_format_duration(duration, sizeof(duration), summary->total_min, s_data);
   char text[40];
-  /// How long the user slept, e.g. SLEPT 7H 42M
-  snprintf(text, sizeof(text), pbl_i18n_get("SLEPT %s", s_data), duration);
+  /// How long the user slept, e.g. Slept 7h 42m
+  snprintf(text, sizeof(text), pbl_i18n_get("Slept %s", s_data), duration);
   graphics_context_set_text_color(ctx, gcolor_legible_over(SLEEP_BG_COLOR));
   prv_draw_text(ctx, text, TEXT_FONT, prv_row(bounds, layout.duration_y, TEXT_H));
 

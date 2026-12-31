@@ -3,6 +3,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <pebble/applib/graphics/graphics.h>
@@ -16,6 +17,8 @@
 #endif
 
 #define SLEEP_BG_COLOR PBL_IF_COLOR_ELSE(GColorOxfordBlue, GColorWhite)
+//! Of the secondary text
+#define SLEEP_DIM_COLOR PBL_IF_COLOR_ELSE(GColorLightGray, GColorBlack)
 //! Of the deep sleep in the chart
 #define SLEEP_DEEP_COLOR PBL_IF_COLOR_ELSE(GColorBlueMoon, GColorBlack)
 
@@ -30,12 +33,15 @@
 
 //! Draw when a sleep started and ended
 //! @param start Seconds of the day, as for end. No sleep if they are the same.
-//! @param font nullptr for a large one
+//! @param font To draw them as secondary text, or nullptr for a large one
 void sleep_chart_draw_times(GContext *ctx, const GRect *rect, int32_t start, int32_t end,
                             GFont font);
 
+//! Format a duration, e.g. 7h 30m
+void sleep_chart_format_duration(char *buffer, size_t size, int minutes, void *i18n_owner);
+
 //! Draw the stages over time, a lane per stage: light while in a sleep session, deep while restful
 //! within it, awake in the gaps between sessions. Naps are left out.
-//! @param show_durations Write the time spent in each stage after its lane
+//! @param compact Draw thin bars only, with the time spent in each stage after its lane
 void sleep_chart_draw(GContext *ctx, const GRect *rect, const ActivitySession *sessions,
-                      int num_sessions, bool show_durations, void *i18n_owner);
+                      int num_sessions, bool compact, void *i18n_owner);
