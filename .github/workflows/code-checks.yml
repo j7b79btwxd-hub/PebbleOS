@@ -1,0 +1,119 @@
+name: Code checks
+
+on:
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+
+permissions:
+  contents: read
+
+# Every job tests the pull request merged into its target branch.
+jobs:
+  style:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install clang-format
+        run: pip install $(grep '^clang-format==' requirements.txt)
+
+      - name: Run clang-format
+        run: clang-format --dry-run --Werror $(git ls-files '*.c' '*.h')
+
+      - name: Run ruff
+        if: ${{ !cancelled() }}
+        uses: astral-sh/ruff-action@v4.1.0
+
+      - name: Run rustfmt
+        if: ${{ !cancelled() }}
+        run: rustfmt --check --edition 2024 $(git ls-files '*.rs')
+
+  test:
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/coredevices/pebbleos-docker:v23
+    steps:
+      - name: Mark Github workspace as safe
+        run: git config --system --add safe.directory "${GITHUB_WORKSPACE}"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check out the submodules
+        run: git submodule update --init --depth 1 --jobs 8
+
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache
+        with:
+          key: checks-test
+          max-size: 2G
+
+      - name: Install Python dependencies
+        run: |
+          pip install -U pip
+          pip install -r requirements.txt
+
+      - name: Run tests
+        run: pbl test --output-on-failure
+
+      - name: Save the compiler cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-checks-test-${{ github.sha }}
+
+  build:
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/coredevices/pebbleos-docker:v23
+    strategy:
+      fail-fast: false
+      matrix:
+        # Round 2 and Time 2
+        board: [getafix@dvt2, obelix@pvt]
+        app: [normal, prf]
+    steps:
+      - name: Mark Github workspace as safe
+        run: git config --system --add safe.directory "${GITHUB_WORKSPACE}"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check out the submodules
+        run: git submodule update --init --depth 1 --jobs 8
+
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache
+        with:
+          key: checks-${{ matrix.board }}-${{ matrix.app }}
+
+      - name: Install Python dependencies
+        run: |
+          pip install -U pip
+          pip install -r requirements.txt
+
+      - name: Configure
+        run: pbl configure --board '${{ matrix.board }}' -DCONFIG_RELEASE=y pebble/apps/${{ matrix.app }}
+
+      - name: Build
+        run: pbl build
+
+      - name: Save the compiler cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-checks-${{ matrix.board }}-${{ matrix.app }}-${{ github.sha }}
