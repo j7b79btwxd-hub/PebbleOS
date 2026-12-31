@@ -1,12 +1,14 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <pbl/util/math.h>
 
 #include <pebble/applib/app_malloc.h>
+#include <pebble/applib/app_timer.h>
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/apps/system/brightness_slider.h>
@@ -42,6 +44,7 @@
 //! A finger may start this far from the bar
 #define TOUCH_MARGIN 16
 #define REPEAT_MS    100
+#define LIVE_MS      200
 
 typedef struct {
   Window window;
@@ -60,6 +63,11 @@ typedef struct {
   bool is_auto;
   bool off_confirmed; //!< The user agreed to turn the light off
   bool changed;
+  // With a live ambient light
+  bool has_lux;
+  bool submitting; //!< once the last measure is done
+  uint32_t lux;
+  AppTimer *live_timer;
   const BrightnessSliderConfig *config;
 } BrightnessSlider;
 
@@ -118,6 +126,9 @@ static void prv_show_handle(BrightnessSlider *slider) {
 }
 
 static void prv_save(BrightnessSlider *slider) {
+  if (slider->config->submit) {
+    return;
+  }
   if (slider->position == 0 && !slider->off_confirmed) {
     slider->position = 1;
   }
@@ -162,6 +173,41 @@ static void prv_toggle_auto(BrightnessSlider *slider) {
 }
 
 /////////////////////
+// Live ambient light
+
+static void prv_live_tick(void *context) {
+  BrightnessSlider *slider = context;
+  slider->live_timer = nullptr;
+  uint32_t lux;
+  if (light_get_live_ambient(&lux)) {
+    if (slider->submitting) {
+      slider->config->submit(lux, prv_get_intensity(slider));
+      app_window_stack_remove(&slider->window, true /* animated */);
+      return;
+    }
+    if (!slider->has_lux && !slider->changed) {
+      slider->position =
+          prv_get_position(slider->levels, slider->num_levels, slider->config->suggest(lux));
+      prv_show_handle(slider);
+    }
+    if (!slider->has_lux || lux != slider->lux) {
+      layer_mark_dirty(&slider->layer);
+    }
+    slider->has_lux = true;
+    slider->lux = lux;
+  }
+  slider->live_timer = app_timer_register(LIVE_MS, prv_live_tick, slider);
+}
+
+static void prv_submit(BrightnessSlider *slider) {
+  if (slider->has_lux && !slider->submitting) {
+    slider->submitting = true;
+    light_measure_live_ambient();
+    layer_mark_dirty(&slider->layer);
+  }
+}
+
+/////////////////////
 // Off
 
 static const char *prv_get_off_label(uint16_t index, [[maybe_unused]] void *context) {
@@ -189,9 +235,14 @@ static void prv_confirm_off(BrightnessSlider *slider) {
 /////////////////////
 // Drawing
 
+//! Below the slider: Auto, or the one that submits
+static bool prv_has_button(const BrightnessSlider *slider) {
+  return slider->config->has_auto || slider->config->submit;
+}
+
 static GRect prv_bar_rect(const BrightnessSlider *slider) {
   const GRect content = popup_frame_get_content(&slider->frame);
-  const int16_t auto_h = slider->config->has_auto ? GAP + AUTO_H : 0;
+  const int16_t auto_h = prv_has_button(slider) ? GAP + AUTO_H : 0;
   const int16_t top = content.origin.y + (content.size.h - VALUE_H - GAP - BAR_H - auto_h) / 2;
   return GRect(content.origin.x + (content.size.w - BAR_W) / 2, top + VALUE_H + GAP, BAR_W, BAR_H);
 }
@@ -248,7 +299,7 @@ static void prv_draw_auto(const BrightnessSlider *slider, GContext *ctx) {
   const GRect rect = prv_auto_rect(slider);
   const GColor highlight = shell_prefs_get_theme_highlight_color();
   GColor text_color = system_theme_get_fg_color();
-  if (slider->is_auto) {
+  if (slider->is_auto || slider->config->submit) {
     graphics_context_set_fill_color(ctx, highlight);
     graphics_fill_round_rect(ctx, &rect, AUTO_H / 2, GCornersAll);
     text_color = gcolor_legible_over(highlight);
@@ -258,8 +309,11 @@ static void prv_draw_auto(const BrightnessSlider *slider, GContext *ctx) {
     graphics_draw_round_rect(ctx, &rect, AUTO_H / 2);
   }
   graphics_context_set_text_color(ctx, text_color);
-  graphics_draw_text(ctx, slider->is_auto ? "Auto: On" : "Auto: Off",
-                     fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+  const char *label = slider->is_auto ? "Auto: On" : "Auto: Off";
+  if (slider->config->submit) {
+    label = slider->submitting ? "Measuring" : "Add";
+  }
+  graphics_draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
                      GRect(rect.origin.x, rect.origin.y + 1, AUTO_W, 22),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
 }
@@ -268,8 +322,12 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   const BrightnessSlider *slider = window_get_user_data(layer_get_window(layer));
   const uint8_t percent = light_get_output_percent(prv_get_intensity(slider));
   const uint8_t lit_percent = light_get_output_percent(slider->lit);
-  char value[20] = "Off";
-  if (slider->is_auto && (lit_percent == 0 || lit_percent == percent)) {
+  char value[24] = "Off";
+  if (slider->config->submit && !slider->has_lux) {
+    snprintf(value, sizeof(value), "Measuring");
+  } else if (slider->config->submit) {
+    snprintf(value, sizeof(value), "%" PRIu32 " lux: %u%%", slider->lux, percent);
+  } else if (slider->is_auto && (lit_percent == 0 || lit_percent == percent)) {
     snprintf(value, sizeof(value), "Max %u%%", percent);
   } else if (slider->is_auto) {
     snprintf(value, sizeof(value), "%u%% (max %u%%)", lit_percent, percent);
@@ -283,7 +341,7 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
                            content.size.w, VALUE_H),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
   prv_draw_bar(slider, ctx);
-  if (slider->config->has_auto) {
+  if (prv_has_button(slider)) {
     prv_draw_auto(slider, ctx);
   }
 }
@@ -292,7 +350,9 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
 // Buttons
 
 static void prv_select(BrightnessSlider *slider) {
-  if (slider->config->has_auto) {
+  if (slider->config->submit) {
+    prv_submit(slider);
+  } else if (slider->config->has_auto) {
     prv_toggle_auto(slider);
   } else {
     app_window_stack_remove(&slider->window, true /* animated */);
@@ -342,7 +402,7 @@ static bool prv_is_on_bar(const BrightnessSlider *slider, GPoint point) {
 static void prv_tap(void *widget, GPoint point) {
   BrightnessSlider *slider = widget;
   const GRect auto_rect = prv_auto_rect(slider);
-  if (slider->config->has_auto && grect_contains_point(&auto_rect, &point)) {
+  if (prv_has_button(slider) && grect_contains_point(&auto_rect, &point)) {
     graphics_input_haptic(GraphicsHaptic_TouchTick);
     prv_select(slider);
   } else if (prv_is_on_bar(slider, point)) {
@@ -436,6 +496,10 @@ static void prv_appear(Window *window) {
   } else {
     prv_show_handle(slider);
   }
+  if (slider->config->submit && !slider->live_timer) {
+    light_set_live_ambient(true);
+    slider->live_timer = app_timer_register(LIVE_MS, prv_live_tick, slider);
+  }
 }
 
 static void prv_unload(Window *window) {
@@ -445,6 +509,10 @@ static void prv_unload(Window *window) {
                             &slider->touch_node);
 #endif
   prv_save(slider);
+  if (slider->live_timer) {
+    app_timer_cancel(slider->live_timer);
+  }
+  light_set_live_ambient(false);
   light_set_preview(0);
   popup_frame_deinit(&slider->frame);
   layer_deinit(&slider->layer);

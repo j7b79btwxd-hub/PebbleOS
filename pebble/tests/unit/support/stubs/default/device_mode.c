@@ -45,6 +45,17 @@ uint32_t PBL_WEAK device_mode_get_light_time_ms(DeviceMode mode) {
 void PBL_WEAK device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {
 }
 
+ModeCurve PBL_WEAK device_mode_get_curve_choice(DeviceMode mode) {
+  return ModeCurveOff;
+}
+
+void PBL_WEAK device_mode_set_curve_choice(DeviceMode mode, ModeCurve curve) {
+}
+
+ModeCurve PBL_WEAK device_mode_get_curve(DeviceMode mode, const LightCurve **custom) {
+  return ModeCurveOff;
+}
+
 ModeBrightness PBL_WEAK device_mode_get_brightness(void) {
   return ModeBrightnessAuto;
 }

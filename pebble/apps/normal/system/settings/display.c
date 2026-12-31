@@ -19,6 +19,7 @@
 
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/app_timer.h>
+#include <pebble/apps/system/auto_curve.h>
 #include <pebble/apps/system/brightness_slider.h>
 #include <pebble/apps/system/settings/menu.h>
 #include <pebble/apps/system/settings/option_menu.h>
@@ -335,21 +336,29 @@ static void prv_touch_wake_menu_push(SettingsBacklightData *data) {
 // Dynamic Backlight Settings
 /////////////////////////////
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
-static const char *s_dynamic_mode_labels[BacklightDynamicModeCount] = {
+static const char *s_dynamic_mode_labels[ModeCurveCount] = {
   [BacklightDynamicMode_Off] = pbl_i18n_ctx_noop("DynBacklight", "Off"),
   [BacklightDynamicMode_Bright] = pbl_i18n_noop("Bright"),
   [BacklightDynamicMode_Standard] = pbl_i18n_noop("Standard"),
   [BacklightDynamicMode_Dim] = pbl_i18n_noop("Dim"),
+  [ModeCurveCustom] = pbl_i18n_noop("Custom"),
 };
 
 static void prv_dynamic_mode_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  if (selection == ModeCurveCustom) {
+    auto_curve_editor_push(DeviceModeNormal);
+    app_window_stack_remove(&option_menu->window, false /* animated */);
+    return;
+  }
   prv_use_auto_brightness();
-  light_set_dynamic_mode((BacklightDynamicMode)selection);
+  device_mode_set_curve_choice(DeviceModeNormal, (ModeCurve)selection);
+  // Show it
+  light_enable_interaction(true);
   app_window_stack_remove(&option_menu->window, true /* animated */);
 }
 
 static void prv_dynamic_mode_menu_push(SettingsBacklightData *data) {
-  const int index = (int)backlight_get_dynamic_mode();
+  const int index = (int)device_mode_get_curve_choice(DeviceModeNormal);
   const OptionMenuCallbacks callbacks = {
     .select = prv_dynamic_mode_menu_select,
   };
@@ -432,6 +441,9 @@ enum SettingsBacklightItem {
   SettingsBacklightDynamicIntensity,
 #endif
   SettingsBacklightIntensity,
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+  SettingsBacklightMaxScales,
+#endif
 #ifdef CONFIG_TOUCH
   SettingsBacklightTouchWake,
 #endif
@@ -453,6 +465,10 @@ static bool prv_backlight_item_is_visible(uint16_t item) {
     // don't see a dangling backlight option that can't do anything.
     case SettingsBacklightTouchWake:
       return backlight_is_enabled() && touch_is_globally_enabled();
+#endif
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+    case SettingsBacklightMaxScales:
+      return backlight_is_enabled() && backlight_is_dynamic_intensity_enabled();
 #endif
     default:
       return backlight_is_enabled();
@@ -497,6 +513,12 @@ static void prv_backlight_select_click_cb(SettingsCallbacks *context, uint16_t r
     case SettingsBacklightIntensity:
       prv_intensity_slider_push(data);
       break;
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+    case SettingsBacklightMaxScales:
+      backlight_set_max_scales(!backlight_max_scales());
+      light_enable_interaction(true);
+      break;
+#endif
     case SettingsBacklightTimeout:
       prv_timeout_menu_push(data);
       break;
@@ -557,7 +579,7 @@ static void prv_backlight_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
     case SettingsBacklightDynamicIntensity:
       title = pbl_i18n_noop("Dynamic Backlight");
-      subtitle = s_dynamic_mode_labels[backlight_get_dynamic_mode()];
+      subtitle = s_dynamic_mode_labels[device_mode_get_curve_choice(DeviceModeNormal)];
       break;
 #endif
     case SettingsBacklightIntensity:
@@ -566,6 +588,12 @@ static void prv_backlight_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
                brightness_slider_get_percent(backlight_get_intensity()));
       subtitle = data->intensity_buffer;
       break;
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+    case SettingsBacklightMaxScales:
+      title = pbl_i18n_noop("Maximum Works As");
+      subtitle = auto_curve_get_max_name();
+      break;
+#endif
     case SettingsBacklightTimeout:
       title = pbl_i18n_noop("Manual timeout");
       subtitle = s_timeout_labels[prv_timeout_get_selection_index()];

@@ -19,6 +19,11 @@ typedef struct BrightnessSliderConfig {
   void (*save)(uint8_t intensity, bool is_auto);
   bool has_auto; //!< Select turns Auto on and off, instead of closing the popup
   bool has_off;  //!< The slider goes down to off
+  //! Optional. Ask for the brightness to use in the ambient light, which is shown live. Select or a
+  //! tap on "Add" measures it once more and submits, Back cancels. No other callback is used.
+  void (*submit)(uint32_t lux, uint8_t intensity);
+  //! With submit. @return Where the slider starts for an ambient light
+  uint8_t (*suggest)(uint32_t lux);
 } BrightnessSliderConfig;
 
 //! @param title Copied
