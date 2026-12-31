@@ -42,6 +42,8 @@
 #define MESSAGE_LINES  2
 #define MESSAGE_LINE_H 18
 #define MESSAGE_W      PBL_IF_ROUND_ELSE(136, 156)
+//! Letters of the line above, e.g. y, reach into the next one
+#define MESSAGE_DESCENT 5
 
 //! At least this, as dictation may return more than fits. It is cut to the text's size after.
 #define DICTATION_BUFFER_SIZE 128
@@ -317,8 +319,8 @@ static void prv_draw_message(TextEntryData *data, GContext *ctx) {
                                              GTextAlignmentCenter, nullptr)
           .h;
   const int16_t bottom = box.origin.y + HEADER_H - 5;
-  const GRect lines =
-      GRect(0, bottom - MESSAGE_LINES * MESSAGE_LINE_H, data->layer.bounds.size.w, HEADER_H);
+  const GRect lines = GRect(0, bottom - MESSAGE_LINES * MESSAGE_LINE_H + MESSAGE_DESCENT,
+                            data->layer.bounds.size.w, HEADER_H);
   rect.origin.y = bottom - text_h;
   rect.size.h = text_h + MESSAGE_LINE_H;
 
