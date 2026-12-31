@@ -32,14 +32,21 @@
 #define CARD_H WATCHFACE_PREVIEW_HALF_H
 
 //! Space between two cards
-#define CARD_GAP PBL_IF_ROUND_ELSE(24, 18)
-#define FULL_GAP 12
-//! The card, name and note are centered together
-#define CARD_TOP PBL_IF_ROUND_ELSE(34, 28)
-#define NAME_TOP (CARD_TOP + CARD_H + PBL_IF_ROUND_ELSE(6, 8))
-#define NAME_H   30
-#define NOTE_H   22
-#define RING_W   5
+#define CARD_GAP  PBL_IF_ROUND_ELSE(24, 18)
+#define FULL_GAP  12
+#define CARD_TOP  ((FULL_H - CARD_H) / 2)
+#define TITLE_TOP PBL_IF_ROUND_ELSE(28, 16)
+#define TITLE_H   24
+#define NAME_TOP  (CARD_TOP + CARD_H + PBL_IF_ROUND_ELSE(10, 12))
+#define NAME_H    30
+//! What a line of text there can use
+#define NAME_MAX_W PBL_IF_ROUND_ELSE(164, 188)
+#define ICON_GAP   6
+
+#define TILE_PADDING 3
+#define TILE_CORNER  6
+#define RING_W       5
+#define HALO_W       2
 
 #define CARD_CORNER 8
 
@@ -199,6 +206,10 @@ static void prv_update_pictures(Carousel *carousel) {
 /////////////////////
 // Drawing
 
+static GColor prv_background(void) {
+  return system_theme_is_dark_mode() ? GColorDarkGray : GColorLightGray;
+}
+
 //! @return How far a row of a card at half the size is from its sides, at both ends
 static int16_t prv_card_inset(int16_t y) {
 #if PBL_ROUND
@@ -248,6 +259,21 @@ static void prv_draw_full_picture(GContext *ctx, const Picture *picture, int16_t
   graphics_release_frame_buffer(ctx, framebuffer);
 }
 
+//! On a white tile, as the icons are made for a white background
+static void prv_draw_icon(GContext *ctx, const GBitmap *icon, GPoint origin) {
+  const GSize size = icon->bounds.size;
+  const GRect tile =
+      GRect(origin.x, origin.y, size.w + 2 * TILE_PADDING, size.h + 2 * TILE_PADDING);
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_round_rect(ctx, &tile, TILE_CORNER, GCornersAll);
+  graphics_context_set_tint_color(ctx, GColorBlack);
+  graphics_context_set_compositing_mode(
+      ctx, (gbitmap_get_format(icon) == GBitmapFormat1Bit) ? GCompOpTint : GCompOpSet);
+  graphics_draw_bitmap_in_rect(
+      ctx, icon, &(GRect){GPoint(origin.x + TILE_PADDING, origin.y + TILE_PADDING), size});
+  graphics_context_set_compositing_mode(ctx, GCompOpAssign);
+}
+
 //! What there is without a picture: the icon of the watchface
 static void prv_draw_placeholder(Carousel *carousel, GContext *ctx, AppMenuNode *node,
                                  const GRect *rect) {
@@ -256,13 +282,9 @@ static void prv_draw_placeholder(Carousel *carousel, GContext *ctx, AppMenuNode 
   GBitmap *icon = node ? app_menu_data_source_get_node_icon(&carousel->data_source, node) : nullptr;
   if (icon) {
     const GSize size = icon->bounds.size;
-    graphics_context_set_tint_color(ctx, GColorWhite);
-    graphics_context_set_compositing_mode(
-        ctx, (gbitmap_get_format(icon) == GBitmapFormat1Bit) ? GCompOpTint : GCompOpSet);
-    graphics_draw_bitmap_in_rect(ctx, icon,
-                                 &GRect(rect->origin.x + (rect->size.w - size.w) / 2,
-                                        center_y - size.h - 2, size.w, size.h));
-    graphics_context_set_compositing_mode(ctx, GCompOpAssign);
+    prv_draw_icon(ctx, icon,
+                  GPoint(rect->origin.x + (rect->size.w - size.w) / 2 - TILE_PADDING,
+                         center_y - size.h - 2 * TILE_PADDING));
   }
   /// In place of the picture of a watchface
   graphics_draw_text(ctx, pbl_i18n_get("No preview", carousel),
@@ -271,21 +293,32 @@ static void prv_draw_placeholder(Carousel *carousel, GContext *ctx, AppMenuNode 
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
 }
 
-//! The selected card is over this
-static void prv_draw_ring(GContext *ctx, int16_t left) {
-  const GRect ring = grect_inset(GRect(left, CARD_TOP, CARD_W, CARD_H), GEdgeInsets(-RING_W));
-  graphics_context_set_fill_color(ctx, shell_prefs_get_theme_highlight_color());
-  graphics_fill_round_rect(ctx, &ring, PBL_IF_ROUND_ELSE(CARD_W / 2 + RING_W, CARD_CORNER + RING_W),
-                           GCornersAll);
+//! @param grow How far the middle of the line is outside of the card
+static void prv_draw_outline(GContext *ctx, int16_t left, int16_t grow, uint8_t width,
+                             GColor color) {
+  graphics_context_set_stroke_color(ctx, color);
+  graphics_context_set_stroke_width(ctx, width);
+#if PBL_ROUND
+  graphics_draw_circle(ctx, GPoint(left + CARD_W / 2, CARD_TOP + CARD_H / 2), CARD_W / 2 + grow);
+#else
+  const GRect rect = grect_inset(GRect(left, CARD_TOP, CARD_W, CARD_H), GEdgeInsets(-grow));
+  graphics_draw_round_rect(ctx, &rect, CARD_CORNER + grow);
+#endif
+}
+
+//! As the cards of the recent apps
+static void prv_draw_border(GContext *ctx, int16_t left, bool selected) {
+  prv_draw_outline(ctx, left, -1, 3, GColorBlack);
+  if (selected) {
+    prv_draw_outline(ctx, left, 1 + RING_W + HALO_W / 2, HALO_W + 1, GColorWhite);
+    prv_draw_outline(ctx, left, 1 + RING_W / 2, RING_W, shell_prefs_get_theme_highlight_color());
+  }
 }
 
 static void prv_draw_card(Carousel *carousel, GContext *ctx, int16_t index, int16_t left) {
   const bool full = carousel->config.full_screen;
   AppMenuNode *node = prv_get_pictured_node(carousel, index);
   const Picture *picture = node ? prv_find_picture(carousel, node->install_id) : nullptr;
-  if (!full && index == carousel->selected) {
-    prv_draw_ring(ctx, left);
-  }
   if (picture && picture->data) {
     if (full) {
       prv_draw_full_picture(ctx, picture, left);
@@ -295,10 +328,13 @@ static void prv_draw_card(Carousel *carousel, GContext *ctx, int16_t index, int1
   } else {
     const GRect rect =
         full ? GRect(left, 0, FULL_W, FULL_H) : GRect(left, CARD_TOP, CARD_W, CARD_H);
-    graphics_context_set_fill_color(ctx, full ? GColorBlack : GColorDarkGray);
+    graphics_context_set_fill_color(ctx, GColorBlack);
     graphics_fill_round_rect(ctx, &rect, full ? 0 : PBL_IF_ROUND_ELSE(CARD_W / 2, CARD_CORNER),
                              full ? GCornerNone : GCornersAll);
     prv_draw_placeholder(carousel, ctx, node, &rect);
+  }
+  if (!full) {
+    prv_draw_border(ctx, left, index == carousel->selected);
   }
 }
 
@@ -307,38 +343,59 @@ static const char *prv_get_name(Carousel *carousel, int16_t index) {
   return node ? node->name : carousel->config.first_label;
 }
 
-static bool prv_is_active(Carousel *carousel, int16_t index) {
-  const AppMenuNode *node = prv_get_node(carousel, index);
-  return (node ? node->install_id : INSTALL_ID_INVALID) == carousel->config.active;
+static void prv_draw_title(Carousel *carousel, GContext *ctx) {
+  graphics_context_set_text_color(ctx, system_theme_get_fg_color());
+  graphics_draw_text(ctx, pbl_i18n_get("Change watchface", carousel),
+                     fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                     GRect((FULL_W - NAME_MAX_W) / 2, TITLE_TOP, NAME_MAX_W, TITLE_H),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
 }
 
-//! The name below a card
+//! @return The width of a text on one line
+static int16_t prv_text_width(GContext *ctx, const char *text, GFont font) {
+  return graphics_text_layout_get_max_used_size(ctx, text, font, GRect(0, 0, 1000, NAME_H),
+                                                GTextOverflowModeTrailingEllipsis,
+                                                GTextAlignmentLeft, nullptr)
+      .w;
+}
+
+//! The icon and the name below a card
 static void prv_draw_name(Carousel *carousel, GContext *ctx) {
-  const int16_t margin = PBL_IF_ROUND_ELSE(36, 6);
-  graphics_context_set_text_color(ctx, system_theme_get_fg_color());
-  graphics_draw_text(ctx, prv_get_name(carousel, carousel->selected),
-                     fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                     GRect(margin, NAME_TOP, FULL_W - 2 * margin, NAME_H),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
-  if (prv_is_active(carousel, carousel->selected)) {
-    graphics_draw_text(ctx, pbl_i18n_get("Active", carousel),
-                       fonts_get_system_font(FONT_KEY_GOTHIC_18),
-                       GRect(margin, NAME_TOP + NAME_H, FULL_W - 2 * margin, NOTE_H),
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+  const char *name = prv_get_name(carousel, carousel->selected);
+  AppMenuNode *node = prv_get_node(carousel, carousel->selected);
+  const GBitmap *icon =
+      node ? app_menu_data_source_get_node_icon(&carousel->data_source, node) : nullptr;
+  const int16_t icon_w = icon ? icon->bounds.size.w + 2 * TILE_PADDING + ICON_GAP : 0;
+  const int16_t max_w = NAME_MAX_W - icon_w;
+  GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
+  int16_t top = NAME_TOP;
+  int16_t text_w = prv_text_width(ctx, name, font);
+  if (text_w > max_w) {
+    font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+    top += 4;
+    text_w = PBL_MIN(prv_text_width(ctx, name, font), max_w);
   }
+  const int16_t left = (FULL_W - icon_w - text_w) / 2;
+  if (icon) {
+    // The middle of the letters is a bit below the one of their line
+    const int16_t icon_top = NAME_TOP + (NAME_H - icon->bounds.size.h) / 2 - TILE_PADDING + 2;
+    prv_draw_icon(ctx, icon, GPoint(left, icon_top));
+  }
+  graphics_context_set_text_color(ctx, system_theme_get_fg_color());
+  graphics_draw_text(ctx, name, font, GRect(left + icon_w, top, text_w, NAME_H - 4),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
 }
 
 //! The name over a full screen picture
 static void prv_draw_label(Carousel *carousel, GContext *ctx) {
   const char *name = prv_get_name(carousel, carousel->selected);
-  const bool active = prv_is_active(carousel, carousel->selected);
   const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
   const int16_t text_w = graphics_text_layout_get_max_used_size(
                              ctx, name, font, GRect(0, 0, LABEL_MAX_W - 2 * LABEL_PADDING, 22),
                              GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr)
                              .w;
-  const int16_t width = PBL_MAX(text_w, active ? 40 : 0) + 2 * LABEL_PADDING;
-  const int16_t height = LABEL_LINE_H + 4 + (active ? 16 : 0);
+  const int16_t width = text_w + 2 * LABEL_PADDING;
+  const int16_t height = LABEL_LINE_H + 4;
   const GRect box = GRect((FULL_W - width) / 2, FULL_H - LABEL_BOTTOM - height, width, height);
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_round_rect(ctx, &box, LABEL_CORNER, GCornersAll);
@@ -350,18 +407,12 @@ static void prv_draw_label(Carousel *carousel, GContext *ctx) {
                      GRect(box.origin.x + LABEL_PADDING - 2, box.origin.y,
                            width - 2 * LABEL_PADDING + 4, LABEL_LINE_H),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
-  if (active) {
-    graphics_draw_text(ctx, pbl_i18n_get("Active", carousel),
-                       fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                       GRect(box.origin.x, box.origin.y + LABEL_LINE_H - 3, width, 16),
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
-  }
 }
 
 static void prv_update_proc(Layer *layer, GContext *ctx) {
   Carousel *carousel = window_get_user_data(layer_get_window(layer));
   const bool full = carousel->config.full_screen;
-  graphics_context_set_fill_color(ctx, full ? GColorBlack : system_theme_get_bg_color());
+  graphics_context_set_fill_color(ctx, full ? GColorBlack : prv_background());
   graphics_fill_rect(ctx, &layer->bounds);
   const int16_t count = prv_count(carousel);
   if (count == 0) {
@@ -377,6 +428,7 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   if (full) {
     prv_draw_label(carousel, ctx);
   } else {
+    prv_draw_title(carousel, ctx);
     prv_draw_name(carousel, ctx);
   }
 }
