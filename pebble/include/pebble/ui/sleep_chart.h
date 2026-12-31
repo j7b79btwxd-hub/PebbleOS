@@ -30,7 +30,9 @@
 
 //! Draw when a sleep started and ended
 //! @param start Seconds of the day, as for end. No sleep if they are the same.
-void sleep_chart_draw_times(GContext *ctx, const GRect *rect, int32_t start, int32_t end);
+//! @param font nullptr for a large one
+void sleep_chart_draw_times(GContext *ctx, const GRect *rect, int32_t start, int32_t end,
+                            GFont font);
 
 //! Draw the stages over time, a lane per stage: light while in a sleep session, deep while restful
 //! within it, awake in the gaps between sessions. Naps are left out.

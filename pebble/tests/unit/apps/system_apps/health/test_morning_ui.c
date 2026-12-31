@@ -180,6 +180,23 @@ PBL_TEST(morning_ui, weather) {
   s_forecast = nullptr;
 }
 
+PBL_TEST(morning_ui, weather_evening) {
+  const time_t today = 1700006400;
+  fake_rtc_init(0, today + 20 * PBL_SEC_PER_HOUR);
+  WeatherLocationForecast forecast = {
+    .time_updated_utc = today,
+    .today_weather_type = WeatherType_LightRain,
+    .today_low = 5,
+    .today_high = 9,
+  };
+  s_forecast = &forecast;
+  prv_show_night(12);
+  window_render(&s_data->window, &s_ctx.gcontext);
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
+  prv_hide(nullptr);
+  s_forecast = nullptr;
+}
+
 PBL_TEST(morning_ui, buttons) {
   prv_show_night(23);
   prv_click_select(nullptr, nullptr);

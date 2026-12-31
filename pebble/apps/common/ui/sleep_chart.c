@@ -222,11 +222,13 @@ void sleep_chart_draw(GContext *ctx, const GRect *rect, const ActivitySession *s
   }
 }
 
-void sleep_chart_draw_times(GContext *ctx, const GRect *rect, int32_t start, int32_t end) {
+void sleep_chart_draw_times(GContext *ctx, const GRect *rect, int32_t start, int32_t end,
+                            GFont font) {
   char text[24];
   prv_format_session(text, sizeof(text), start, end);
   graphics_context_set_text_color(ctx, gcolor_legible_over(SLEEP_BG_COLOR));
-  graphics_draw_text(ctx, text, prv_time_font(text),
-                     GRect(rect->origin.x, rect->origin.y - TIME_DY, rect->size.w, rect->size.h),
-                     GTextOverflowModeFill, GTextAlignmentCenter, nullptr);
+  graphics_draw_text(
+      ctx, text, font ?: prv_time_font(text),
+      GRect(rect->origin.x, rect->origin.y - (font ? 0 : TIME_DY), rect->size.w, rect->size.h),
+      GTextOverflowModeFill, GTextAlignmentCenter, nullptr);
 }

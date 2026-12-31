@@ -121,7 +121,7 @@ static void prv_draw_hero(GContext *ctx, const GRect *page, void *context) {
 
   const GRect time_rect = health_detail_card_page_column(page, y, SLEEP_TIMES_H);
   sleep_chart_draw_times(ctx, &time_rect, health_data_sleep_get_start_time(health_data),
-                         health_data_sleep_get_end_time(health_data));
+                         health_data_sleep_get_end_time(health_data), nullptr);
   y += SLEEP_TIMES_H + HERO_GAP;
 
   const GRect hypnogram_rect = health_detail_card_page_column(page, y, SLEEP_CHART_H);
