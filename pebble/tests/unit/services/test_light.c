@@ -26,6 +26,8 @@ extern const uint32_t INACTIVE_LIGHT_TIMEOUT_MS;
 extern const uint32_t LIGHT_FADE_TIME_MS;
 // number of fade-out steps
 extern const uint8_t LIGHT_FADE_STEPS;
+// the time duration of a gradual turn off
+extern const uint32_t LIGHT_SMOOTH_OFF_MS;
 
 // Stubs
 ///////////////////////////////////////////////////////////
@@ -1186,7 +1188,7 @@ PBL_TEST(light, smooth_on_change_and_off) {
   // As slow from a dim level
   fake_work_fire(s_light_timer);
   pbl_test_assert(light_is_on());
-  pbl_test_assert(prv_finish_ramp(&s_dithered, false) >= 1400);
+  pbl_test_assert(prv_finish_ramp(&s_dithered, false) >= LIGHT_SMOOTH_OFF_MS - 100);
   pbl_test_assert_eq(s_dithered, 0);
   pbl_test_assert(!light_is_on());
   pbl_test_assert(!fake_work_is_scheduled(s_light_timer));
@@ -1291,4 +1293,24 @@ PBL_TEST(light, live_ambient_ends_a_smooth_off) {
   pbl_test_assert_eq(s_dithered, 0);
   pbl_test_assert(!light_is_on());
   light_set_live_ambient(false);
+}
+
+PBL_TEST(light, smooth_off_starts_earlier) {
+  prv_start_smooth();
+  light_enable_interaction(true);
+  pbl_test_assert_eq(fake_work_timeout_ms(s_light_timer), 15000 - LIGHT_SMOOTH_OFF_MS / 2);
+  // Lowered: the time of automatic light
+  light_set_raised(false);
+  pbl_test_assert_eq(fake_work_timeout_ms(s_light_timer), 5000 - LIGHT_SMOOTH_OFF_MS / 2);
+  light_enable(false);
+  prv_finish_ramp(&s_dithered, false);
+
+  // Never more than half of a short time
+  s_light_limit_ms = 1000;
+  light_enable_interaction(true);
+  pbl_test_assert_eq(fake_work_timeout_ms(s_light_timer), 500);
+
+  s_low_power = true;
+  light_enable_interaction(true);
+  pbl_test_assert_eq(fake_work_timeout_ms(s_light_timer), 1000);
 }

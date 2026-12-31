@@ -237,7 +237,7 @@ void light_set_low_levels(bool enable);
 
 //! Turn the light on quickly, off slowly, and go from a level to another, instead of at once. The
 //! steps use the fine levels even if they are disabled. Low power mode ignores it, and apps that
-//! turn the light off still do it at once.
+//! turn the light off still do it at once. Turning off starts earlier, by half of its duration.
 void light_set_smooth(bool enable);
 
 //! @internal

@@ -94,8 +94,8 @@ static struct {
   uint16_t from;
   uint16_t to;
   uint16_t output; //!< shown now
-  uint8_t step;
-  uint8_t num_steps; //!< 0 if not running
+  uint16_t step;
+  uint16_t num_steps; //!< 0 if not running
 } s_ramp;
 static void prv_ramp_callback(struct pbl_work *work);
 static PBL_DELAYED_WORK_DEFINE(s_ramp_timer, prv_ramp_callback);
@@ -794,7 +794,7 @@ static void prv_ramp_to(uint8_t brightness, uint32_t duration_ms) {
   s_ramp.from = (s_ramp.num_steps != 0U) ? s_ramp.output : prv_get_output(s_current_brightness);
   s_ramp.to = prv_get_output(brightness);
   s_ramp.step = 0;
-  s_ramp.num_steps = (uint8_t)(duration_ms / SMOOTH_STEP_MS);
+  s_ramp.num_steps = (uint16_t)(duration_ms / SMOOTH_STEP_MS);
   s_target_brightness = brightness;
   prv_ramp_step();
 }
@@ -837,15 +837,21 @@ static uint8_t prv_build_fade_ladder(uint8_t from, uint8_t *levels) {
   return count;
 }
 
+//! Time before the light turns off. A gradual turn off starts earlier by half of its duration, as
+//! it still gives light.
+static uint32_t prv_get_on_time_ms(uint32_t time_ms) {
+  time_ms = device_mode_limit_light_time_ms(time_ms);
+  return prv_is_smooth() ? time_ms - PBL_MIN(SMOOTH_OFF_MS / 2U, time_ms / 2U) : time_ms;
+}
+
 //! For light that no button or touch asked for
 static uint32_t prv_auto_time_ms(void) {
-  return device_mode_limit_light_time_ms(backlight_get_timeout_ms());
+  return prv_get_on_time_ms(backlight_get_timeout_ms());
 }
 
 static uint32_t prv_timed_duration_ms(void) {
-  return s_user_lit
-             ? device_mode_limit_light_time_ms(device_mode_get_light_time_ms(device_mode_get()))
-             : prv_auto_time_ms();
+  return s_user_lit ? prv_get_on_time_ms(device_mode_get_light_time_ms(device_mode_get()))
+                    : prv_auto_time_ms();
 }
 
 static void prv_change_state(BacklightState new_state) {
@@ -1633,6 +1639,8 @@ PBL_ANALYTICS_COLLECTOR_DEFINE(prv_collect_backlight_stats);
 struct pbl_delayed_work *light_test_get_timer(void) {
   return &s_timer;
 }
+
+const uint32_t LIGHT_SMOOTH_OFF_MS = SMOOTH_OFF_MS;
 
 struct pbl_delayed_work *light_test_get_ramp_timer(void) {
   return &s_ramp_timer;
