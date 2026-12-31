@@ -74,7 +74,15 @@ static void prv_handle_tick(time_t tick_time) {
   state->first_tick = false;
 }
 
+void tick_timer_service_pose(void *data) {
+  prv_get_state()->is_posed = (data != nullptr);
+  prv_handle_tick(sys_get_time());
+}
+
 static void do_handle(void *data, void *context) {
+  if (prv_get_state()->is_posed) {
+    return;
+  }
   // Ticks hold the low 32 bits of the time
   prv_handle_tick(pbl_time_from_low32((uint32_t)(uintptr_t)data, sys_get_time()));
 }
