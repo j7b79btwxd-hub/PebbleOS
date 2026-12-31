@@ -3,6 +3,8 @@
 
 #include "watchfaces.h"
 
+#include "watchface_carousel.h"
+
 #include <pbl/i18n/i18n.h>
 
 #include <pebble/applib/app.h>
@@ -12,6 +14,7 @@
 #include <pebble/graphics/ui/window.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/app_menu_data_source.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/shell/normal/app_idle_timeout.h>
 #include <pebble/shell/normal/watchface.h>
@@ -55,6 +58,14 @@ static uint16_t prv_transform_index(AppMenuDataSource *data_source, uint16_t ori
 #endif
 }
 
+static void prv_launch(AppInstallId id) {
+  app_manager_put_launch_app_event(&(AppLaunchEventConfig){
+    .id = id,
+    .common.reason = APP_LAUNCH_USER,
+    .common.button = BUTTON_ID_SELECT,
+  });
+}
+
 static void select_callback(MenuLayer *menu_layer, MenuIndex *cell_index, void *context) {
   SettingsWatchfacesData *data = context;
   const AppMenuNode *app_node =
@@ -62,11 +73,7 @@ static void select_callback(MenuLayer *menu_layer, MenuIndex *cell_index, void *
 
   // NOTE: The default watchface is not set here in case the app fetch fails.
   menu_layer_reload_data(menu_layer);
-  app_manager_put_launch_app_event(&(AppLaunchEventConfig){
-    .id = app_node->install_id,
-    .common.reason = APP_LAUNCH_USER,
-    .common.button = BUTTON_ID_SELECT,
-  });
+  prv_launch(app_node->install_id);
 }
 
 #if PBL_ROUND
@@ -182,7 +189,26 @@ static void prv_window_unload(Window *window) {
   pbl_i18n_free_all(data);
 }
 
+#ifdef CONFIG_WATCHFACE_PREVIEWS
+static void prv_carousel_select(AppInstallId id, void *context) {
+  prv_launch(id);
+}
+
+static bool prv_push_carousel(void) {
+  return watchface_carousel_push(&(WatchfaceCarouselConfig){
+    .active = watchface_get_default_install_id(),
+    .select = prv_carousel_select,
+  });
+}
+#endif
+
 static void handle_init(void) {
+#ifdef CONFIG_WATCHFACE_PREVIEWS
+  if (prv_push_carousel()) {
+    watchface_previews_generate();
+    return;
+  }
+#endif
   SettingsWatchfacesData *data = app_malloc_check(sizeof(SettingsWatchfacesData));
 
   *data = (SettingsWatchfacesData){};

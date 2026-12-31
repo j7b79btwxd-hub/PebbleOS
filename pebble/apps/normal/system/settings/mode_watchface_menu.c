@@ -3,6 +3,8 @@
 
 #include "mode_watchface_menu.h"
 
+#include "../watchface_carousel.h"
+
 #include <pebble/applib/app_malloc.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_menu_data_source.h>
@@ -76,7 +78,30 @@ static void prv_unload(OptionMenu *option_menu, void *context) {
   app_free(data);
 }
 
+#ifdef CONFIG_WATCHFACE_PREVIEWS
+static void prv_carousel_select(AppInstallId id, void *context) {
+  watchface_set_for_mode((DeviceMode)(uintptr_t)context, id);
+  app_window_stack_pop(true /* animated */);
+}
+
+static bool prv_push_carousel(DeviceMode mode) {
+  // Normal has no other mode to follow
+  return watchface_carousel_push(&(WatchfaceCarouselConfig){
+    .active = watchface_get_for_mode(mode),
+    .first_label = (mode == DeviceModeNormal) ? nullptr : MODE_WATCHFACE_SAME,
+    .first_watchface = watchface_get_for_mode(DeviceModeNormal),
+    .select = prv_carousel_select,
+    .context = (void *)(uintptr_t)mode,
+  });
+}
+#endif
+
 void mode_watchface_menu_push(DeviceMode mode) {
+#ifdef CONFIG_WATCHFACE_PREVIEWS
+  if (prv_push_carousel(mode)) {
+    return;
+  }
+#endif
   WatchfaceMenuData *data = app_zalloc_check(sizeof(*data));
   data->mode = mode;
   data->option_menu = option_menu_create();

@@ -18,6 +18,7 @@
 #include <pebble/apps/system/toggle/quiet_time.h>
 #include <pebble/popups/timeline/peek.h>
 #include <pebble/process_management/app_install_manager.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/resource/language_pack.h>
 #include <pebble/resource/system_resource.h>
 #include <pebble/services/accel_manager.h>
@@ -439,6 +440,9 @@ static uint8_t s_recent_apps_count = RECENT_APPS_COUNT_DEFAULT;
 
 #define PREF_KEY_SLEEP_AUTO_LOCK "sleepAutoLock"
 static uint8_t s_sleep_auto_lock = SleepAutoLockLessLikely;
+
+#define PREF_KEY_WATCHFACE_MENU_STYLE "watchfaceMenu"
+static uint8_t s_watchface_menu_style = WatchfaceMenuStyleSmall;
 
 #define PREF_KEY_AUTO_LOCK_MINS "autoLockMins"
 static uint8_t s_auto_lock_mins = AUTO_LOCK_MINS_DEFAULT;
@@ -1259,6 +1263,12 @@ static bool prv_set_s_recent_apps_count(uint8_t *count) {
 static bool prv_set_s_sleep_auto_lock(uint8_t *choice) {
   const bool valid = (*choice < SleepAutoLockCount);
   s_sleep_auto_lock = valid ? *choice : SleepAutoLockLessLikely;
+  return valid;
+}
+
+static bool prv_set_s_watchface_menu_style(uint8_t *style) {
+  const bool valid = (*style < WatchfaceMenuStyleCount);
+  s_watchface_menu_style = valid ? *style : WatchfaceMenuStyleSmall;
   return valid;
 }
 
@@ -3002,6 +3012,18 @@ SleepAutoLock shell_prefs_get_sleep_auto_lock(void) {
 void shell_prefs_set_sleep_auto_lock(SleepAutoLock choice) {
   const uint8_t value = choice;
   prv_pref_set(PREF_KEY_SLEEP_AUTO_LOCK, &value, sizeof(value));
+}
+
+WatchfaceMenuStyle shell_prefs_get_watchface_menu_style(void) {
+  return (WatchfaceMenuStyle)s_watchface_menu_style;
+}
+
+void shell_prefs_set_watchface_menu_style(WatchfaceMenuStyle style) {
+  const uint8_t value = style;
+  if (value != s_watchface_menu_style) {
+    prv_pref_set(PREF_KEY_WATCHFACE_MENU_STYLE, &value, sizeof(value));
+    watchface_previews_style_changed();
+  }
 }
 
 uint8_t shell_prefs_get_auto_lock_mins(void) {

@@ -22,6 +22,7 @@
 #include <pebble/popups/timeline/peek.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/process_manager.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/compositor/compositor.h>
 #include <pebble/services/compositor/compositor_display.h>
@@ -99,6 +100,15 @@ typedef struct {
 
 static CompositorState s_state;
 
+//! What happens to the frames of the app
+typedef enum {
+  AppHold_None,
+  AppHold_Drop,    //!< The display keeps what it shows
+  AppHold_Compose, //!< The next one goes to the framebuffer, but not to the display
+} AppHold;
+static AppHold s_app_hold;
+static CompositorHeldFrameCallback s_held_frame_callback;
+
 static DeferredRender s_deferred_render;
 
 static CompositorTransitionState s_animation_state;
@@ -138,6 +148,7 @@ void compositor_init(void) {
   s_framebuffer_frozen = false;
   s_frozen_callback = nullptr;
   s_frozen_callback_data = nullptr;
+  s_app_hold = AppHold_None;
 }
 
 // Helper functions to make implementing transitions easier
@@ -326,7 +337,8 @@ void compositor_render_app(void) {
                          false /* copy_relative_to_origin */, 0 /* offset_y */, &fit);
   prv_reset_app_framebuffer_dirty(app_state_get_framebuffer());
 
-  if (s_state == CompositorState_AppAndModal) {
+  // A picture of a held app has no modal
+  if (s_state == CompositorState_AppAndModal && s_app_hold == AppHold_None) {
     prv_render_modal_over_app();
   }
 
@@ -415,9 +427,61 @@ static void prv_release_app_framebuffer(void) {
   process_manager_call(PebbleTask_App, app_render_finished, nullptr);
 }
 
+static void prv_send_app_render_request(void) {
+  process_manager_call(PebbleTask_App, app_render_request, nullptr);
+}
+
+bool compositor_hold_app(void) {
+  PBL_ASSERT_TASK(PebbleTask_Main);
+  if (compositor_is_animating() || !prv_should_render()) {
+    return false;
+  }
+  s_app_hold = AppHold_Drop;
+  return true;
+}
+
+bool compositor_compose_held_app(CompositorHeldFrameCallback callback) {
+  PBL_ASSERT_TASK(PebbleTask_Main);
+  if (s_app_hold == AppHold_None) {
+    return false;
+  }
+  s_app_hold = AppHold_Compose;
+  s_held_frame_callback = callback;
+  prv_send_app_render_request();
+  return true;
+}
+
+void compositor_release_app(void) {
+  PBL_ASSERT_TASK(PebbleTask_Main);
+  if (s_app_hold != AppHold_None) {
+    s_app_hold = AppHold_None;
+    s_app_framebuffer_mirrored = false;
+    prv_send_app_render_request();
+    // The frame took the place of the modal in the framebuffer
+    if (s_state == CompositorState_Modal) {
+      compositor_modal_render_ready();
+    }
+  }
+}
+
+static void prv_take_held_frame(void) {
+  if (s_app_hold == AppHold_Compose) {
+    s_app_hold = AppHold_Drop;
+    s_app_framebuffer_mirrored = false;
+    compositor_render_app();
+    s_held_frame_callback();
+  }
+  prv_release_app_framebuffer();
+}
+
 void compositor_app_render_ready(void) {
   if (!prv_should_render()) {
     s_deferred_render.app.pending = true;
+    return;
+  }
+
+  if (s_app_hold != AppHold_None) {
+    prv_take_held_frame();
     return;
   }
 
@@ -461,11 +525,12 @@ void compositor_app_render_ready(void) {
   prv_release_app_framebuffer();
 }
 
-static void prv_send_app_render_request(void) {
-  process_manager_call(PebbleTask_App, app_render_request, nullptr);
-}
-
 void compositor_modal_render_ready(void) {
+  if (s_app_hold != AppHold_None && s_state == CompositorState_Modal) {
+    // The framebuffer has the frame of the app. The release renders the modal.
+    return;
+  }
+
   if ((s_state == CompositorState_Transitioning) || !prv_should_render()) {
     // Don't let the modal redraw itself when the redraw loop is being currently driven by an
     // animation or if a display update is in progress.
@@ -565,6 +630,11 @@ static void prv_animation_teardown(Animation *animation) {
 }
 
 void compositor_transition(const CompositorTransition *compositor_animation) {
+  if (s_app_hold != AppHold_None) {
+    s_app_hold = AppHold_None;
+    watchface_previews_hold_lost();
+  }
+
   // Whatever comes next, its first frame has to be composited in full.
   s_app_framebuffer_mirrored = false;
   s_modal_rect = GRectZero;
@@ -699,6 +769,10 @@ void compositor_unfreeze(void) {
   s_framebuffer_frozen = false;
 
   main_work_call(prv_compositor_unfreeze_cb, nullptr);
+}
+
+bool compositor_is_frozen(void) {
+  return s_framebuffer_frozen;
 }
 
 static bool prv_app_framebuffer_matches_display(void) {

@@ -20,6 +20,7 @@
 
 #include <pebble/core/pebble_tasks.h>
 #include <pebble/process_management/app_manager.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/process_management/worker_manager.h>
 #include <pebble/services/app_cache.h>
 #include <pebble/services/process_management/app_file.h>
@@ -356,6 +357,13 @@ static int prv_free_up_space(uint32_t bytes_needed, AppInstallId protect_id) {
   if (bytes_needed == 0) {
     return -EINVAL;
   }
+
+  // The watch can take these again without the phone
+  const uint32_t freed = watchface_previews_free_up_space(bytes_needed);
+  if (freed >= bytes_needed) {
+    return 0;
+  }
+  bytes_needed -= freed;
 
   int rv;
   pbl_mutex_lock(&s_app_cache_mutex, PBL_FOREVER);

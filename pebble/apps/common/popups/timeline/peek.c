@@ -19,6 +19,7 @@
 #include <pebble/graphics/ui/window_stack.h>
 #include <pebble/popups/system_obstruction.h>
 #include <pebble/process_management/app_manager.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/services/blob_db/pin_db.h>
 #include <pebble/services/compositor/compositor.h>
 #include <pebble/services/time.h>
@@ -601,7 +602,8 @@ void timeline_peek_handle_peek_changed(void) {
 }
 
 void timeline_peek_handle_process_start(void) {
-  timeline_peek_set_visible(true, false /* animated */);
+  // Not in the pictures of the watchfaces
+  timeline_peek_set_visible(!watchface_previews_is_generating(), false /* animated */);
 }
 
 void timeline_peek_handle_process_kill(void) {

@@ -562,6 +562,14 @@ PBL_TEST(shell_prefs, sleep_auto_lock) {
   pbl_test_assert_eq(shell_prefs_get_sleep_auto_lock(), SleepAutoLockNever);
 }
 
+PBL_TEST(shell_prefs, watchface_menu_style) {
+  pbl_test_assert_eq(shell_prefs_get_watchface_menu_style(), WatchfaceMenuStyleSmall);
+  shell_prefs_set_watchface_menu_style(WatchfaceMenuStyleList);
+  pbl_test_assert_eq(shell_prefs_get_watchface_menu_style(), WatchfaceMenuStyleList);
+  shell_prefs_set_watchface_menu_style(WatchfaceMenuStyleCount);
+  pbl_test_assert_eq(shell_prefs_get_watchface_menu_style(), WatchfaceMenuStyleSmall);
+}
+
 PBL_TEST(shell_prefs, auto_lock_mins) {
   pbl_test_assert_eq(shell_prefs_get_auto_lock_mins(), AUTO_LOCK_MINS_DEFAULT);
   shell_prefs_set_auto_lock_mins(30);
