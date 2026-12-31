@@ -330,6 +330,10 @@ void pbl_kraepelin_activities_update(struct pbl_kraepelin *state, time_t utc_now
   s_kalg_num_pending_verdicts = 0;
 }
 
+void pbl_kraepelin_end_sleep(struct pbl_kraepelin *state, pbl_kraepelin_session_cb_t sessions_cb,
+                             void *context) {
+}
+
 void pbl_kraepelin_set_sleep_minute(struct pbl_kraepelin *state, bool asleep) {
   s_kalg_num_pending_verdicts++;
   s_kalg_last_verdict = asleep;
