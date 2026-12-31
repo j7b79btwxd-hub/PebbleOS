@@ -22,3 +22,6 @@ const CompositorTransition *shell_get_open_compositor_animation(AppInstallId cur
 
 //! Open or close an app after a swipe from an edge of the display.
 void shell_handle_edge_swipe(EdgeSwipeEdge edge);
+
+//! Go to the watchface as a hand covers an app, if the settings say so.
+void shell_handle_cover(void);

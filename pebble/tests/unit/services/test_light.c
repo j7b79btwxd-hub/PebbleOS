@@ -374,6 +374,39 @@ PBL_TEST(light, ambient_gate_blocks_bright_room) {
   check_off();
 }
 
+PBL_TEST(light, cover_turns_off) {
+  fake_rtc_set_ticks(1000);
+  light_enable_interaction(true);
+  check_on_timed();
+  light_handle_cover();
+  check_off();
+
+  // The hand causes touches and movements
+  light_touch_down();
+  light_touch_moved();
+  light_motion_wake();
+  pbl_test_assert(!light_set_raised(true));
+  light_touch_up();
+  check_off();
+
+  // A button still works, and a movement does later
+  light_button_pressed();
+  check_on();
+  light_handle_cover();
+  light_button_released();
+  check_off();
+  fake_rtc_set_ticks(1000 + 2 * PBL_TICK_HZ);
+  light_motion_wake();
+  check_on_timed_and_consume();
+}
+
+PBL_TEST(light, cover_ends_light_of_an_app) {
+  light_enable(true);
+  check_on();
+  light_handle_cover();
+  check_off();
+}
+
 PBL_TEST(light, light_enable) {
   light_enable(true);
   check_on();

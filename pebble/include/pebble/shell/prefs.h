@@ -257,6 +257,10 @@ void touch_set_navigation_menu_enabled(bool enable);
 bool touch_haptics_is_enabled(void);
 void touch_set_haptics_enabled(bool enable);
 
+//! Whether covering the display with a hand also goes back to the watchface
+bool shell_prefs_get_cover_to_watchface(void);
+void shell_prefs_set_cover_to_watchface(bool enable);
+
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
 // Dynamic backlight: how aggressively brightness ramps with ambient light.
 // Every mode keeps the same dim floor; the mode selects the lux level at

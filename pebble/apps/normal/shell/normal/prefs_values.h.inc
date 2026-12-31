@@ -30,6 +30,7 @@
   PREFS_MACRO(PREF_KEY_TOUCH_NAVIGATION_MENU, s_touch_navigation_menu_enabled)
   PREFS_MACRO(PREF_KEY_TOUCH_HAPTICS, s_touch_haptics_enabled)
   PREFS_MACRO(PREF_KEY_TOUCH_QUICK_REST, s_touch_quick_rest)
+  PREFS_MACRO(PREF_KEY_COVER_TO_WATCHFACE, s_cover_to_watchface)
   PREFS_MACRO(PREF_KEY_MOTION_SENSITIVITY, s_motion_sensitivity)
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
   PREFS_MACRO(PREF_KEY_BACKLIGHT_DYNAMIC_MODE, s_backlight_dynamic_mode)
