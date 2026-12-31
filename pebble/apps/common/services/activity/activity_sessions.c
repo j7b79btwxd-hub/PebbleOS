@@ -27,6 +27,9 @@
 
 PBL_LOG_MODULE_DECLARE(service_activity, CONFIG_SERVICE_ACTIVITY_LOG_LEVEL);
 
+//! A longer time in bed before the sleep is not a time to fall asleep
+#define MAX_SLEEP_LATENCY_SEC (4 * PBL_SEC_PER_HOUR)
+
 // ------------------------------------------------------------------------------------
 // Figure out the cutoff times for sleep and step activities for today given the current time
 static void prv_get_earliest_end_times_utc(time_t utc_sec, time_t *sleep_earliest_end_utc,
@@ -383,6 +386,7 @@ static void prv_update_sleep_metrics(time_t now_utc, time_t max_end_utc,
       sleep_data->restful_minutes = 0;
       sleep_data->enter_at_minute = 0;
       sleep_data->exit_at_minute = 0;
+      sleep_data->latency_minutes = 0;
       if (sleep_data->cur_state != ActivitySleepStateAwake) {
         sleep_data->cur_state = ActivitySleepStateAwake;
         sleep_data->cur_state_elapsed_minutes = 0;
@@ -399,6 +403,12 @@ static void prv_update_sleep_metrics(time_t now_utc, time_t max_end_utc,
     uint16_t exit_minute = time_util_get_minute_of_day(stats.today_exit_utc);
     sleep_data->enter_at_minute = enter_minute;
     sleep_data->exit_at_minute = exit_minute;
+
+    // Kept for the rest of the day, even if the user goes back to bed later
+    const time_t latency_sec = stats.enter_utc - state->bedtime_utc;
+    if (state->bedtime_utc != 0 && latency_sec >= 0 && latency_sec <= MAX_SLEEP_LATENCY_SEC) {
+      sleep_data->latency_minutes = PBL_MAX(latency_sec / PBL_SEC_PER_MIN, 1);
+    }
 
     // Fill in the rest of the sleep data metrics: the current state, and how long we have been
     // in the current state

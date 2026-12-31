@@ -1285,6 +1285,18 @@ bool activity_stop_tracking(void) {
 }
 
 // ------------------------------------------------------------------------------------------------
+void activity_set_bedtime(time_t utc) {
+  if (!s_activity_initialized) {
+    return;
+  }
+  pbl_mutex_lock(&s_activity_state.mutex, PBL_FOREVER);
+  if (utc != 0 || s_activity_state.sleep_data.cur_state == ActivitySleepStateAwake) {
+    s_activity_state.bedtime_utc = utc;
+  }
+  pbl_mutex_unlock(&s_activity_state.mutex);
+}
+
+// ------------------------------------------------------------------------------------------------
 bool activity_tracking_on(void) {
   if (!s_activity_initialized) {
     return false;

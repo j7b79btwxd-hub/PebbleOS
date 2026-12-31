@@ -1500,6 +1500,43 @@ PBL_TEST(activity, sleep_derived_metrics) {
 }
 
 // ---------------------------------------------------------------------------------------
+static int32_t prv_get_latency(int day) {
+  int32_t values[2];
+  activity_get_metric(ActivityMetricSleepLatencySeconds, 2, values);
+  return values[day];
+}
+
+// The time to fall asleep needs the user to tell when they go to bed
+PBL_TEST(activity, sleep_latency) {
+  activity_start_tracking(false /*test_mode*/);
+  fake_sys_work_callbacks_invoke_pending();
+
+  // In bed at 10pm, asleep at 10:30pm
+  prv_feed_canned_accel_data(5 * PBL_SEC_PER_HOUR, 50, ActivitySleepStateAwake);
+  activity_set_bedtime(pbl_realtime());
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 5, ActivitySleepStateAwake);
+  pbl_test_assert_eq(prv_get_latency(0), 0);
+  prv_feed_canned_accel_data(80 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
+
+  // After midnight, it is part of the new day. Getting up does not clear it.
+  prv_feed_canned_accel_data(120 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
+  pbl_test_assert_eq(prv_get_latency(0), 30 * PBL_SEC_PER_MIN);
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 50, ActivitySleepStateAwake);
+  activity_set_bedtime(0);
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 50, ActivitySleepStateAwake);
+  pbl_test_assert_eq(prv_get_latency(0), 30 * PBL_SEC_PER_MIN);
+
+  // The next night has none if the user got up again before the sleep
+  prv_feed_canned_accel_data(20 * PBL_SEC_PER_HOUR, 50, ActivitySleepStateAwake);
+  activity_set_bedtime(pbl_realtime());
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 50, ActivitySleepStateAwake);
+  activity_set_bedtime(0);
+  prv_feed_canned_accel_data(4 * PBL_SEC_PER_HOUR, 0, ActivitySleepStateLightSleep);
+  pbl_test_assert_eq(prv_get_latency(0), 0);
+  pbl_test_assert_eq(prv_get_latency(1), 30 * PBL_SEC_PER_MIN);
+}
+
+// ---------------------------------------------------------------------------------------
 // A sleep state restored without its sleep session (lost across a reboot) must not stick
 PBL_TEST(activity, sleep_state_without_session) {
   int32_t value;

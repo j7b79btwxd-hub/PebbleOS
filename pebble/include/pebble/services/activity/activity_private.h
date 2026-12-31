@@ -330,6 +330,8 @@ typedef struct {
   ActivityScalarStore enter_at_minute;
   /** Time the user woke up, in minutes after midnight. */
   ActivityScalarStore exit_at_minute;
+  /** Minutes from going to bed to falling asleep, 0 if unknown. */
+  ActivityScalarStore latency_minutes;
   /** Current @ref ActivitySleepState. */
   ActivityScalarStore cur_state;
   /** Minutes in the current sleep state. */
@@ -562,6 +564,8 @@ typedef struct {
   ActivityStepData step_data;
   /** Today's sleep metrics. */
   ActivitySleepData sleep_data;
+  /** UTC time the user went to bed, 0 if unknown. */
+  time_t bedtime_utc;
 
   // Accumulated in fine units to minimize rounding errors, since they are incremented on every
   // rate update from the algorithm (every 5 seconds).
