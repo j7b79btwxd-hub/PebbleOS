@@ -13,5 +13,10 @@ args:
   - prop: clock-frequency
     default: 100000
   - pinctrl: default
+  - pinctrl: sleep
+    default: nullptr
   - dma: rx
     optional: true
+  - supply: vbus
+    field: supply
+    default: nullptr

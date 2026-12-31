@@ -39,6 +39,7 @@ static_assert(FIRST_MPU_REGION % ARCH_THREAD_MPU_REGIONS == 0, "thread slots mus
 #define SVC_START           0
 #define SVC_YIELD           1
 #define SVC_RAISE_PRIVILEGE 2
+#define SVC_SYSCALL_EXIT    3
 
 #define INITIAL_XPSR           0x01000000u
 #define INITIAL_EXC_RETURN     0xfffffffdu
@@ -76,17 +77,9 @@ void arch_cur_set(struct pbl_thread *t) {
 #endif
 }
 
-//! Saved context, lowest address first. Matches the layout core dump tooling
-//! learned from the FreeRTOS port so the canonical register walk is unchanged.
-struct saved_context {
-  uint32_t control;
-  uint32_t r4_r11[8];
-#if HAS_PSPLIM
-  uint32_t psplim;
-#endif
-  uint32_t exc_return;
-  // s16-s31 follow when exc_return says the FP context is active, then the
-  // hardware frame: r0-r3, r12, lr, pc, xpsr (and s0-s15, fpscr, reserved).
+//! Frame stacked by the hardware, on the thread's stack. s0-s15, fpscr and a reserved word
+//! follow when the FP context is active.
+struct hw_frame {
   uint32_t r0;
   uint32_t r1;
   uint32_t r2;
@@ -97,7 +90,6 @@ struct saved_context {
   uint32_t xpsr;
 };
 
-#define NUM_EXTRA_FP_REGS 16
 #define NUM_BASIC_FP_REGS 18
 
 //! Read by tools/qemu/qemu_gdb_proxy.py to walk the thread list and decode
@@ -110,26 +102,20 @@ struct pbl_kernel_debug_layout {
   uint16_t thread_id;
   uint16_t thread_name;
   uint16_t thread_name_len;
-  uint16_t ctx_control;
-  uint16_t ctx_r4;
-  uint16_t ctx_exc_return;
-  uint16_t ctx_hw;       // hardware frame when no FP context is stacked
-  uint16_t ctx_fp_extra; // bytes of s16-s31 that precede it otherwise
+  uint16_t thread_r4;
+  uint16_t thread_exc_return;
 };
 
 const struct pbl_kernel_debug_layout pbl_kernel_debug_layout PBL_USED = {
-  .version = 1,
+  .version = 2,
   .thread_sp = offsetof(struct pbl_thread, backend.sp),
   .thread_all_next = offsetof(struct pbl_thread, backend.all_next),
   .thread_state = offsetof(struct pbl_thread, backend.state),
   .thread_id = offsetof(struct pbl_thread, id),
   .thread_name = offsetof(struct pbl_thread, name),
   .thread_name_len = PBL_THREAD_NAME_LEN,
-  .ctx_control = offsetof(struct saved_context, control),
-  .ctx_r4 = offsetof(struct saved_context, r4_r11),
-  .ctx_exc_return = offsetof(struct saved_context, exc_return),
-  .ctx_hw = offsetof(struct saved_context, r0),
-  .ctx_fp_extra = NUM_EXTRA_FP_REGS * sizeof(uint32_t),
+  .thread_r4 = offsetof(struct pbl_thread, backend.arch.ctx.r4_r11),
+  .thread_exc_return = offsetof(struct pbl_thread, backend.arch.ctx.exc_return),
 };
 
 static_assert(offsetof(struct pbl_thread, backend.sp) == 0, "saved SP must be first");
@@ -149,23 +135,29 @@ static void prv_thread_return(void) {
 
 void arch_thread_init(struct pbl_thread *t, void (*entry)(void *), void *arg) {
   uintptr_t top = ((uintptr_t)t->stack + t->stack_size) & ~7u;
-  struct saved_context *ctx = (struct saved_context *)(top - sizeof(struct saved_context));
-  memset(ctx, 0, sizeof(*ctx));
+  struct hw_frame *frame = (struct hw_frame *)(top - sizeof(struct hw_frame));
+  *frame = (struct hw_frame){
+    .r0 = (uint32_t)arg,
+    .lr = (uint32_t)prv_thread_return,
+    .pc = (uint32_t)entry,
+    .xpsr = INITIAL_XPSR,
+  };
+  t->backend.sp = frame;
+
+  struct arch_thread_context *ctx = &t->backend.arch.ctx;
+  *ctx = (struct arch_thread_context){
+    .control = CONTROL_PRIVILEGED,
+    .exc_return = INITIAL_EXC_RETURN,
+  };
 #ifdef CONFIG_USERSPACE
-  ctx->control = t->privileged ? CONTROL_PRIVILEGED : CONTROL_UNPRIVILEGED;
+  if (!t->privileged) {
+    ctx->control = CONTROL_UNPRIVILEGED;
+  }
   t->backend.arch.user = !t->privileged;
-#else
-  ctx->control = CONTROL_PRIVILEGED;
 #endif
 #if HAS_PSPLIM && defined(CONFIG_KERNEL_STACK_GUARD)
   ctx->psplim = (uint32_t)t->stack;
 #endif
-  ctx->exc_return = INITIAL_EXC_RETURN;
-  ctx->r0 = (uint32_t)arg;
-  ctx->lr = (uint32_t)prv_thread_return;
-  ctx->pc = (uint32_t)entry;
-  ctx->xpsr = INITIAL_XPSR;
-  t->backend.sp = ctx;
 }
 
 #ifdef CONFIG_MPU
@@ -239,20 +231,23 @@ void arch_switch_request(void) {
 #define STR_(x) #x
 #define STR(x)  STR_(x)
 
+// The context goes to the thread's struct, never to its stack: an unprivileged thread can write
+// to its stack, and picks its SP.
+
 #if HAS_FPU
-#define SAVE_FP    "  tst r14, #0x10 \n it eq \n vstmdbeq r0!, {s16-s31} \n"
-#define RESTORE_FP "  tst r14, #0x10 \n it eq \n vldmiaeq r0!, {s16-s31} \n"
+#define SAVE_FP    "  tst r14, #0x10 \n it eq \n vstmiaeq r12!, {s16-s31} \n"
+#define RESTORE_FP "  tst r14, #0x10 \n it eq \n vldmiaeq r12!, {s16-s31} \n"
 #else
 #define SAVE_FP    ""
 #define RESTORE_FP ""
 #endif
 
 #if HAS_PSPLIM
-#define SAVE_REGS    "  mrs r1, control \n mrs r12, psplim \n stmdb r0!, {r1, r4-r12, r14} \n"
-#define RESTORE_REGS "  ldmia r0!, {r3, r4-r12, r14} \n msr control, r3 \n msr psplim, r12 \n"
+#define SAVE_REGS    "  mrs r0, psplim \n mrs r1, control \n stmia r12!, {r0, r1, r4-r11, r14} \n"
+#define RESTORE_REGS "  ldmia r12!, {r0, r1, r4-r11, r14} \n msr control, r1 \n msr psplim, r0 \n"
 #else
-#define SAVE_REGS    "  mrs r1, control \n stmdb r0!, {r1, r4-r11, r14} \n"
-#define RESTORE_REGS "  ldmia r0!, {r3, r4-r11, r14} \n msr control, r3 \n"
+#define SAVE_REGS    "  mrs r1, control \n stmia r12!, {r1, r4-r11, r14} \n"
+#define RESTORE_REGS "  ldmia r12!, {r1, r4-r11, r14} \n msr control, r1 \n"
 #endif
 
 // r4 = next thread; clobbers r0, and r14 on the call. Only a switch from one unprivileged
@@ -288,13 +283,20 @@ void arch_switch_request(void) {
 #define RESTORE_MPU ""
 #endif
 
+#define CTX_OFFSET offsetof(struct pbl_thread, backend.arch.ctx)
+
 PBL_NAKED void PendSV_Handler(void) {
   __asm volatile(
       "  mrs r0, psp \n"
       "  ldr r3, =pbl_cur \n"
-      "  ldr r2, [r3] \n" SAVE_FP SAVE_REGS
+      "  ldr r2, [r3] \n"
       "  str r0, [r2] \n" /* pbl_cur->backend.sp */
-      // r4-r11 and r14 are saved, and loaded again below: free to use from here on.
+      "  add r12, r2, %[ctx] \n" SAVE_REGS SAVE_FP
+      // r4-r11 and r14 are saved, and loaded again below: free to use from here on. Faults that
+      // end the current thread come in here, with r3 = &pbl_cur.
+      "  .global arch_switch_next \n"
+      "  .thumb_func \n"
+      "arch_switch_next: \n"
       "  mov r0, %[mask] \n"
       "  msr basepri, r0 \n"
       "  ldr r4, =sched_next \n"
@@ -302,13 +304,13 @@ PBL_NAKED void PendSV_Handler(void) {
       "  str r4, [r3] \n" /* pbl_cur = sched_next */
       "  mov r0, #0 \n"
       "  msr basepri, r0 \n" SET_CUR_USER // arch_cur_user follows
-      "  ldr r0, [r4] \n"                 // next->backend.sp
-      RESTORE_MPU RESTORE_REGS RESTORE_FP
-      "  msr psp, r0 \n"
+      "  ldr r3, [r4] \n"                 // next->backend.sp
+      "  add r12, r4, %[ctx] \n" RESTORE_MPU RESTORE_REGS RESTORE_FP
+      "  msr psp, r3 \n"
       "  isb \n"
       "  bx r14 \n"
       "  .ltorg \n" ::[mask] "i"(ARCH_IRQ_PRIO_LOCK_HW),
-      [user] "i"(USER_OFFSET));
+      [user] "i"(USER_OFFSET), [ctx] "i"(CTX_OFFSET));
 }
 
 // Loads the first thread's context. MSP is reset to the top of the ISR stack.
@@ -320,13 +322,14 @@ PBL_NAKED static void prv_restore_first_thread(void) {
       "  msr msp, r0 \n"
       "  ldr r3, =pbl_cur \n"
       "  ldr r4, [r3] \n"
-      "  ldr r0, [r4] \n" RESTORE_MPU RESTORE_REGS
-      "  msr psp, r0 \n"
+      "  ldr r3, [r4] \n"
+      "  add r12, r4, %[ctx] \n" RESTORE_MPU RESTORE_REGS
+      "  msr psp, r3 \n"
       "  mov r0, #0 \n"
       "  msr basepri, r0 \n"
       "  isb \n"
       "  bx r14 \n"
-      "  .ltorg \n");
+      "  .ltorg \n" ::[ctx] "i"(CTX_OFFSET));
 }
 
 // ---- supervisor calls -------------------------------------------------------
@@ -392,15 +395,70 @@ static void prv_raise_privilege(uint32_t *frame, uint32_t exc_return) {
       return;
     }
     uintptr_t orig_sp = prv_original_sp(frame, exc_return);
+    // The syscall returns through a frame written there.
+    const struct pbl_thread *t = pbl_cur;
+    if (t->syscall_stack != nullptr &&
+        ((uintptr_t)frame < t->user_start || orig_sp > t->user_end)) {
+      return;
+    }
     uint32_t *lr_slot = prv_relocate_to_syscall_stack(frame, exc_return, orig_sp);
-    arch_syscall_entered(orig_sp, lr_slot);
+    arch_syscall_entered(orig_sp, prv_fp_active(exc_return), lr_slot);
   }
   arm_control_set(arm_control_get() & ~ARM_CONTROL_NPRIV);
   arm_isb();
 }
+
+// Drops privilege and goes back to the caller of the syscall, on its own stack. Returns the
+// EXC_RETURN that does so.
+static uint32_t prv_syscall_exit(const uint32_t *frame, uint32_t exc_return) {
+  if ((arm_control_get() & ARM_CONTROL_NPRIV) != 0U || frame[6] != arch_syscall_exit_pc()) {
+    return exc_return;
+  }
+
+  const struct pbl_thread *t = pbl_cur;
+  const struct pbl_arch_thread *arch = &t->backend.arch;
+  // FP state the syscall left behind is not the caller's.
+  const bool fp = arch->syscall_fp && prv_fp_active(exc_return);
+  const size_t size = (8U + (fp ? NUM_BASIC_FP_REGS : 0U)) * sizeof(uint32_t);
+  uint32_t *user_frame = (uint32_t *)((arch->syscall_sp - size) & ~(uintptr_t)7U);
+  const uint32_t r0 = frame[0];
+  const uint32_t r1 = frame[1];
+
+#if HAS_FPU
+  if (prv_fp_active(exc_return)) {
+    // Have the pending lazy save done, onto the stack being left.
+    uint32_t fpscr;
+    __asm volatile("vmrs %0, fpscr" : "=r"(fpscr)::"memory");
+    (void)fpscr;
+  }
+  if (fp) {
+    memmove(&user_frame[8], &frame[8], NUM_BASIC_FP_REGS * sizeof(uint32_t));
+  }
+#endif
+  const bool padded = (uintptr_t)user_frame + size != arch->syscall_sp;
+  *(struct hw_frame *)user_frame = (struct hw_frame){
+    .r0 = r0,
+    .r1 = r1,
+    .lr = arch->syscall_lr,
+    .pc = arch->syscall_lr & ~(uintptr_t)1U,
+    .xpsr = INITIAL_XPSR | (padded ? XPSR_STACK_PADDING : 0U),
+  };
+
+#if HAS_PSPLIM
+  arm_psplim_set(0U);
+#endif
+  arm_psp_set((uint32_t)user_frame);
+#if HAS_PSPLIM && defined(CONFIG_KERNEL_STACK_GUARD)
+  arm_psplim_set((uint32_t)t->stack);
+#endif
+  arm_control_set(arm_control_get() | ARM_CONTROL_NPRIV);
+  arm_isb();
+  return fp ? exc_return : (exc_return | EXC_RETURN_FP_INACTIVE);
+}
 #endif
 
-PBL_NOINLINE PBL_USED static void prv_svc(uint32_t *frame, uint32_t exc_return) {
+// Returns the EXC_RETURN to leave the exception with.
+PBL_NOINLINE PBL_USED static uint32_t prv_svc(uint32_t *frame, uint32_t exc_return) {
   uint8_t number = ((uint8_t *)frame[6])[-2];
   switch (number) {
     case SVC_START:
@@ -419,10 +477,13 @@ PBL_NOINLINE PBL_USED static void prv_svc(uint32_t *frame, uint32_t exc_return) 
     case SVC_RAISE_PRIVILEGE:
       prv_raise_privilege(frame, exc_return);
       break;
+    case SVC_SYSCALL_EXIT:
+      return prv_syscall_exit(frame, exc_return);
 #endif
     default:
       break;
   }
+  return exc_return;
 }
 
 PBL_NAKED void SVC_Handler(void) {
@@ -432,7 +493,8 @@ PBL_NAKED void SVC_Handler(void) {
       "  mrseq r0, msp \n"
       "  mrsne r0, psp \n"
       "  mov r1, lr \n"
-      "  b prv_svc \n");
+      "  bl prv_svc \n"
+      "  bx r0 \n");
 }
 
 // ---- start and idle ---------------------------------------------------------
@@ -507,42 +569,34 @@ void arch_thread_saved_regs(const struct pbl_thread *t, struct pbl_thread_saved_
     };
     return;
   }
-  const struct saved_context *ctx = t->backend.sp;
-  const uint32_t *hw = &ctx->r0;
-  if (prv_fp_active(ctx->exc_return)) {
-    hw += NUM_EXTRA_FP_REGS;
-  }
+  const struct hw_frame *frame = t->backend.sp;
   *regs = (struct pbl_thread_saved_regs){
-    .pc = hw[6],
-    .lr = hw[5],
-    .unprivileged = (ctx->control & ARM_CONTROL_NPRIV) != 0U
+    .pc = frame->pc,
+    .lr = frame->lr,
+    .unprivileged = (t->backend.arch.ctx.control & ARM_CONTROL_NPRIV) != 0U,
   };
 }
 
 void arch_coredump_saved_regs(const struct pbl_thread *t,
                               uint32_t regs[PBL_COREDUMP_NUM_REGISTERS]) {
-  const struct saved_context *ctx = t->backend.sp;
+  const struct arch_thread_context *ctx = &t->backend.arch.ctx;
   for (int i = 0; i < 8; i++) {
     regs[PBL_COREDUMP_REG_R4 + i] = ctx->r4_r11[i];
   }
-  const uint32_t *hw = &ctx->r0;
-  bool fp = prv_fp_active(ctx->exc_return);
-  if (fp) {
-    hw += NUM_EXTRA_FP_REGS;
-  }
-  regs[PBL_COREDUMP_REG_R0] = hw[0];
-  regs[PBL_COREDUMP_REG_R1] = hw[1];
-  regs[PBL_COREDUMP_REG_R2] = hw[2];
-  regs[PBL_COREDUMP_REG_R3] = hw[3];
-  regs[PBL_COREDUMP_REG_R12] = hw[4];
-  regs[PBL_COREDUMP_REG_LR] = hw[5];
-  regs[PBL_COREDUMP_REG_PC] = hw[6];
-  regs[PBL_COREDUMP_REG_XPSR] = hw[7];
-  uintptr_t sp = (uintptr_t)&hw[8];
-  if (fp) {
+  const struct hw_frame *frame = t->backend.sp;
+  regs[PBL_COREDUMP_REG_R0] = frame->r0;
+  regs[PBL_COREDUMP_REG_R1] = frame->r1;
+  regs[PBL_COREDUMP_REG_R2] = frame->r2;
+  regs[PBL_COREDUMP_REG_R3] = frame->r3;
+  regs[PBL_COREDUMP_REG_R12] = frame->r12;
+  regs[PBL_COREDUMP_REG_LR] = frame->lr;
+  regs[PBL_COREDUMP_REG_PC] = frame->pc;
+  regs[PBL_COREDUMP_REG_XPSR] = frame->xpsr;
+  uintptr_t sp = (uintptr_t)(frame + 1);
+  if (prv_fp_active(ctx->exc_return)) {
     sp += NUM_BASIC_FP_REGS * sizeof(uint32_t);
   }
-  if (hw[7] & XPSR_STACK_PADDING) {
+  if (frame->xpsr & XPSR_STACK_PADDING) {
     sp += 4;
   }
   regs[PBL_COREDUMP_REG_SP] = sp;

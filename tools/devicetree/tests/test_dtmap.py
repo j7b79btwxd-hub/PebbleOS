@@ -704,6 +704,27 @@ def test_driver_bound_by_what_the_node_drives(tmp_path):
     assert "FOR_OTHER_DEFINE" not in body(gen)
 
 
+def test_driver_of_what_the_node_drives_goes_first(tmp_path):
+    specs = [
+        spec("acme,bus"),
+        spec(
+            "acme,bus",
+            {
+                "compatible": "acme,bus",
+                "config": "SENSOR",
+                "class": "bus",
+                "define": "FOR_SENSOR_DEFINE",
+                "drives": "acme,sensor",
+            },
+        ),
+    ]
+    for i, s in enumerate(specs):
+        s.file = f"acme_bus_{i}"
+    gen = generate(tmp_path, specs={"acme,bus": specs})
+    assert "FOR_SENSOR_DEFINE(dt_bus);" in instances(gen, "acme_bus_1")
+    assert "dt_bus" not in instances(gen, "acme_bus_0")
+
+
 def test_child_reads_from_its_device(tmp_path):
     specs = [dict(s) for s in PMIC_SPECS]
     specs[-1]["args"] = [{"reg": 0, "up": True}, {"id": True}]
@@ -2552,6 +2573,24 @@ def test_instance_files_of_specs_sharing_one_of_their_compatibles(tmp_path):
     ]
 
 
+def test_instance_files_of_drivers_told_apart_by_what_the_node_drives(tmp_path):
+    write_specs(
+        tmp_path,
+        {
+            "a": "compatible: acme,one\nconfig: A\nclass: clk\ndefine: A\n",
+            "b": "compatible: acme,one\nconfig: B\nclass: clk\ndefine: B\n"
+            "drives: acme,panel\n",
+            "c": "compatible: acme,one\nconfig: C\nclass: bus\ndefine: C\n"
+            "drives: acme,ram\n",
+        },
+    )
+    assert dtmap.instance_files(dtmap.load_specs(tmp_path)) == [
+        "pbl/devicetree/instances/acme_one_bus.inc",
+        "pbl/devicetree/instances/acme_one_clk.inc",
+        "pbl/devicetree/instances/acme_one_clk_acme_panel.inc",
+    ]
+
+
 def test_instance_file_of_a_spec_for_several_compatibles(tmp_path):
     write_specs(
         tmp_path,
@@ -2762,6 +2801,50 @@ def test_functions_and_children_of_a_device_do_not_need_it(tmp_path):
     assert [line for line in depends(gen) if "dt_bus," not in line] == [
         "PBL_DEVICE_DEPS_DEFINE(dt_sensor, &dt_buck1.dev, &dt_pmic_gpio.dev);"
     ]
+
+
+@pytest.mark.parametrize("hog", [False, True])
+def test_pin_controller_with_a_hog_comes_up_first(tmp_path, hog):
+    classes = {
+        **CLASSES,
+        "pinctrl_controller": {
+            "class": "pinctrl_controller",
+            "type": "struct pin_controller",
+            "include": "pinctrl.h",
+            "device": "&{sym}.dev",
+        },
+    }
+    data = {
+        "compatible": "acme,pinctrl",
+        "config": "BUS",
+        "class": "pinctrl_controller",
+        "define": "PINCTRL_DEFINE",
+        "args": [{"pinctrl": "default", "default": "nullptr"}],
+    }
+    group = [
+        dtmap.Spec("pins", SPECS["acme,pinctrl"], classes),
+        dtmap.Spec("controller", data, classes),
+    ]
+    for s in group:
+        s.file = f"acme_pinctrl_{s.classes[0]}"
+    gpio = {**GPIO_SPEC, "define": "GPIO_DEFINE", "args": []}
+    dts = GPIO_DTS.replace(
+        "#gpio-cells = <2>;", "#gpio-cells = <2>; gpio-ranges = <&pinctrl 0 0 32>;"
+    )
+    if hog:
+        dts = dts.replace(
+            'compatible = "acme,pinctrl";',
+            'compatible = "acme,pinctrl"; pinctrl-0 = <&bus_default>;'
+            ' pinctrl-names = "default";',
+        )
+    specs = {"acme,pinctrl": group, "acme,gpio": spec("acme,gpio", gpio)}
+    gen = generate(tmp_path, config=(*ALL, "GPIO"), specs=specs, dts=dts)
+    needs = {
+        re.search(r"DEFINE\((\w+)", line).group(1)
+        for line in depends(gen)
+        if "&dt_pinctrl.dev" in line
+    }
+    assert needs == ({"dt_bus", "dt_gpio"} if hog else set())
 
 
 def test_absent_optional_providers_are_not_needed(tmp_path):
