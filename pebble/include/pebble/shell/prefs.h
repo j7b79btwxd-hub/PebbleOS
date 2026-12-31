@@ -131,8 +131,17 @@ void shell_prefs_set_keyboard_layout(KeyboardLayout layout);
 uint8_t shell_prefs_get_recent_apps_count(void);
 void shell_prefs_set_recent_apps_count(uint8_t count);
 
-//! Minutes without movement or use before the watch locks, once a passcode is set
-#define AUTO_LOCK_MINS_MIN     1
+//! How the watch locks by itself in Sleep mode. The charger always locks it.
+typedef enum {
+  SleepAutoLockNormal,     //!< as in the other modes
+  SleepAutoLockLessLikely, //!< smaller movements count, and the delay is longer
+  SleepAutoLockNever,
+  SleepAutoLockCount,
+} SleepAutoLock;
+SleepAutoLock shell_prefs_get_sleep_auto_lock(void);
+void shell_prefs_set_sleep_auto_lock(SleepAutoLock choice);
+
+//! Minutes without movement or use before the watch locks, once a passcode is set. 0 for never.
 #define AUTO_LOCK_MINS_MAX     60
 #define AUTO_LOCK_MINS_DEFAULT 5
 uint8_t shell_prefs_get_auto_lock_mins(void);

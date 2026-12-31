@@ -6,6 +6,22 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <pbl/util/math.h>
+
+uint8_t auto_lock_get_delay_mins(SleepAutoLock choice, uint8_t delay_mins) {
+  if (delay_mins == 0) {
+    return 0;
+  }
+  switch (choice) {
+    case SleepAutoLockNever:
+      return 0;
+    case SleepAutoLockLessLikely:
+      return PBL_MAX(delay_mins, AUTO_LOCK_SLEEP_MINS);
+    default:
+      return delay_mins;
+  }
+}
+
 void auto_lock_note_use(AutoLock *lock) {
   lock->used = true;
 }

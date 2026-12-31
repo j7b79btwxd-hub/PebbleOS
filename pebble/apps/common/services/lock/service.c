@@ -17,7 +17,9 @@
 #include <pebble/core/input_buttons.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/activity/activity.h>
 #include <pebble/services/battery/battery_charger.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/lock.h>
 #include <pebble/services/persist.h>
 #include <pebble/services/touch/touch.h>
@@ -126,7 +128,34 @@ static struct pbl_wire_subscriber s_touch_subscriber = {
 };
 #endif
 
+//! @return True if Health saw a movement in its last minute, too small for the accelerometer alone
+static bool prv_health_saw_movement(void) {
+#ifdef CONFIG_SERVICE_ACTIVITY
+  int32_t vmc;
+  return activity_tracking_on() && activity_get_metric(ActivityMetricLastVMC, 1, &vmc) &&
+         vmc >= CONFIG_SERVICE_ACTIVITY_NOT_WORN_MIN_WORN_VMC;
+#else
+  return false;
+#endif
+}
+
 static void prv_idle_check(void *unused) {
+  static bool s_was_sleep;
+  const bool sleep = device_mode_get() == DeviceModeSleep;
+  const SleepAutoLock choice = sleep ? shell_prefs_get_sleep_auto_lock() : SleepAutoLockNormal;
+  const uint8_t delay_mins = auto_lock_get_delay_mins(choice, shell_prefs_get_auto_lock_mins());
+
+  // The still minutes of the night do not count once Sleep mode ends
+  if (sleep != s_was_sleep || delay_mins == 0 ||
+      (choice == SleepAutoLockLessLikely && prv_health_saw_movement())) {
+    auto_lock_note_use(&s_auto_lock);
+  }
+  s_was_sleep = sleep;
+  if (delay_mins == 0) {
+    accel_manager_watch_movement(AccelMovementWatcher_Lock, false);
+    return;
+  }
+
   // One movement a minute is enough, the accelerometer finds it by itself
   if (!auto_lock_minute(&s_auto_lock)) {
     accel_manager_watch_movement(AccelMovementWatcher_Lock, true);
@@ -139,7 +168,7 @@ static void prv_idle_check(void *unused) {
     return;
   }
   const int16_t pos[3] = {cur.x, cur.y, cur.z};
-  if (auto_lock_add_position(&s_auto_lock, pos, shell_prefs_get_auto_lock_mins())) {
+  if (auto_lock_add_position(&s_auto_lock, pos, delay_mins)) {
     prv_auto_lock();
   }
 }
