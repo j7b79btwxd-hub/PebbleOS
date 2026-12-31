@@ -38,6 +38,11 @@
 #define OK_KEY_W     56
 #define OK_KEY_H     24
 
+//! The layouts to choose from
+#define CHOICE_TOP 8
+#define CHOICE_H   36
+#define CHOICE_W   140
+
 //! The last lines of a message, in the header
 #define MESSAGE_LINES  2
 #define MESSAGE_LINE_H 18
@@ -118,8 +123,9 @@ typedef struct TextEntryData {
   void *context;
   const char *title;
   size_t max_len;
-  bool message; //!< see text_entry_push_message()
-  bool replace; //!< the next character replaces the initial text
+  bool choosing; //!< asks for the layout first
+  bool message;  //!< see text_entry_push_message()
+  bool replace;  //!< the next character replaces the initial text
   uint8_t page;
   uint8_t caps;     //!< a CapsState
   uint8_t selected; //!< index of a key: the rows, then the bottom row
@@ -361,8 +367,45 @@ static void prv_draw_word(const TextEntryData *data, GContext *ctx) {
                      GTextAlignmentCenter, nullptr);
 }
 
+static GRect prv_choice_rect(const TextEntryData *data, int choice) {
+  const GRect content = popup_frame_get_content(&data->frame);
+  const int16_t y = content.origin.y + CHOICE_TOP + (int16_t)choice * CHOICE_H;
+  return GRect((data->layer.bounds.size.w - CHOICE_W) / 2, y, CHOICE_W, CHOICE_H);
+}
+
+static void prv_draw_choices(const TextEntryData *data, GContext *ctx) {
+  static const char *const s_names[KeyboardLayoutCount] = {
+    [KeyboardLayoutAlphabetical] = "Alphabetical",
+    [KeyboardLayoutQwerty] = "QWERTY",
+    [KeyboardLayoutAzerty] = "AZERTY",
+  };
+  const GRect box = popup_frame_get_box(&data->frame);
+  graphics_context_set_text_color(ctx, popup_frame_get_header_fg_color());
+  graphics_draw_text(ctx, "Keyboard layout", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                     GRect(box.origin.x, box.origin.y + HEADER_H - 32, box.size.w, 22),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+  const GColor highlight = shell_prefs_get_theme_highlight_color();
+  for (int i = 0; i < KeyboardLayoutCount; i++) {
+    const GRect rect = prv_choice_rect(data, i);
+    const bool selected = (i == data->selected);
+    if (selected) {
+      graphics_context_set_fill_color(ctx, highlight);
+      graphics_fill_round_rect(ctx, &rect, 6, GCornersAll);
+    }
+    graphics_context_set_text_color(
+        ctx, selected ? gcolor_legible_over(highlight) : system_theme_get_fg_color());
+    graphics_draw_text(ctx, s_names[i], fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                       GRect(rect.origin.x, rect.origin.y + 1, rect.size.w, 28),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+  }
+}
+
 static void prv_update_proc(Layer *layer, GContext *ctx) {
   TextEntryData *data = window_get_user_data(layer_get_window(layer));
+  if (data->choosing) {
+    prv_draw_choices(data, ctx);
+    return;
+  }
   const GColor fg = system_theme_get_fg_color();
   const GColor highlight = shell_prefs_get_theme_highlight_color();
   if (data->message) {
@@ -414,7 +457,7 @@ static void prv_delete_last(char *text) {
 
 //! Back deletes what was typed, then closes. It does not touch the initial text.
 static bool prv_back_deletes(const TextEntryData *data) {
-  return !data->replace && data->text[0] != '\0';
+  return !data->choosing && !data->replace && data->text[0] != '\0';
 }
 
 static void prv_changed(TextEntryData *data) {
@@ -469,7 +512,23 @@ static void prv_dictate(TextEntryData *data) {
   dictation_session_start(data->dictation);
 }
 
+static void prv_choose(TextEntryData *data) {
+  shell_prefs_set_keyboard_layout((KeyboardLayout)data->selected);
+  data->choosing = false;
+  data->selected = (uint8_t)prv_find_key(data, KeyActionDictate);
+  prv_changed(data);
+}
+
+//! How many things there are to select
+static int prv_num_items(const TextEntryData *data) {
+  return data->choosing ? KeyboardLayoutCount : prv_num_keys(data);
+}
+
 static void prv_press(TextEntryData *data) {
+  if (data->choosing) {
+    prv_choose(data);
+    return;
+  }
   size_t len = strlen(data->text);
   const Key key = prv_get_key(data, data->selected);
   if (key.action == KeyActionOk) {
@@ -514,13 +573,13 @@ static void prv_press(TextEntryData *data) {
 
 static void prv_up([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
   TextEntryData *data = context;
-  data->selected = (uint8_t)((data->selected + prv_num_keys(data) - 1) % prv_num_keys(data));
+  data->selected = (uint8_t)((data->selected + prv_num_items(data) - 1) % prv_num_items(data));
   prv_changed(data);
 }
 
 static void prv_down([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
   TextEntryData *data = context;
-  data->selected = (uint8_t)((data->selected + 1) % prv_num_keys(data));
+  data->selected = (uint8_t)((data->selected + 1) % prv_num_items(data));
   prv_changed(data);
 }
 
@@ -560,6 +619,18 @@ static void prv_click_config(void *context) {
 
 static void prv_tap(GPoint point, void *context) {
   TextEntryData *data = context;
+  for (int i = 0; data->choosing && i < KeyboardLayoutCount; i++) {
+    const GRect rect = prv_choice_rect(data, i);
+    if (grect_contains_point(&rect, &point)) {
+      data->selected = (uint8_t)i;
+      graphics_input_haptic(GraphicsHaptic_TouchTick);
+      prv_choose(data);
+      return;
+    }
+  }
+  if (data->choosing) {
+    return;
+  }
   for (int key = 0; key < prv_num_keys(data); key++) {
     const Key k = prv_get_key(data, key);
     GRect rect = k.rect;
@@ -706,7 +777,9 @@ static TextEntryData *prv_create(const char *title, size_t max_len, TextEntryDon
 }
 
 static void prv_push_keyboard(TextEntryData *data, WindowStack *stack) {
-  data->selected = (uint8_t)prv_find_key(data, KeyActionDictate);
+  data->choosing = !shell_prefs_is_keyboard_layout_chosen();
+  data->selected = data->choosing ? shell_prefs_get_keyboard_layout()
+                                  : (uint8_t)prv_find_key(data, KeyActionDictate);
 
   Window *window = &data->window;
   window_init(window, WINDOW_NAME("Text Entry"));

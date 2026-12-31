@@ -95,6 +95,7 @@
   PREFS_MACRO(PREF_KEY_THEME_HIGHLIGHT_COLOR, s_theme_highlight_color)
   PREFS_MACRO(PREF_KEY_DARK_MODE, s_dark_mode)
   PREFS_MACRO(PREF_KEY_KEYBOARD_LAYOUT, s_keyboard_layout)
+  PREFS_MACRO(PREF_KEY_KEYBOARD_LAYOUT_CHOSEN, s_keyboard_layout_chosen)
   PREFS_MACRO(PREF_KEY_RECENT_APPS_COUNT, s_recent_apps_count)
   PREFS_MACRO(PREF_KEY_SLEEP_AUTO_LOCK, s_sleep_auto_lock)
   PREFS_MACRO(PREF_KEY_AUTO_LOCK_MINS, s_auto_lock_mins)

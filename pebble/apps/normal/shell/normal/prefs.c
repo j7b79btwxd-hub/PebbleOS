@@ -427,6 +427,8 @@ static GColor s_theme_highlight_color = GColorVividCerulean;
 static uint8_t s_dark_mode = DarkModeOff;
 #define PREF_KEY_KEYBOARD_LAYOUT "keyboardLayout"
 static uint8_t s_keyboard_layout = KeyboardLayoutAlphabetical;
+#define PREF_KEY_KEYBOARD_LAYOUT_CHOSEN "keyboardLayoutChosen"
+static bool s_keyboard_layout_chosen = false;
 #define PREF_KEY_RECENT_APPS_COUNT "recentAppsCount"
 static uint8_t s_recent_apps_count = RECENT_APPS_COUNT_DEFAULT;
 
@@ -1225,6 +1227,11 @@ static bool prv_set_s_keyboard_layout(uint8_t *layout) {
   const bool valid = (*layout < KeyboardLayoutCount);
   s_keyboard_layout = valid ? *layout : KeyboardLayoutAlphabetical;
   return valid;
+}
+
+static bool prv_set_s_keyboard_layout_chosen(bool *chosen) {
+  s_keyboard_layout_chosen = *chosen;
+  return true;
 }
 
 static bool prv_set_s_recent_apps_count(uint8_t *count) {
@@ -2883,6 +2890,12 @@ KeyboardLayout shell_prefs_get_keyboard_layout(void) {
 void shell_prefs_set_keyboard_layout(KeyboardLayout layout) {
   const uint8_t value = (uint8_t)layout;
   prv_pref_set(PREF_KEY_KEYBOARD_LAYOUT, &value, sizeof(value));
+  const bool chosen = true;
+  prv_pref_set(PREF_KEY_KEYBOARD_LAYOUT_CHOSEN, &chosen, sizeof(chosen));
+}
+
+bool shell_prefs_is_keyboard_layout_chosen(void) {
+  return s_keyboard_layout_chosen;
 }
 
 uint8_t shell_prefs_get_recent_apps_count(void) {

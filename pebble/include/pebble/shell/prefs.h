@@ -124,6 +124,8 @@ typedef enum KeyboardLayout {
 
 KeyboardLayout shell_prefs_get_keyboard_layout(void);
 void shell_prefs_set_keyboard_layout(KeyboardLayout layout);
+//! The user picked a layout, so the keyboard does not ask for it
+bool shell_prefs_is_keyboard_layout_chosen(void);
 
 //! How many recent apps the launcher keeps, 0 for none
 #define RECENT_APPS_COUNT_MAX     8
