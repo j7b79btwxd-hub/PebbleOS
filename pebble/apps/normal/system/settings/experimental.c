@@ -122,13 +122,6 @@ static const Feature s_features[] = {
 #endif
 #ifdef CONFIG_TOUCH
   {
-    /// Settings item: the touch sensor saves power 1 second after a touch, instead of 2
-    .title = pbl_i18n_noop("Quick Touch Rest"),
-    .get = touch_has_quick_rest,
-    .set = touch_enable_quick_rest,
-    .is_visible = touch_is_globally_enabled,
-  },
-  {
     .title = pbl_i18n_noop("Touch Test"),
     .open = settings_touch_test_push,
     .is_visible = touch_is_globally_enabled,
