@@ -111,8 +111,10 @@ static int32_t s_shake_threshold_default;
 
 //! Who waits for the next movement, by AccelMovementWatcher bit
 static uint8_t s_movement_wanted;
-//! Detection stays on for the lock, also between two movements
-static bool s_lock_subscribed;
+//! Detection stays on for these, also between two movements
+#define PERSISTENT_WATCHERS \
+  (PBL_BIT(AccelMovementWatcher_Lock) | PBL_BIT(AccelMovementWatcher_Flick))
+static uint8_t s_persistent_watchers;
 //! In mm/s2
 static int32_t s_movement_threshold = CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD;
 //! The threshold is lowered for it
@@ -158,12 +160,12 @@ static int32_t prv_get_shake_threshold(void) {
 
 //! Who the threshold is lowered for. The lock never takes a shake from the light or from an app.
 static uint8_t prv_get_active_watchers(void) {
-  uint8_t active = 0U;
+  uint8_t active = PBL_BIT(AccelMovementWatcher_Flick);
 
   if (s_motion_backlight_subscribed) {
-    active = PBL_BIT(AccelMovementWatcher_Light);
+    active |= PBL_BIT(AccelMovementWatcher_Light);
   } else if (s_shake_tasks == 0) {
-    active = PBL_BIT(AccelMovementWatcher_Lock);
+    active |= PBL_BIT(AccelMovementWatcher_Lock);
   }
   return s_movement_wanted & active;
 }
@@ -172,11 +174,16 @@ static void prv_apply_shake_sensitivity(void) {
   int32_t val = prv_get_shake_threshold();
   const uint8_t active = prv_get_active_watchers();
 
-  // Shakes are enough for the light if they are as sensitive, but the lock does not get those
+  int32_t movement = s_movement_threshold;
+  if ((active & PBL_BIT(AccelMovementWatcher_Flick)) != 0U) {
+    movement = PBL_MIN(movement, CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD);
+  }
+
+  // Shakes are enough for the light if they are as sensitive, but the others do not get those
   s_movement_armed = (active != 0U) && !s_shake_sensitivity_high &&
-                     (val > s_movement_threshold || active == PBL_BIT(AccelMovementWatcher_Lock));
+                     (val > movement || active != PBL_BIT(AccelMovementWatcher_Light));
   if (s_movement_armed) {
-    val = PBL_MIN(val, s_movement_threshold);
+    val = PBL_MIN(val, movement);
   }
 
   (void)pbl_sensor_event_attr_set(ACCEL, PBL_SENSOR_EVENT_SHAKE, PBL_SENSOR_EVENT_ATTR_THRESHOLD,
@@ -205,7 +212,7 @@ static int64_t prv_realtime_offset_ms(void) {
 static void prv_update_events(void) {
   uint8_t events = 0U;
 
-  if ((s_shake_tasks != 0) || s_motion_backlight_subscribed || s_lock_subscribed) {
+  if ((s_shake_tasks != 0) || s_motion_backlight_subscribed || s_persistent_watchers != 0U) {
     events |= PBL_BIT(PBL_SENSOR_EVENT_SHAKE);
   }
   if (s_double_tap_tasks != 0) {
@@ -377,8 +384,11 @@ void accel_manager_watch_movement(AccelMovementWatcher watcher, bool on) {
     s_movement_wanted = wanted;
     prv_apply_shake_sensitivity();
   }
-  if (watcher == AccelMovementWatcher_Lock && on != s_lock_subscribed) {
-    s_lock_subscribed = on;
+  const uint8_t persistent =
+      (on ? (s_persistent_watchers | bit) : (s_persistent_watchers & (uint8_t)~bit)) &
+      PERSISTENT_WATCHERS;
+  if (persistent != s_persistent_watchers) {
+    s_persistent_watchers = persistent;
     prv_update_events();
   }
   pbl_sensing_unlock(ACCEL);
@@ -913,7 +923,7 @@ void test_accel_manager_reset(void) {
   s_shake_sensitivity_set = false;
   s_shake_sensitivity_high = false;
   s_movement_wanted = 0U;
-  s_lock_subscribed = false;
+  s_persistent_watchers = 0U;
   s_last_reading_us = 0U;
   s_movement_armed = false;
   s_movement_threshold = CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD;
