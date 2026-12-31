@@ -419,7 +419,7 @@ static bool prv_app_start(const PebbleProcessMd *app_md, const void *args,
       return false;
     }
     if (app_install_entry_is_watchface(&entry) && !app_install_entry_is_hidden(&entry)) {
-      watchface_set_default_install_id(entry.install_id);
+      watchface_handle_picked(entry.install_id);
     }
   }
 

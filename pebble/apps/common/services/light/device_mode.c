@@ -52,6 +52,8 @@ static struct {
 static LightCurve s_custom_curves[DeviceModeCount];
 //! from_hour is SETTING_DEFAULT if not set. Normal is in the shell prefs.
 static DarkModeSchedule s_dark_hours[DeviceModeCount];
+//! Invalid if the mode follows Normal. Normal is in the shell prefs.
+static Uuid s_watchfaces[DeviceModeCount];
 static bool s_ready;
 static bool s_low_power;
 //! The app keeps touch on in low power
@@ -114,6 +116,9 @@ void device_mode_init(void) {
   prv_load_curves();
   if (!device_mode_store_get(DARK_HOURS_KEY, s_dark_hours, sizeof(s_dark_hours))) {
     memset(s_dark_hours, SETTING_DEFAULT, sizeof(s_dark_hours));
+  }
+  if (!device_mode_store_get(WATCHFACES_KEY, s_watchfaces, sizeof(s_watchfaces))) {
+    memset(s_watchfaces, 0xff, sizeof(s_watchfaces));
   }
   if (!device_mode_store_get(LOW_POWER_KEY, &s_low_power, sizeof(s_low_power))) {
     s_low_power = false;
@@ -575,6 +580,19 @@ void device_mode_set_dark_mode_schedule(DeviceMode mode, const DarkModeSchedule 
   s_dark_hours[mode] = *schedule;
   device_mode_store_set(DARK_HOURS_KEY, s_dark_hours, sizeof(s_dark_hours));
   device_mode_changed();
+}
+
+bool device_mode_get_watchface(DeviceMode mode, Uuid *uuid) {
+  if (!s_ready || mode == DeviceModeNormal || uuid_is_invalid(&s_watchfaces[mode])) {
+    return false;
+  }
+  *uuid = s_watchfaces[mode];
+  return true;
+}
+
+void device_mode_set_watchface(DeviceMode mode, const Uuid *uuid) {
+  s_watchfaces[mode] = uuid ? *uuid : UUID_INVALID;
+  device_mode_store_set(WATCHFACES_KEY, s_watchfaces, sizeof(s_watchfaces));
 }
 
 ModeBrightness device_mode_get_brightness(void) {

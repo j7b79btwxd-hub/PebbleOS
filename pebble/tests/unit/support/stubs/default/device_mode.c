@@ -114,3 +114,10 @@ void PBL_WEAK device_mode_handle_workout_change(void) {
 bool PBL_WEAK device_mode_is_off_in_low_power(ModeSetting setting) {
   return false;
 }
+
+bool PBL_WEAK device_mode_get_watchface(DeviceMode mode, Uuid *uuid) {
+  return false;
+}
+
+void PBL_WEAK device_mode_set_watchface(DeviceMode mode, const Uuid *uuid) {
+}

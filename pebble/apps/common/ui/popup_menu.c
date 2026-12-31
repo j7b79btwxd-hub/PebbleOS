@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <pbl/kernel/malloc.h>
+
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
@@ -31,6 +33,7 @@ typedef struct PopupMenu {
   Window window;
   PopupFrame frame;
   MenuLayer menu_layer;
+  bool is_modal; //!< not in the heap and the window stack of the app
   uint16_t num_items;
   uint16_t selected; //!< at first
   const PopupMenuConfig *config;
@@ -215,8 +218,8 @@ static void prv_select([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_i
     return;
   }
   // A window that the selection opened takes the place of the popup
-  const bool animated = (app_window_stack_get_top_window() == &menu->window);
-  app_window_stack_remove(&menu->window, animated);
+  const bool animated = menu->is_modal || (app_window_stack_get_top_window() == &menu->window);
+  window_stack_remove(&menu->window, animated);
 }
 
 static void prv_update_accent(PopupMenu *menu, uint16_t index) {
@@ -240,7 +243,7 @@ static void prv_selection_will_change([[maybe_unused]] MenuLayer *menu_layer, Me
 static void prv_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
   PopupMenu *menu = context;
   if (menu->config->can_close(menu->context)) {
-    app_window_stack_remove(&menu->window, true /* animated */);
+    window_stack_remove(&menu->window, true /* animated */);
   }
 }
 
@@ -304,17 +307,15 @@ static void prv_unload(Window *window) {
   if (menu->config->closed) {
     menu->config->closed(menu->context);
   }
-  app_free(menu);
+  if (menu->is_modal) {
+    pbl_free(menu);
+  } else {
+    app_free(menu);
+  }
 }
 
-void popup_menu_push(const char *title, KinoReel *icon, uint16_t num_items,
-                     const PopupMenuConfig *config, void *context) {
-  popup_menu_push_selected(title, icon, num_items, 0, config, context);
-}
-
-void popup_menu_push_selected(const char *title, KinoReel *icon, uint16_t num_items,
-                              uint16_t selected, const PopupMenuConfig *config, void *context) {
-  PopupMenu *menu = app_zalloc_check(sizeof(*menu));
+static void prv_init(PopupMenu *menu, const char *title, KinoReel *icon, uint16_t num_items,
+                     uint16_t selected, const PopupMenuConfig *config, void *context) {
   menu->num_items = num_items;
   menu->selected = selected;
   menu->config = config;
@@ -332,5 +333,24 @@ void popup_menu_push_selected(const char *title, KinoReel *icon, uint16_t num_it
   if (config->get_note) {
     popup_frame_set_note(&menu->frame, config->get_note(context));
   }
-  app_window_stack_push(window, true /* animated */);
+}
+
+void popup_menu_push(const char *title, KinoReel *icon, uint16_t num_items,
+                     const PopupMenuConfig *config, void *context) {
+  popup_menu_push_selected(title, icon, num_items, 0, config, context);
+}
+
+void popup_menu_push_selected(const char *title, KinoReel *icon, uint16_t num_items,
+                              uint16_t selected, const PopupMenuConfig *config, void *context) {
+  PopupMenu *menu = app_zalloc_check(sizeof(*menu));
+  prv_init(menu, title, icon, num_items, selected, config, context);
+  app_window_stack_push(&menu->window, true /* animated */);
+}
+
+void popup_menu_push_modal(const char *title, uint16_t num_items, const PopupMenuConfig *config,
+                           void *context, ModalPriority priority) {
+  PopupMenu *menu = pbl_zalloc_check(sizeof(*menu));
+  menu->is_modal = true;
+  prv_init(menu, title, nullptr, num_items, 0, config, context);
+  modal_window_push(&menu->window, priority, true /* animated */);
 }
