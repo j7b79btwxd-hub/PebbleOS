@@ -24,6 +24,7 @@
 #include <pebble/process_management/watchface_previews.h>
 #include <pebble/services/clock.h>
 #include <pebble/services/compositor/compositor.h>
+#include <pebble/shell/prefs.h>
 
 //! The first picture is soon, as the user may go on to the next watchface
 #define FIRST_DELAY_MS 1500
@@ -221,8 +222,15 @@ static void prv_check(void) {
     s_step = StepNone;
     return;
   }
+  const WatchfaceMenuStyle style = shell_prefs_get_watchface_menu_style();
+  if (style == WatchfaceMenuStyleList) {
+    s_step = StepNone;
+    return;
+  }
+  s_picture.info.is_half = (style == WatchfaceMenuStyleSmall);
   WatchfacePreviewInfo info;
-  if (!watchface_preview_get_info(&s_picture.uuid, &info)) {
+  if (!watchface_preview_get_info(&s_picture.uuid, &info) ||
+      info.is_half != s_picture.info.is_half) {
     s_picture.info.is_early = (s_failures == 0);
     if (s_failures == 0) {
       prv_pose();
@@ -303,6 +311,19 @@ void watchface_previews_hold_lost(void) {
   }
 }
 
+static void prv_delete_all([[maybe_unused]] void *data) {
+  while (watchface_preview_delete_oldest(UINT32_MAX) > 0) {
+  }
+}
+
+void watchface_previews_style_changed(void) {
+  pbl_sys_work_call(prv_delete_all, nullptr);
+}
+
 void watchface_previews_forget(const Uuid *uuid) {
   watchface_preview_delete(uuid);
+}
+
+uint32_t watchface_previews_free_up_space(uint32_t bytes) {
+  return watchface_previews_is_generating() ? 0 : watchface_preview_delete_oldest(bytes);
 }

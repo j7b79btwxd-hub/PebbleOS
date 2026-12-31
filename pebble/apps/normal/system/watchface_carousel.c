@@ -68,11 +68,19 @@
 
 //! The selected card and the ones next to it, and two that are about to come
 #define NUM_PICTURES 5
+#define HALF_LEN     (CARD_W * CARD_H)
+//! For the stack, the list of the watchfaces and their icons
+#define OTHER_MEMORY (24 * 1024)
+
+// Otherwise a watch should not offer these menus
+static_assert(NUM_PICTURES * HALF_LEN + OTHER_MEMORY <= CONFIG_APP_RAM_4X_SEGMENT_SIZE);
+static_assert(WATCHFACE_PREVIEW_MAX_LEN + 2 * HALF_LEN + OTHER_MEMORY <=
+              CONFIG_APP_RAM_4X_SEGMENT_SIZE);
 
 typedef struct {
   AppInstallId id; //!< INSTALL_ID_INVALID if free
-  uint8_t *data; //!< Pixels at half the size, or a compressed full picture. NULL if there is none.
-  size_t len;
+  uint8_t *data;   //!< NULL if there is none
+  size_t len;      //!< of a compressed full picture, or 0 for pixels at half the size
 } Picture;
 
 typedef struct {
@@ -164,17 +172,28 @@ static void prv_load_picture(Carousel *carousel, int16_t index) {
   const Uuid uuid = node->uuid;
   picture->id = node->install_id;
   if (carousel->config.full_screen) {
-    picture->data = watchface_preview_load(&uuid, &picture->len);
-    return;
+    const size_t max_len = (index == carousel->selected) ? WATCHFACE_PREVIEW_MAX_LEN : HALF_LEN;
+    picture->data = watchface_preview_load(&uuid, max_len, &picture->len);
+    if (picture->data) {
+      return;
+    }
   }
-  picture->data = app_malloc(CARD_W * CARD_H);
+  picture->len = 0;
+  picture->data = app_malloc(HALF_LEN);
   if (picture->data && !watchface_preview_read_half(&uuid, picture->data)) {
     app_free(picture->data);
     picture->data = nullptr;
   }
 }
 
-//! How far from the selected card there are pictures. Full ones can be too big for more.
+//! Only the selected card can have a big picture, and it does not stay at half the size
+static bool prv_has_right_size(Carousel *carousel, const Picture *picture) {
+  const AppMenuNode *node = prv_get_pictured_node(carousel, carousel->selected);
+  const bool selected = node && node->install_id == picture->id;
+  return !carousel->config.full_screen || (selected ? picture->len > 0 : picture->len <= HALF_LEN);
+}
+
+//! How far from the selected card there are pictures
 static int16_t prv_reach(const Carousel *carousel) {
   return carousel->config.full_screen ? 1 : NUM_PICTURES / 2;
 }
@@ -192,7 +211,7 @@ static void prv_update_pictures(Carousel *carousel) {
         is_near |= node && node->install_id == picture->id;
       }
     }
-    if (!is_near) {
+    if (!is_near || !prv_has_right_size(carousel, picture)) {
       prv_free_picture(picture);
     }
   }
@@ -250,6 +269,17 @@ static void prv_draw_full_picture(GContext *ctx, const Picture *picture, int16_t
   static uint8_t s_row[FULL_W];
   GBitmap *framebuffer = graphics_capture_frame_buffer(ctx);
   if (!framebuffer) {
+    return;
+  }
+  if (picture->len == 0) {
+    for (int16_t y = 0; y < FULL_H; y++) {
+      const uint8_t *half_row = &picture->data[y / 2 * CARD_W];
+      for (int16_t x = 0; x < FULL_W; x++) {
+        s_row[x] = half_row[x / 2];
+      }
+      prv_copy_row(framebuffer, y, left, s_row, FULL_W);
+    }
+    graphics_release_frame_buffer(ctx, framebuffer);
     return;
   }
   WatchfacePreviewReader reader = {.data = picture->data, .end = &picture->data[picture->len]};

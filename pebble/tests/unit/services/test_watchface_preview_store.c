@@ -39,7 +39,7 @@ static void prv_draw(uint8_t seed) {
 
 static void prv_assert_picture(const Uuid *uuid) {
   size_t len = 0;
-  uint8_t *data = watchface_preview_load(uuid, &len);
+  uint8_t *data = watchface_preview_load(uuid, WATCHFACE_PREVIEW_MAX_LEN, &len);
   pbl_test_assert(data != nullptr);
   WatchfacePreviewReader reader = {.data = data, .end = data + len};
   uint8_t row[W];
@@ -49,6 +49,7 @@ static void prv_assert_picture(const Uuid *uuid) {
   }
   pbl_test_assert(!watchface_preview_read_row(&reader, row));
   app_free(data);
+  pbl_test_assert(watchface_preview_load(uuid, len - 1, &len) == nullptr);
 }
 
 PBL_TEST_SETUP(watchface_preview_store) {
@@ -85,9 +86,36 @@ PBL_TEST(watchface_preview_store, has_no_picture_of_others) {
   size_t len;
   pbl_test_assert(watchface_preview_write(&s_uuid, &s_info, prv_get_row));
   pbl_test_assert(!watchface_preview_get_info(&other, &info));
-  pbl_test_assert(watchface_preview_load(&other, &len) == nullptr);
+  pbl_test_assert(watchface_preview_load(&other, WATCHFACE_PREVIEW_MAX_LEN, &len) == nullptr);
   watchface_preview_delete(&s_uuid);
   pbl_test_assert(!watchface_preview_get_info(&s_uuid, &info));
+}
+
+PBL_TEST(watchface_preview_store, deletes_only_the_oldest_pictures) {
+  const Uuid uuids[] = {{.byte0 = 1}, {.byte0 = 2}, {.byte0 = 3}};
+  const time_t taken_at[] = {200, 100, 300};
+  for (size_t i = 0; i < 3; i++) {
+    const WatchfacePreviewInfo info = {.taken_at = taken_at[i]};
+    pbl_test_assert(watchface_preview_write(&uuids[i], &info, prv_get_row));
+  }
+  struct pbl_fs_file file;
+  pbl_test_assert(pbl_fs_open(&file, "/facebook", PBL_FS_O_WRITE | PBL_FS_O_CREATE) >= 0);
+  pbl_test_assert(pbl_fs_truncate(&file, 4) >= 0);
+  pbl_test_assert_eq(pbl_fs_write(&file, "book", 4), 4);
+  pbl_fs_close(&file);
+
+  WatchfacePreviewInfo info;
+  pbl_test_assert(watchface_preview_delete_oldest(1) > 1);
+  pbl_test_assert(watchface_preview_get_info(&uuids[0], &info));
+  pbl_test_assert(!watchface_preview_get_info(&uuids[1], &info));
+  pbl_test_assert(watchface_preview_get_info(&uuids[2], &info));
+
+  pbl_test_assert(watchface_preview_delete_oldest(UINT32_MAX) > 0);
+  pbl_test_assert(!watchface_preview_get_info(&uuids[0], &info));
+  pbl_test_assert(!watchface_preview_get_info(&uuids[2], &info));
+  pbl_test_assert_eq(watchface_preview_delete_oldest(1), 0);
+  pbl_test_assert(pbl_fs_open(&file, "/facebook", PBL_FS_O_READ) >= 0);
+  pbl_fs_close(&file);
 }
 
 PBL_TEST(watchface_preview_store, half_size_is_the_average) {
@@ -106,6 +134,28 @@ PBL_TEST(watchface_preview_store, half_size_is_the_average) {
   pbl_test_assert_eq(s_half[WATCHFACE_PREVIEW_HALF_H - 1][5], GColorLightGrayARGB8);
   pbl_test_assert_eq(s_half[10][20], GColorWhiteARGB8);
   pbl_test_assert_eq(s_half[10][21], GColorBlackARGB8);
+}
+
+PBL_TEST(watchface_preview_store, keeps_a_half_picture_in_less_space) {
+  static uint8_t s_from_full[WATCHFACE_PREVIEW_HALF_H][WATCHFACE_PREVIEW_HALF_W];
+  static uint8_t s_from_half[WATCHFACE_PREVIEW_HALF_H][WATCHFACE_PREVIEW_HALF_W];
+  WatchfacePreviewInfo info;
+  size_t len;
+  pbl_test_assert(watchface_preview_write(&s_uuid, &s_info, prv_get_row));
+  pbl_test_assert(watchface_preview_get_info(&s_uuid, &info));
+  pbl_test_assert(!info.is_half);
+  pbl_test_assert(watchface_preview_read_half(&s_uuid, &s_from_full[0][0]));
+  const uint32_t full_size = watchface_preview_delete_oldest(1);
+
+  info.is_half = true;
+  pbl_test_assert(watchface_preview_write(&s_uuid, &info, prv_get_row));
+  info.is_half = false;
+  pbl_test_assert(watchface_preview_get_info(&s_uuid, &info));
+  pbl_test_assert(info.is_half);
+  pbl_test_assert(watchface_preview_read_half(&s_uuid, &s_from_half[0][0]));
+  pbl_test_assert_mem_eq(s_from_half, s_from_full, sizeof(s_from_half));
+  pbl_test_assert(watchface_preview_load(&s_uuid, WATCHFACE_PREVIEW_MAX_LEN, &len) == nullptr);
+  pbl_test_assert(watchface_preview_delete_oldest(1) < full_size / 2);
 }
 
 PBL_TEST(watchface_preview_store, rejects_bad_data) {

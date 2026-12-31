@@ -18,6 +18,7 @@
 #include <pebble/apps/system/toggle/quiet_time.h>
 #include <pebble/popups/timeline/peek.h>
 #include <pebble/process_management/app_install_manager.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/resource/language_pack.h>
 #include <pebble/resource/system_resource.h>
 #include <pebble/services/accel_manager.h>
@@ -2955,7 +2956,10 @@ WatchfaceMenuStyle shell_prefs_get_watchface_menu_style(void) {
 
 void shell_prefs_set_watchface_menu_style(WatchfaceMenuStyle style) {
   const uint8_t value = style;
-  prv_pref_set(PREF_KEY_WATCHFACE_MENU_STYLE, &value, sizeof(value));
+  if (value != s_watchface_menu_style) {
+    prv_pref_set(PREF_KEY_WATCHFACE_MENU_STYLE, &value, sizeof(value));
+    watchface_previews_style_changed();
+  }
 }
 
 uint8_t shell_prefs_get_auto_lock_mins(void) {

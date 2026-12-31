@@ -190,15 +190,17 @@ static bool prv_collect(AppInstallEntry *entry, void *data) {
   return true;
 }
 
-//! Keep only the watchfaces that have no picture, and can have one now
+//! Keep only the watchfaces that have no picture of the right size, and can have one now
 static void prv_filter(Generator *generator) {
+  const bool is_half = (shell_prefs_get_watchface_menu_style() == WatchfaceMenuStyleSmall);
   uint8_t count = 0;
   for (uint8_t i = 0; i < generator->count; i++) {
     const AppInstallId id = generator->ids[i];
     Uuid uuid;
     WatchfacePreviewInfo info;
     if (app_install_get_uuid_for_install_id(id, &uuid) &&
-        !watchface_preview_get_info(&uuid, &info) && prv_can_start(id)) {
+        !(watchface_preview_get_info(&uuid, &info) && info.is_half == is_half) &&
+        prv_can_start(id)) {
       generator->ids[count++] = id;
     }
   }
