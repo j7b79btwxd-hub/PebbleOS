@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include <pbl/kernel/work.h>
+#include <pbl/util/math.h>
 
 #include <pebble/services/accel_manager.h>
 #include <pebble/services/activity/activity.h>
@@ -35,8 +36,10 @@ static const Uuid s_mode_store_uuid = {
 static uint8_t s_settings[DeviceModeCount][FIRST_MORE_SETTING];
 static uint8_t s_more_settings[DeviceModeCount][FIRST_LAST_SETTING - FIRST_MORE_SETTING];
 static uint8_t s_last_settings[DeviceModeCount][ModeSettingCount - FIRST_LAST_SETTING];
-//! Default of Theater and Sleep
+//! Default of Theater and Sleep, and the longest in low power
 #define SHORT_LIGHT_TIME_MS 5000U
+//! Medium in the settings
+#define LOW_POWER_VIBRATION 60
 //! In seconds, 0 for the default
 static uint8_t s_light_times[DeviceModeCount];
 //! Each a DarkMode, or SETTING_DEFAULT. Normal is in the shell prefs.
@@ -474,6 +477,14 @@ void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {
   device_mode_store_set(LIGHT_TIMES_KEY, s_light_times, sizeof(s_light_times));
 }
 
+uint32_t device_mode_limit_light_time_ms(uint32_t time_ms) {
+  return s_low_power ? PBL_MIN(time_ms, SHORT_LIGHT_TIME_MS) : time_ms;
+}
+
+uint8_t device_mode_limit_vibration(uint8_t percent) {
+  return s_low_power ? PBL_MIN(percent, LOW_POWER_VIBRATION) : percent;
+}
+
 DarkMode device_mode_get_dark_mode(DeviceMode mode) {
   if (mode != DeviceModeNormal && s_dark_modes[mode] < DarkModeCount) {
     return (DarkMode)s_dark_modes[mode];
@@ -584,7 +595,8 @@ void device_mode_changed(void) {
   // The accelerometer only looks for movements when they light the display
   accel_manager_set_motion_backlight_enabled(device_mode_wakes_on_motion());
   light_update_wake_gesture();
-  vibe_pattern_set_level(device_mode_get_setting(device_mode_get(), ModeSettingVibration));
+  vibe_pattern_set_level(device_mode_limit_vibration(
+      device_mode_get_setting(device_mode_get(), ModeSettingVibration)));
 #ifdef CONFIG_TOUCH
   touch_set_active(device_mode_get_current_setting(ModeSettingTouch));
 #endif

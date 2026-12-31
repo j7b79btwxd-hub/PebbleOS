@@ -34,6 +34,8 @@ typedef struct {
   //! Optional, for an item that depends on another one
   bool (*is_shown)(void);
   ModeSetting setting;
+  //! Optional, for a value that low power mode may limit
+  bool (*is_limited)(void);
 } Item;
 
 typedef struct {
@@ -90,6 +92,10 @@ static void prv_set(ModeSetting setting, uint8_t value) {
 
 static bool prv_is_current(void) {
   return s_edited_mode == device_mode_get();
+}
+
+static bool prv_is_low_power(void) {
+  return prv_is_current() && device_mode_is_low_power();
 }
 
 static bool prv_brightness_is_auto(void) {
@@ -172,8 +178,18 @@ static uint8_t prv_light_time(void) {
 
 static const char *prv_light_time_value(void) {
   static char s_value[8];
-  snprintf(s_value, sizeof(s_value), "%u s", prv_light_time());
+  uint32_t time_ms = device_mode_get_light_time_ms(s_edited_mode);
+  if (prv_is_low_power()) {
+    time_ms = device_mode_limit_light_time_ms(time_ms);
+  }
+  snprintf(s_value, sizeof(s_value), "%u s", (uint8_t)(time_ms / 1000));
   return s_value;
+}
+
+static bool prv_light_time_is_limited(void) {
+  // No choice is left at the limit either
+  return device_mode_limit_light_time_ms(UINT32_MAX) <=
+         device_mode_get_light_time_ms(s_edited_mode);
 }
 
 static void prv_light_time_change(void) {
@@ -226,7 +242,10 @@ static const Item s_screen_items[] = {
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
   {.label = "Auto curve", .get_value = prv_curve_value, .change = prv_curve_change},
 #endif
-  {.label = "Light timeout", .get_value = prv_light_time_value, .change = prv_light_time_change},
+  {.label = "Light timeout",
+   .get_value = prv_light_time_value,
+   .change = prv_light_time_change,
+   .is_limited = prv_light_time_is_limited},
   {s_line, "Dark mode", .get_value = prv_dark_mode_value, .change = prv_dark_mode_change},
   {s_line, "Hours", .get_value = prv_dark_hours_value, .change = prv_dark_hours_change,
    .is_shown = prv_dark_hours_are_shown},
@@ -253,10 +272,18 @@ static const struct {
   const char *name;
 } s_vibe_levels[] = {{0, "Off"}, {40, "Low"}, {60, "Medium"}, {100, "High"}};
 
+static bool prv_vibration_is_limited(void) {
+  const uint8_t level = prv_get(ModeSettingVibration);
+  return prv_is_low_power() && device_mode_limit_vibration(level) < level;
+}
+
 static size_t prv_vibe_level_index(void) {
+  uint8_t level = prv_get(ModeSettingVibration);
+  if (prv_is_low_power()) {
+    level = device_mode_limit_vibration(level);
+  }
   size_t i = 0;
-  while (i + 1 < PBL_ARRAY_SIZE(s_vibe_levels) &&
-         s_vibe_levels[i].percent < prv_get(ModeSettingVibration)) {
+  while (i + 1 < PBL_ARRAY_SIZE(s_vibe_levels) && s_vibe_levels[i].percent < level) {
     i++;
   }
   return i;
@@ -269,6 +296,10 @@ static const char *prv_vibration_value(void) {
 static void prv_vibration_change(void) {
   const size_t next = (prv_vibe_level_index() + 1) % PBL_ARRAY_SIZE(s_vibe_levels);
   prv_set(ModeSettingVibration, s_vibe_levels[next].percent);
+  if (prv_vibration_is_limited()) {
+    // Past the strongest one in low power
+    prv_set(ModeSettingVibration, s_vibe_levels[0].percent);
+  }
   if (prv_is_current()) {
     // Feel the new level
     vibes_short_pulse();
@@ -292,7 +323,10 @@ static void prv_volume_change(void) {
 #endif
 
 static const Item s_noise_items[] = {
-  {.label = "Vibration", .get_value = prv_vibration_value, .change = prv_vibration_change},
+  {.label = "Vibration",
+   .get_value = prv_vibration_value,
+   .change = prv_vibration_change,
+   .is_limited = prv_vibration_is_limited},
 #ifdef CONFIG_SPEAKER
   {.label = "Volume", .get_value = prv_volume_value, .change = prv_volume_change},
 #endif
@@ -336,8 +370,9 @@ static const char *prv_get_label(uint16_t index, void *context) {
 
 static bool prv_is_overridden(uint16_t index, void *context) {
   const Item *item = prv_get_item(index, context);
-  return !item->get_value && prv_is_current() && device_mode_is_low_power() &&
-         device_mode_is_off_in_low_power(item->setting);
+  const bool affected = item->get_value ? (item->is_limited && item->is_limited())
+                                        : device_mode_is_off_in_low_power(item->setting);
+  return prv_is_low_power() && affected;
 }
 
 static const char *prv_get_value(uint16_t index, void *context) {

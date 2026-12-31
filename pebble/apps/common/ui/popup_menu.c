@@ -54,14 +54,18 @@ static bool prv_is_overridden(const PopupMenu *menu, uint16_t item) {
   return menu->config->is_overridden && menu->config->is_overridden(item, menu->context);
 }
 
-//! @return The nearest item from here on that can be selected, or the number of items
+//! The first item can still be reached, as the list could not show it otherwise
+static bool prv_is_skipped(const PopupMenu *menu, uint16_t item) {
+  return item > 0 && prv_is_overridden(menu, item);
+}
+
+//! @return The nearest item from here on that is not skipped, or the number of items
 static uint16_t prv_skip_overridden(const PopupMenu *menu, uint16_t item, int8_t step) {
   const uint16_t num_items = prv_get_groups(menu).num_items;
-  while (item < num_items && prv_is_overridden(menu, item)) {
-    // Wraps around past the first one
+  while (item < num_items && prv_is_skipped(menu, item)) {
     item += step;
   }
-  return PBL_MIN(item, num_items);
+  return item;
 }
 
 static uint16_t prv_num_sections([[maybe_unused]] MenuLayer *menu_layer, void *context) {
@@ -114,8 +118,15 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
   const uint16_t item = prv_get_item(menu, *cell_index);
   const bool overridden = prv_is_overridden(menu, item);
   if (overridden) {
-    graphics_context_set_text_color(ctx,
-                                    system_theme_is_dark_mode() ? GColorLightGray : GColorDarkGray);
+    // Bright yellow would hardly show on white
+    const bool dark = system_theme_is_dark_mode();
+    const bool highlighted = menu_cell_layer_is_highlighted(cell_layer);
+    if (!highlighted) {
+      graphics_context_set_text_color(ctx, dark ? GColorLightGray : GColorDarkGray);
+    }
+    graphics_context_set_fill_color(
+        ctx, PBL_IF_COLOR_ELSE(dark || highlighted ? GColorYellow : GColorChromeYellow,
+                               GColorLightGray));
   }
   if (menu->config->get_value) {
     const char *value = menu->config->get_value(item, menu->context);
@@ -132,7 +143,6 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
     text.size.w -= DOT_GAP + 2 * DOT_R;
     const GSize size = graphics_text_layout_get_max_used_size(
         ctx, label, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
-    graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(GColorYellow, GColorLightGray));
     graphics_fill_circle(
         ctx, GPoint(text.origin.x + size.w + DOT_GAP + DOT_R, cell_layer->bounds.size.h / 2),
         DOT_R);
@@ -195,7 +205,7 @@ static void prv_selection_will_change([[maybe_unused]] MenuLayer *menu_layer, Me
                                       MenuIndex old_index, void *context) {
   PopupMenu *menu = context;
   uint16_t item = prv_get_item(menu, *new_index);
-  if (prv_is_overridden(menu, item)) {
+  if (prv_is_skipped(menu, item)) {
     // A finger leaves the selection where it is, a button goes on to the next item
     const MenuGroups groups = prv_get_groups(menu);
     item = menu->step ? prv_skip_overridden(menu, item, menu->step) : groups.num_items;

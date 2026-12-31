@@ -702,8 +702,15 @@ static uint8_t prv_build_fade_ladder(uint8_t from, uint8_t *levels) {
   return count;
 }
 
+//! For light that no button or touch asked for
+static uint32_t prv_auto_time_ms(void) {
+  return device_mode_limit_light_time_ms(backlight_get_timeout_ms());
+}
+
 static uint32_t prv_timed_duration_ms(void) {
-  return s_user_lit ? device_mode_get_light_time_ms(device_mode_get()) : backlight_get_timeout_ms();
+  return s_user_lit
+             ? device_mode_limit_light_time_ms(device_mode_get_light_time_ms(device_mode_get()))
+             : prv_auto_time_ms();
 }
 
 static void prv_change_state(BacklightState new_state) {
@@ -931,7 +938,7 @@ static void prv_light_up(bool user_initiated) {
 
   // Automatic light never cuts short the time that a button or touch gives
   if (!user_initiated && s_user_lit && s_light_state == LIGHT_STATE_ON_TIMED &&
-      pbl_ticks_to_ms(pbl_delayed_work_remaining(&s_timer)) > backlight_get_timeout_ms()) {
+      pbl_ticks_to_ms(pbl_delayed_work_remaining(&s_timer)) > prv_auto_time_ms()) {
     pbl_mutex_unlock(&s_mutex);
     return;
   }
@@ -1189,10 +1196,9 @@ bool light_set_raised(bool raised) {
   if (!raised && s_light_state == LIGHT_STATE_ON_TIMED) {
     if (!s_user_lit) {
       prv_change_state(LIGHT_STATE_ON_FADING);
-    } else if (pbl_ticks_to_ms(pbl_delayed_work_remaining(&s_timer)) > backlight_get_timeout_ms()) {
+    } else if (pbl_ticks_to_ms(pbl_delayed_work_remaining(&s_timer)) > prv_auto_time_ms()) {
       // No longer looked at: a button or touch only gets the automatic time from here on
-      pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_timer,
-                                  PBL_MSEC(backlight_get_timeout_ms()));
+      pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_timer, PBL_MSEC(prv_auto_time_ms()));
     }
   }
   pbl_mutex_unlock(&s_mutex);
