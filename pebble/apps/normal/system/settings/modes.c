@@ -55,6 +55,9 @@ typedef struct {
 typedef enum {
   ModeItemSchedule,
   ModeItemCalendarAware,
+  // Only for Sleep
+  ModeItemAutoSleep,
+  ModeItemAutoWake,
   ModeItemScreen,
   ModeItemNoise,
   ModeItemAutoDismiss,
@@ -441,6 +444,39 @@ static void prv_schedule_submenu_push(DeviceMode mode) {
 // The page of a mode
 ///////////////////////////////
 
+#ifdef CONFIG_SERVICE_ACTIVITY
+#define HAS_SLEEP_ITEMS(mode) ((mode) == DeviceModeSleep)
+#else
+#define HAS_SLEEP_ITEMS(mode) false
+#endif
+#define NUM_SLEEP_ITEMS (ModeItemScreen - ModeItemAutoSleep)
+
+static ModeItem prv_page_get_item(const SettingsCallbacks *context, uint16_t row) {
+  const DeviceMode mode = ((const ModePageData *)context)->mode;
+  const bool skip = row >= ModeItemAutoSleep && !HAS_SLEEP_ITEMS(mode);
+  return (ModeItem)(skip ? row + NUM_SLEEP_ITEMS : row);
+}
+
+//! @return False if the item is not a switch
+static bool prv_page_get_switch(DeviceMode mode, ModeItem item, bool *on) {
+  switch (item) {
+    case ModeItemCalendarAware:
+      *on = device_mode_is_calendar_aware(mode);
+      return true;
+    case ModeItemAutoSleep:
+      *on = device_mode_is_auto_sleep_enabled();
+      return true;
+    case ModeItemAutoWake:
+      *on = device_mode_is_auto_wake_enabled();
+      return true;
+    case ModeItemAutoDismiss:
+      *on = device_mode_get_setting(mode, ModeSettingAutoDismiss);
+      return true;
+    default:
+      return false;
+  }
+}
+
 static void prv_page_deinit_cb(SettingsCallbacks *context) {
   pbl_i18n_free_all(context);
   app_free(context);
@@ -452,16 +488,16 @@ static void prv_page_draw_row_cb(SettingsCallbacks *context, GContext *ctx, cons
   static const char *const s_titles[ModeItemCount] = {
     [ModeItemSchedule] = pbl_i18n_noop("Schedule"),
     [ModeItemCalendarAware] = pbl_i18n_noop("Calendar Aware"),
+    [ModeItemAutoSleep] = pbl_i18n_noop("When Asleep"),
+    [ModeItemAutoWake] = pbl_i18n_noop("When Awake"),
     [ModeItemScreen] = pbl_i18n_noop("Screen"),
     [ModeItemNoise] = pbl_i18n_noop("Noise"),
     [ModeItemAutoDismiss] = pbl_i18n_noop("Auto Dismiss"),
   };
-  const ModeItem item = (ModeItem)row;
+  const ModeItem item = prv_page_get_item(context, row);
   const char *subtitle = nullptr;
-  if (item == ModeItemCalendarAware || item == ModeItemAutoDismiss) {
-    const bool on = (item == ModeItemCalendarAware)
-                        ? device_mode_is_calendar_aware(data->mode)
-                        : device_mode_get_setting(data->mode, ModeSettingAutoDismiss);
+  bool on;
+  if (prv_page_get_switch(data->mode, item, &on)) {
     subtitle = on ? pbl_i18n_get("On", data) : pbl_i18n_get("Off", data);
   }
   menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(s_titles[item], data), subtitle, nullptr);
@@ -469,12 +505,18 @@ static void prv_page_draw_row_cb(SettingsCallbacks *context, GContext *ctx, cons
 
 static void prv_page_select_click_cb(SettingsCallbacks *context, uint16_t row) {
   const DeviceMode mode = ((ModePageData *)context)->mode;
-  switch ((ModeItem)row) {
+  switch (prv_page_get_item(context, row)) {
     case ModeItemSchedule:
       prv_schedule_submenu_push(mode);
       break;
     case ModeItemCalendarAware:
       device_mode_set_calendar_aware(mode, !device_mode_is_calendar_aware(mode));
+      break;
+    case ModeItemAutoSleep:
+      device_mode_set_auto_sleep_enabled(!device_mode_is_auto_sleep_enabled());
+      break;
+    case ModeItemAutoWake:
+      device_mode_set_auto_wake_enabled(!device_mode_is_auto_wake_enabled());
       break;
     case ModeItemScreen:
       mode_settings_push_screen(mode, false /* has_advanced */);
@@ -493,9 +535,11 @@ static void prv_page_select_click_cb(SettingsCallbacks *context, uint16_t row) {
 }
 
 static const char *prv_page_get_header_cb(SettingsCallbacks *context, uint16_t row) {
-  switch ((ModeItem)row) {
+  switch (prv_page_get_item(context, row)) {
     case ModeItemSchedule:
       return pbl_i18n_noop("Turn on");
+    case ModeItemAutoWake:
+      return pbl_i18n_noop("Turn off");
     case ModeItemScreen:
       return pbl_i18n_noop("While it is on");
     default:
@@ -504,7 +548,8 @@ static const char *prv_page_get_header_cb(SettingsCallbacks *context, uint16_t r
 }
 
 static uint16_t prv_page_num_rows_cb(SettingsCallbacks *context) {
-  return ModeItemCount;
+  const DeviceMode mode = ((ModePageData *)context)->mode;
+  return HAS_SLEEP_ITEMS(mode) ? ModeItemCount : ModeItemCount - NUM_SLEEP_ITEMS;
 }
 
 void settings_modes_push_page(DeviceMode mode) {

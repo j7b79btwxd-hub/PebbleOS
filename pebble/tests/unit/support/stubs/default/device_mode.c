@@ -95,6 +95,9 @@ void PBL_WEAK device_mode_handle_calendar_change(void) {
 void PBL_WEAK device_mode_handle_clock_change(void) {
 }
 
+void PBL_WEAK device_mode_handle_sleep(bool asleep) {
+}
+
 bool PBL_WEAK device_mode_is_low_power(void) {
   return false;
 }

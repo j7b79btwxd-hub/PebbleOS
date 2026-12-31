@@ -132,6 +132,20 @@ static void prv_format_session(char *buffer, size_t buffer_size, int32_t sleep_s
                     (sleep_end % PBL_SEC_PER_HOUR) / PBL_SEC_PER_MIN, false);
 }
 
+//! The time it took to fall asleep, when the user told that they went to bed
+static void prv_format_caption(char *buffer, size_t buffer_size, int32_t latency,
+                               void *i18n_owner) {
+  if (latency <= 0) {
+    strncpy(buffer, pbl_i18n_get("SLEEP SESSION", i18n_owner), buffer_size - 1);
+    buffer[buffer_size - 1] = '\0';
+    return;
+  }
+  char duration[16];
+  health_util_format_hours_and_minutes(duration, sizeof(duration), latency, i18n_owner);
+  /// How long it took to fall asleep, e.g. ASLEEP IN 12M
+  snprintf(buffer, buffer_size, pbl_i18n_get("ASLEEP IN %s", i18n_owner), duration);
+}
+
 // Hypnogram
 //////////////
 
@@ -287,9 +301,11 @@ static void prv_draw_hero(GContext *ctx, const GRect *page, void *context) {
 
   graphics_context_set_text_color(ctx, fg);
   const GRect caption_rect = health_detail_card_page_column(page, y, CAPTION_H);
-  graphics_draw_text(ctx, pbl_i18n_get("SLEEP SESSION", card_data),
-                     fonts_get_system_font(CAPTION_FONT), caption_rect, GTextOverflowModeFill,
-                     GTextAlignmentCenter, nullptr);
+  char caption[40];
+  prv_format_caption(caption, sizeof(caption), health_data_sleep_get_latency(health_data),
+                     card_data);
+  graphics_draw_text(ctx, caption, fonts_get_system_font(CAPTION_FONT), caption_rect,
+                     GTextOverflowModeFill, GTextAlignmentCenter, nullptr);
   y += CAPTION_H;
 
   char time_text[24];

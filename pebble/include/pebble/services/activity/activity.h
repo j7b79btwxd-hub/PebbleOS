@@ -303,6 +303,9 @@ typedef enum {
   /** Minutes spent in heart rate zone 3 today. */
   ActivityMetricHeartRateZone3Minutes,
 
+  /** Seconds from going to bed to falling asleep, 0 if unknown. Has history. */
+  ActivityMetricSleepLatencySeconds,
+
   // KEEP THIS AT THE END
   /** Number of metrics. */
   ActivityMetricNumMetrics,
@@ -582,6 +585,15 @@ bool activity_stop_tracking(void);
  * @return true if tracking is currently running.
  */
 bool activity_tracking_on(void);
+
+/**
+ * @brief Tell when the user goes to bed, for @ref ActivityMetricSleepLatencySeconds.
+ *
+ * It does not change the detected sleep.
+ *
+ * @param utc UTC time, 0 if the user got up. Ignored then if they are asleep.
+ */
+void activity_set_bedtime(time_t utc);
 
 /**
  * @brief Activity tracking starting and stopping.

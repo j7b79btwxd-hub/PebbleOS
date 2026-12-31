@@ -32,6 +32,7 @@
 #include <pebble/services/battery/battery_charger.h>
 #include <pebble/services/battery/battery_state.h>
 #include <pebble/services/blob_db/health_db.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/hrm/hrm_manager_private.h>
 #include <pebble/services/protobuf_log/protobuf_log.h>
 #include <pebble/services/protobuf_log/protobuf_log_hr.h>
@@ -1065,6 +1066,8 @@ static void prv_stop_tracking_cb(void *context) {
   }
   s_activity_state.started = false;
   PBL_LOG_INFO("activity tracking stopped");
+  // The end of the sleep cannot be seen anymore
+  device_mode_handle_sleep(false);
 
   pbl_wire_publish(&activity_tracking_chan, (void *)(uintptr_t)false);
 }
@@ -1285,6 +1288,18 @@ bool activity_stop_tracking(void) {
   }
   pbl_mutex_unlock(&s_activity_state.mutex);
   return pbl_sys_work_call(prv_stop_tracking_cb, nullptr);
+}
+
+// ------------------------------------------------------------------------------------------------
+void activity_set_bedtime(time_t utc) {
+  if (!s_activity_initialized) {
+    return;
+  }
+  pbl_mutex_lock(&s_activity_state.mutex, PBL_FOREVER);
+  if (utc != 0 || s_activity_state.sleep_data.cur_state == ActivitySleepStateAwake) {
+    s_activity_state.bedtime_utc = utc;
+  }
+  pbl_mutex_unlock(&s_activity_state.mutex);
 }
 
 // ------------------------------------------------------------------------------------------------

@@ -192,7 +192,7 @@ pebble_unit_test(test_device_mode
     subsys/cron/cron.c
     tests/unit/support/fakes/fake_rtc.c
     pebble/tests/unit/support/fakes/fake_tz_storage.c
-  DEFINES CONFIG_DYNAMIC_BACKLIGHT CONFIG_TOUCH
+  DEFINES CONFIG_DYNAMIC_BACKLIGHT CONFIG_SERVICE_ACTIVITY CONFIG_TOUCH
 )
 
 pebble_unit_test(test_light_curve

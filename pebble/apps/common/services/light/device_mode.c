@@ -9,6 +9,7 @@
 #include <pbl/util/math.h>
 
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/activity/activity.h>
 #include <pebble/services/activity/workout_service.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
@@ -16,6 +17,7 @@
 #include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/services/persist.h>
 #include <pebble/services/speaker/speaker_service.h>
+#include <pebble/services/time.h>
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/shell/prefs.h>
 
@@ -136,7 +138,7 @@ DeviceMode device_mode_get(void) {
   return s_stored;
 }
 
-void device_mode_set(DeviceMode mode) {
+static void prv_set_mode(DeviceMode mode) {
   s_scheduled = NO_MODE;
   s_quiet_interrupted = false;
   if (mode == DeviceModeQuiet) {
@@ -151,6 +153,17 @@ void device_mode_set(DeviceMode mode) {
     do_not_disturb_set_manually_enabled(false);
   }
   device_mode_changed();
+}
+
+void device_mode_set(DeviceMode mode) {
+#ifdef CONFIG_SERVICE_ACTIVITY
+  // Only a choice of the user tells when they go to bed
+  const bool was_sleep = device_mode_get() == DeviceModeSleep;
+  if (was_sleep != (mode == DeviceModeSleep)) {
+    activity_set_bedtime(was_sleep ? 0 : pbl_realtime());
+  }
+#endif
+  prv_set_mode(mode);
 }
 
 void device_mode_handle_quiet_time_started(void) {
@@ -169,7 +182,7 @@ void device_mode_start_scheduled(DeviceMode mode, bool at_boot) {
   const bool quiet = do_not_disturb_is_active();
   if (!at_boot || !quiet) {
     const bool interrupted = quiet || s_quiet_interrupted;
-    device_mode_set(mode);
+    prv_set_mode(mode);
     s_quiet_interrupted = interrupted;
   }
   s_scheduled = mode;

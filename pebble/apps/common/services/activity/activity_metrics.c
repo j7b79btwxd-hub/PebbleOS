@@ -98,6 +98,12 @@ void activity_metrics_prv_get_metric_info(ActivityMetric metric, ActivityMetricI
       info->has_history = true;
       info->converter = prv_convert_minutes_to_seconds;
       break;
+    case ActivityMetricSleepLatencySeconds:
+      info->value_p = &state->sleep_data.latency_minutes;
+      info->settings_key = ActivitySettingsKeySleepEntryMinutesHistory;
+      info->has_history = true;
+      info->converter = prv_convert_minutes_to_seconds;
+      break;
     case ActivityMetricSleepState:
       info->value_p = &state->sleep_data.cur_state;
       info->settings_key = ActivitySettingsKeySleepState;
@@ -166,6 +172,7 @@ static void prv_set_metric(ActivityMetric metric, enum pbl_weekday wday, int32_t
     case ActivityMetricSleepRestfulSeconds:
     case ActivityMetricSleepEnterAtSeconds:
     case ActivityMetricSleepExitAtSeconds:
+    case ActivityMetricSleepLatencySeconds:
       // We only store minutes for these metrics. Convert before saving
       value /= PBL_SEC_PER_MIN;
       break;
