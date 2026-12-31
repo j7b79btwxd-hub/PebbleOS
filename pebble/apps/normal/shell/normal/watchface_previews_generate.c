@@ -10,6 +10,7 @@
 #include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
 #include <pbl/pp/session.h>
+#include <pbl/util/math.h>
 #include <pbl/util/size.h>
 
 #include <pebble/applib/graphics/fonts.h>
@@ -24,8 +25,10 @@
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/watchface_previews.h>
 #include <pebble/services/app_cache.h>
+#include <pebble/services/compositor/compositor.h>
 #include <pebble/services/lock.h>
 #include <pebble/shell/normal/watchface.h>
+#include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/modals/modal_manager.h>
 
@@ -35,11 +38,17 @@
 
 //! For the window that asks to wait to come in
 #define FIRST_START_MS 600
+//! To see the full progress bar before the menu
+#define FULL_BAR_MS 300
 //! From the start of a watchface to its picture
 #define TAKE_TIMEOUT_MS (15 * 1000)
 //! Its binary may have to come from the phone first
 #define START_TIMEOUT_MS  (60 * 1000)
 #define REOPEN_TIMEOUT_MS (5 * 1000)
+
+#define BAR_W      PBL_IF_ROUND_ELSE(150, 140)
+#define BAR_H      10
+#define BAR_CORNER (BAR_H / 2)
 
 typedef struct {
   Window window;
@@ -47,6 +56,7 @@ typedef struct {
   AppInstallId ids[MAX_WATCHFACES];
   uint8_t count;
   uint8_t next;
+  uint8_t num_done; //!< with or without a picture
   AppInstallId current;
   bool is_started; //!< The current watchface runs
   bool is_retried; //!< The one before crashed on its way out, so it was started twice
@@ -69,6 +79,20 @@ bool watchface_previews_is_generating(void) {
 /////////////////////
 // Window
 
+static void prv_draw_bar(const Generator *generator, GContext *ctx, int16_t left, int16_t top) {
+  const GRect bar = GRect(left, top, BAR_W, BAR_H);
+  graphics_context_set_fill_color(ctx,
+                                  system_theme_is_dark_mode() ? GColorDarkGray : GColorLightGray);
+  graphics_fill_round_rect(ctx, &bar, BAR_CORNER, GCornersAll);
+  // A watchface that runs is half done, so the bar also moves with only one
+  const int16_t halves = 2 * generator->num_done + (generator->is_started ? 1 : 0);
+  if (halves > 0) {
+    const int16_t width = PBL_MAX(BAR_W * halves / (2 * generator->count), BAR_H);
+    graphics_context_set_fill_color(ctx, shell_prefs_get_theme_highlight_color());
+    graphics_fill_round_rect(ctx, &GRect(left, top, width, BAR_H), BAR_CORNER, GCornersAll);
+  }
+}
+
 static void prv_draw(Layer *layer, GContext *ctx) {
   const Generator *generator = window_get_user_data(layer_get_window(layer));
   const GRect bounds = layer->bounds;
@@ -80,16 +104,17 @@ static void prv_draw(Layer *layer, GContext *ctx) {
   const int16_t width = bounds.size.w - 2 * margin;
   graphics_draw_text(ctx, pbl_i18n_get("Generating previews", generator),
                      fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                     GRect(margin, middle - 50, width, 30), GTextOverflowModeTrailingEllipsis,
+                     GRect(margin, middle - 60, width, 30), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, nullptr);
   graphics_draw_text(ctx, pbl_i18n_get("Please wait", generator),
                      fonts_get_system_font(FONT_KEY_GOTHIC_24),
-                     GRect(margin, middle - 20, width, 30), GTextOverflowModeTrailingEllipsis,
+                     GRect(margin, middle - 32, width, 30), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, nullptr);
+  prv_draw_bar(generator, ctx, (bounds.size.w - BAR_W) / 2, middle + 10);
   char progress[16];
   snprintf(progress, sizeof(progress), "%u / %u", generator->next, generator->count);
   graphics_draw_text(ctx, progress, fonts_get_system_font(FONT_KEY_GOTHIC_18),
-                     GRect(margin, middle + 16, width, 24), GTextOverflowModeTrailingEllipsis,
+                     GRect(margin, middle + 24, width, 24), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, nullptr);
 }
 
@@ -192,6 +217,8 @@ static void prv_start_current(void) {
 
 static void prv_start_next(void) {
   Generator *generator = s_generator;
+  generator->is_started = false;
+  layer_mark_dirty(&generator->layer);
   if (lock_service_is_locked() || low_power_is_active()) {
     prv_end(false);
     return;
@@ -202,12 +229,11 @@ static void prv_start_next(void) {
   }
   generator->current = generator->ids[generator->next++];
   generator->is_retried = false;
-  layer_mark_dirty(&generator->layer);
   prv_start_current();
 }
 
 void watchface_previews_generated(bool success) {
-  if (!s_generator || s_generator->is_ending) {
+  if (!s_generator || s_generator->is_ending || s_generator->current == INSTALL_ID_INVALID) {
     return;
   }
   if (!success) {
@@ -215,7 +241,15 @@ void watchface_previews_generated(bool success) {
     s_failed[s_next_failed] = s_generator->current;
     s_next_failed = (s_next_failed + 1) % MAX_FAILED;
   }
-  prv_start_next();
+  s_generator->num_done++;
+  if (s_generator->next < s_generator->count) {
+    prv_start_next();
+    return;
+  }
+  s_generator->current = INSTALL_ID_INVALID;
+  s_generator->is_started = false;
+  layer_mark_dirty(&s_generator->layer);
+  prv_schedule(FULL_BAR_MS);
 }
 
 void watchface_previews_start_refused(void) {
@@ -229,7 +263,7 @@ bool watchface_previews_can_take(void) {
   if (s_generator->is_ending) {
     return false;
   }
-  if (!modal_manager_is_window_visible(&s_generator->window)) {
+  if (!modal_manager_is_window_visible(&s_generator->window) || compositor_is_frozen()) {
     // The time that this takes does not count
     prv_schedule(TAKE_TIMEOUT_MS);
     return false;
@@ -269,7 +303,7 @@ static void prv_run([[maybe_unused]] struct pbl_work *work) {
   } else if (s_generator->current == INSTALL_ID_INVALID) {
     prv_start_next();
   } else if (s_generator->is_started && !watchface_previews_can_take()) {
-    // Something covers the window, e.g. a notification: this has more time now
+    // A notification covers the window, or a screenshot is taken: this has more time now
     return;
   } else {
     watchface_previews_generated(false);
@@ -288,6 +322,7 @@ bool watchface_previews_generate_app_started(AppInstallId id, bool crashed) {
   }
   if (id == generator->current) {
     generator->is_started = true;
+    layer_mark_dirty(&generator->layer);
     prv_schedule(TAKE_TIMEOUT_MS);
     return true;
   }

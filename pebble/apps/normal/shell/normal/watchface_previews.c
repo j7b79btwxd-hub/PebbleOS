@@ -41,7 +41,8 @@
 //! It takes the real time back
 #define END_MS 1000
 //! Then not again before the next start of the watchface
-#define MAX_FAILURES 3
+#define MAX_FAILURES          3
+#define MAX_GENERATE_FAILURES 2
 
 //! The settings of the watchface may have changed since
 #define MAX_AGE_S PBL_SEC_PER_DAY
@@ -150,6 +151,12 @@ static void prv_end(bool success) {
     prv_end_pose();
     return;
   }
+  if (!success && s_failures < MAX_GENERATE_FAILURES) {
+    // E.g. a screenshot delayed the frame
+    compositor_release_app();
+    prv_next(StepPose, GENERATE_RETRY_DELAY_MS);
+    return;
+  }
   // The next watchface starts at once
   prv_stop();
   clock_set_app_pose(0);
@@ -191,7 +198,7 @@ static bool prv_can_pose(void) {
 static void prv_pose(void) {
   if (!prv_can_pose()) {
     if (watchface_previews_is_generating()) {
-      prv_next(StepCheck, GENERATE_RETRY_DELAY_MS);
+      prv_next(StepPose, GENERATE_RETRY_DELAY_MS);
       return;
     }
     prv_next(StepCheck, s_retry_delay_ms);

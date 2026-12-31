@@ -256,6 +256,9 @@ void compositor_freeze(CompositorFrozenCallback callback, void *data);
  */
 void compositor_unfreeze(void);
 
+//! @return True while something reads the framebuffer, e.g. a screenshot
+bool compositor_is_frozen(void);
+
 /** @brief Called on Main with the frame in the system framebuffer. */
 typedef void (*CompositorHeldFrameCallback)(void);
 

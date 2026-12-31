@@ -775,6 +775,10 @@ void compositor_unfreeze(void) {
   main_work_call(prv_compositor_unfreeze_cb, nullptr);
 }
 
+bool compositor_is_frozen(void) {
+  return s_framebuffer_frozen;
+}
+
 static bool prv_app_framebuffer_matches_display(void) {
   GSize app_framebuffer_size;
   app_manager_get_framebuffer_size(&app_framebuffer_size);
