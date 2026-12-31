@@ -14,6 +14,7 @@
 
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/clock.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/notifications/alerts_preferences.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
 #include <pebble/services/notifications/do_not_disturb.h>
@@ -69,6 +70,10 @@ static void prv_do_update(void) {
   }
   s_data.was_active = is_active;
   PBL_LOG_DBG("Quiet Time: %s", prv_bool_to_string(is_active));
+  if (is_active) {
+    device_mode_handle_quiet_time_started();
+  }
+  device_mode_changed();
 
   prv_update_active_time(is_active);
   pbl_wire_publish(&do_not_disturb_chan, (void *)(uintptr_t)is_active);

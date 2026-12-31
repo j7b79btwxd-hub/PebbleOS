@@ -11,3 +11,8 @@ pbl_library_sources(
   raise.c
   raise_core.c
 )
+if(CONFIG_SERVICE_NOTIFICATIONS)
+  pbl_library_sources(device_mode.c)
+else()
+  pbl_library_sources(device_mode_none.c)
+endif()
