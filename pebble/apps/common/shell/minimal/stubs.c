@@ -97,6 +97,10 @@ bool shell_prefs_is_keyboard_layout_chosen(void) {
   return true;
 }
 
+uint8_t shell_prefs_get_recent_apps_count(void) {
+  return 0;
+}
+
 uint8_t backlight_get_intensity(void) {
   return 100U;
 }

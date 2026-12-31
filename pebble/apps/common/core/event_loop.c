@@ -33,6 +33,7 @@
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/app_run_state.h>
 #include <pebble/process_management/process_manager.h>
+#include <pebble/process_management/recent_apps.h>
 #include <pebble/process_management/worker_manager.h>
 #include <pebble/services/accel_manager.h>
 #include <pebble/services/battery/battery_charger.h>
@@ -349,6 +350,7 @@ static void launcher_force_quit_app(void *data) {
   }
 
   PBL_LOG_DBG("Force killing app.");
+  recent_apps_restore_held_place();
   app_manager_force_quit_to_launcher();
 }
 
@@ -373,6 +375,7 @@ void launcher_handle_button(void *data) {
             ProcessAppRunLevelNormal) {
       // Start timer for force-quitting app
       s_force_quit_was_cancelled = false;
+      recent_apps_hold_place();
       pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_back_hold_timer,
                                   PBL_MSEC(FORCE_QUIT_HOLD_MS));
     }

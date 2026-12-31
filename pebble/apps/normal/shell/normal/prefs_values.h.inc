@@ -92,6 +92,7 @@
   PREFS_MACRO(PREF_KEY_KEYBOARD_LAYOUT, s_keyboard_layout)
   PREFS_MACRO(PREF_KEY_KEYBOARD_LAYOUT_CHOSEN, s_keyboard_layout_chosen)
   PREFS_MACRO(PREF_KEY_KEYBOARD_IN_APPS, s_keyboard_in_apps)
+  PREFS_MACRO(PREF_KEY_RECENT_APPS_COUNT, s_recent_apps_count)
   PREFS_MACRO(PREF_KEY_SLEEP_AUTO_LOCK, s_sleep_auto_lock)
   PREFS_MACRO(PREF_KEY_AUTO_LOCK_MINS, s_auto_lock_mins)
   PREFS_MACRO(PREF_KEY_ROUNDED_SEPARATOR, s_rounded_separator)

@@ -401,6 +401,8 @@ static uint8_t s_keyboard_layout = KeyboardLayoutAlphabetical;
 static bool s_keyboard_layout_chosen = false;
 #define PREF_KEY_KEYBOARD_IN_APPS "keyboardInApps"
 static bool s_keyboard_in_apps = true;
+#define PREF_KEY_RECENT_APPS_COUNT "recentAppsCount"
+static uint8_t s_recent_apps_count = RECENT_APPS_COUNT_DEFAULT;
 
 #define PREF_KEY_SLEEP_AUTO_LOCK "sleepAutoLock"
 static uint8_t s_sleep_auto_lock = SleepAutoLockLessLikely;
@@ -1173,6 +1175,12 @@ static bool prv_set_s_keyboard_layout_chosen(bool *chosen) {
 static bool prv_set_s_keyboard_in_apps(bool *enabled) {
   s_keyboard_in_apps = *enabled;
   return true;
+}
+
+static bool prv_set_s_recent_apps_count(uint8_t *count) {
+  const bool valid = (*count <= RECENT_APPS_COUNT_MAX);
+  s_recent_apps_count = valid ? *count : RECENT_APPS_COUNT_DEFAULT;
+  return valid;
 }
 
 static bool prv_set_s_sleep_auto_lock(uint8_t *choice) {
@@ -2779,6 +2787,14 @@ bool shell_prefs_get_keyboard_in_apps(void) {
 
 void shell_prefs_set_keyboard_in_apps(bool enabled) {
   prv_pref_set(PREF_KEY_KEYBOARD_IN_APPS, &enabled, sizeof(enabled));
+}
+
+uint8_t shell_prefs_get_recent_apps_count(void) {
+  return s_recent_apps_count;
+}
+
+void shell_prefs_set_recent_apps_count(uint8_t count) {
+  prv_pref_set(PREF_KEY_RECENT_APPS_COUNT, &count, sizeof(count));
 }
 
 SleepAutoLock shell_prefs_get_sleep_auto_lock(void) {
