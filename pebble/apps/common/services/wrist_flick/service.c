@@ -10,6 +10,7 @@
 
 #include <pebble/core/event_loop.h>
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/wrist_flick.h>
 #include <pebble/shell/prefs.h>
 
@@ -159,7 +160,7 @@ static void prv_update(struct pbl_work *work) {
 }
 
 void wrist_flick_start(WristFlickHandler handler) {
-  if (!shell_prefs_get_wrist_flick() || handler == s_handler) {
+  if (!shell_prefs_get_wrist_flick() || device_mode_is_low_power() || handler == s_handler) {
     return;
   }
   s_handler = handler;

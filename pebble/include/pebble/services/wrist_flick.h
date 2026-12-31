@@ -10,7 +10,7 @@ typedef void (*WristFlickHandler)(void);
 
 #ifdef CONFIG_SERVICE_WRIST_FLICK
 
-//! Listens for flicks, instead of the handler before, if the user turned them on.
+//! Listens for flicks, instead of the handler before, unless they are off or low power is on.
 void wrist_flick_start(WristFlickHandler handler);
 
 //! Stops listening. Does nothing if another handler took over.
