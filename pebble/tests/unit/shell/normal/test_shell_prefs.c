@@ -586,6 +586,10 @@ PBL_TEST(shell_prefs, simple_flags) {
   pbl_test_assert(shell_prefs_is_keyboard_layout_chosen());
   pbl_test_assert_eq(shell_prefs_get_keyboard_layout(), KeyboardLayoutAzerty);
 
+  pbl_test_assert(shell_prefs_get_keyboard_in_apps());
+  shell_prefs_set_keyboard_in_apps(false);
+  pbl_test_assert(!shell_prefs_get_keyboard_in_apps());
+
   pbl_test_assert_eq(shell_prefs_get_recent_apps_count(), RECENT_APPS_COUNT_DEFAULT);
   shell_prefs_set_recent_apps_count(0);
   pbl_test_assert_eq(shell_prefs_get_recent_apps_count(), 0);

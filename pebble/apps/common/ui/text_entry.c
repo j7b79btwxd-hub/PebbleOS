@@ -802,14 +802,20 @@ void text_entry_push(const char *title, const char *initial, size_t max_len, Tex
   }
 }
 
-bool text_entry_push_message(WindowStack *stack, const char *title, size_t max_len,
-                             TextEntryDone done, TextEntryClosed closed, void *context) {
+TextEntry *text_entry_push_message(WindowStack *stack, const char *title, size_t max_len,
+                                   TextEntryDone done, TextEntryClosed closed, void *context) {
   TextEntryData *data = prv_create(title, max_len, done, context);
   if (!data) {
-    return false;
+    return nullptr;
   }
   data->message = true;
   data->closed = closed;
   prv_push_keyboard(data, stack);
-  return true;
+  return data;
+}
+
+void text_entry_close(TextEntry *entry) {
+  // A session in progress would outlive the keyboard
+  dictation_session_stop(entry->dictation);
+  window_stack_remove(&entry->window, true /* animated */);
 }

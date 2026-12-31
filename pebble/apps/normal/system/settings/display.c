@@ -30,6 +30,7 @@
 #include <pebble/services/light.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
+#include <pebble/ui/text_entry.h>
 #include <pebble/ui/ui.h>
 
 // Forward decl so the parent menu can push the Backlight submenu.
@@ -654,6 +655,9 @@ enum SettingsDisplayItem {
   SettingsDisplayTextSize,
   SettingsDisplayLanguage,
   SettingsDisplayKeyboard,
+#ifdef CONFIG_MIC
+  SettingsDisplayKeyboardInApps,
+#endif
   SettingsDisplayRecentApps,
 #ifdef CONFIG_APP_SCALING
   SettingsDisplayLegacyAppMode,
@@ -683,6 +687,11 @@ static bool prv_display_item_is_visible(uint16_t item) {
 #endif
   if (item == SettingsDisplayTouchNotifications) {
     return touch_navigation_menu_is_enabled();
+  }
+#endif
+#ifdef CONFIG_MIC
+  if (item == SettingsDisplayKeyboardInApps) {
+    return TEXT_ENTRY_HAS_KEYBOARD;
   }
 #endif
   return true;
@@ -780,6 +789,11 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
     case SettingsDisplayKeyboard:
       prv_keyboard_menu_push((SettingsDisplayData *)context);
       break;
+#ifdef CONFIG_MIC
+    case SettingsDisplayKeyboardInApps:
+      shell_prefs_set_keyboard_in_apps(!shell_prefs_get_keyboard_in_apps());
+      break;
+#endif
     case SettingsDisplayRecentApps:
       prv_recent_apps_menu_push((SettingsDisplayData *)context);
       break;
@@ -869,6 +883,13 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       title = pbl_i18n_noop("Keyboard");
       subtitle = s_keyboard_labels[shell_prefs_get_keyboard_layout()];
       break;
+#ifdef CONFIG_MIC
+    case SettingsDisplayKeyboardInApps:
+      /// Offer the keyboard when an app asks for dictation
+      title = pbl_i18n_noop("Keyboard in Apps");
+      subtitle = shell_prefs_get_keyboard_in_apps() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
+      break;
+#endif
     case SettingsDisplayRecentApps:
       title = pbl_i18n_noop("Recent Apps");
       subtitle = s_recent_apps_labels[shell_prefs_get_recent_apps_count()];

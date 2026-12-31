@@ -18,6 +18,11 @@ if(NOT CONFIG_APP_INSTALL)
   )
 endif()
 
+# Dictation in installed apps
+if(NOT CONFIG_APP_INSTALL OR NOT CONFIG_MIC)
+  pbl_filter_sources(sources EXCLUDE app_keyboard.c)
+endif()
+
 # Recovery has no fonts for it
 if(CONFIG_SHELL_RECOVERY)
   pbl_filter_sources(sources EXCLUDE sleep_chart.c)

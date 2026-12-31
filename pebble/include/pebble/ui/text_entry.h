@@ -14,6 +14,9 @@ typedef bool (*TextEntryDone)(const char *text, void *context);
 //! Called once the window is gone, after TextEntryDone if there was a text
 typedef void (*TextEntryClosed)(void *context);
 
+//! The keyboard of a message
+typedef struct TextEntryData TextEntry;
+
 //! The display has room for the keys
 #define TEXT_ENTRY_HAS_KEYBOARD (PBL_DISPLAY_WIDTH >= 200 && PBL_DISPLAY_HEIGHT >= 220)
 
@@ -29,6 +32,9 @@ void text_entry_push(const char *title, const char *initial, size_t max_len, Tex
 //! Needs TEXT_ENTRY_HAS_KEYBOARD.
 //! @param stack Where to push the window, for use out of apps
 //! @param closed Always called at the end, unless this returns false
-//! @return False if out of memory
-bool text_entry_push_message(WindowStack *stack, const char *title, size_t max_len,
-                             TextEntryDone done, TextEntryClosed closed, void *context);
+//! @return The keyboard, until closed is called, or NULL if out of memory
+TextEntry *text_entry_push_message(WindowStack *stack, const char *title, size_t max_len,
+                                   TextEntryDone done, TextEntryClosed closed, void *context);
+
+//! Close the keyboard of a message, and its dictation, without a text
+void text_entry_close(TextEntry *entry);
