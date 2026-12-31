@@ -405,8 +405,8 @@ static uint8_t s_auto_lock_mins = AUTO_LOCK_MINS_DEFAULT;
 #define PREF_KEY_WRIST_FLICK "wristFlick"
 static bool s_wrist_flick = true;
 
-#define PREF_KEY_SLOW_IDLE_WATCHFACE "slowIdleFace"
-static bool s_slow_idle_watchface = true;
+#define PREF_KEY_IDLE_WATCHFACE_S "idleFaceSecs"
+static uint8_t s_idle_watchface_s = IDLE_WATCHFACE_S_DEFAULT;
 
 #define PREF_KEY_ROUNDED_SEPARATOR "roundedSeparator"
 static bool s_rounded_separator = false;
@@ -1179,9 +1179,10 @@ static bool prv_set_s_wrist_flick(bool *enabled) {
   return true;
 }
 
-static bool prv_set_s_slow_idle_watchface(bool *enabled) {
-  s_slow_idle_watchface = *enabled;
-  return true;
+static bool prv_set_s_idle_watchface_s(uint8_t *seconds) {
+  const bool valid = (*seconds != 0 && 60 % *seconds == 0);
+  s_idle_watchface_s = valid ? *seconds : IDLE_WATCHFACE_S_DEFAULT;
+  return valid;
 }
 
 static bool prv_set_s_rounded_separator(bool *rounded) {
@@ -2782,12 +2783,12 @@ void shell_prefs_set_wrist_flick(bool enabled) {
   prv_pref_set(PREF_KEY_WRIST_FLICK, &enabled, sizeof(enabled));
 }
 
-bool shell_prefs_get_slow_idle_watchface(void) {
-  return s_slow_idle_watchface;
+uint8_t shell_prefs_get_idle_watchface_s(void) {
+  return s_idle_watchface_s;
 }
 
-void shell_prefs_set_slow_idle_watchface(bool enabled) {
-  prv_pref_set(PREF_KEY_SLOW_IDLE_WATCHFACE, &enabled, sizeof(enabled));
+void shell_prefs_set_idle_watchface_s(uint8_t seconds) {
+  prv_pref_set(PREF_KEY_IDLE_WATCHFACE_S, &seconds, sizeof(seconds));
 }
 
 bool shell_prefs_get_rounded_separator(void) {

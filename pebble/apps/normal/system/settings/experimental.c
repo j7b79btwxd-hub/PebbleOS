@@ -13,16 +13,18 @@
 #include <pbl/util/size.h>
 
 #include <pebble/applib/app_malloc.h>
+#include <pebble/apps/system/settings/option_menu.h>
 #include <pebble/services/activity/activity.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/ui.h>
 
-//! A feature that can be turned on or off, or a screen. To add one, add it to s_features.
+//! A feature that can be turned on or off, or a screen or list. To add one, add it to s_features.
 typedef struct {
   const char *title;
-  void (*open)(void); //!< Opens a screen, which has no state. NULL for the others.
+  void (*open)(void);              //!< Opens a screen or a list of choices. NULL for the others.
+  const char *(*get_choice)(void); //!< The current choice of a list. NULL for the others.
   bool (*get)(void);
   void (*set)(bool enabled);
   bool (*is_visible)(void); //!< NULL if always
@@ -39,13 +41,51 @@ static bool prv_can_set_low_levels(void) {
 }
 #endif
 
+#ifdef CONFIG_SERVICE_TICK_TIMER_IDLE
+static const uint8_t s_idle_values[] = {1, 2, 5, 10, 15, 20, 30};
+static const char *s_idle_labels[] = {
+  pbl_i18n_noop("1 Second"),   pbl_i18n_noop("2 Seconds"),  pbl_i18n_noop("5 Seconds"),
+  pbl_i18n_noop("10 Seconds"), pbl_i18n_noop("15 Seconds"), pbl_i18n_noop("20 Seconds"),
+  pbl_i18n_noop("30 Seconds"),
+};
+static_assert(PBL_ARRAY_SIZE(s_idle_values) == PBL_ARRAY_SIZE(s_idle_labels), "");
+
+static int prv_idle_get_index(void) {
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_idle_values); i++) {
+    if (s_idle_values[i] == shell_prefs_get_idle_watchface_s()) {
+      return i;
+    }
+  }
+  return 0;
+}
+
+static const char *prv_idle_get_choice(void) {
+  return s_idle_labels[prv_idle_get_index()];
+}
+
+static void prv_idle_select(OptionMenu *option_menu, int selection, void *context) {
+  shell_prefs_set_idle_watchface_s(s_idle_values[selection]);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_idle_menu_push(void) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_idle_select,
+  };
+  /// Title of the list of refresh speeds, short to fit a round screen
+  settings_option_menu_push(pbl_i18n_noop("Idle Refresh"), OptionMenuContentType_SingleLine,
+                            prv_idle_get_index(), &callbacks, PBL_ARRAY_SIZE(s_idle_labels),
+                            true /* icons_enabled */, s_idle_labels, nullptr);
+}
+#endif
+
 static const Feature s_features[] = {
 #ifdef CONFIG_SERVICE_TICK_TIMER_IDLE
   {
-    /// Settings item: seconds on a watchface slow down while nobody looks at the watch
-    .title = pbl_i18n_noop("Slow Idle Watchface"),
-    .get = shell_prefs_get_slow_idle_watchface,
-    .set = shell_prefs_set_slow_idle_watchface,
+    /// Settings item: how often a watchface with seconds refreshes while nobody looks at it
+    .title = pbl_i18n_noop("Idle Watchface Refresh"),
+    .open = prv_idle_menu_push,
+    .get_choice = prv_idle_get_choice,
   },
 #endif
 #ifdef CONFIG_SERVICE_WRIST_FLICK
@@ -123,7 +163,9 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
                             uint16_t row, bool selected) {
   const Feature *feature = prv_get_feature(row);
   if (feature->open != nullptr) {
-    menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(feature->title, context), nullptr, nullptr);
+    const char *choice = (feature->get_choice != nullptr) ? feature->get_choice() : nullptr;
+    menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(feature->title, context),
+                         choice ? pbl_i18n_get(choice, context) : nullptr, nullptr);
     return;
   }
   const char *state = pbl_i18n_noop("On");

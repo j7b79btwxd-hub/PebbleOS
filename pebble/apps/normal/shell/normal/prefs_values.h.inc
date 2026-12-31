@@ -92,7 +92,7 @@
   PREFS_MACRO(PREF_KEY_RECENT_APPS_COUNT, s_recent_apps_count)
   PREFS_MACRO(PREF_KEY_AUTO_LOCK_MINS, s_auto_lock_mins)
   PREFS_MACRO(PREF_KEY_WRIST_FLICK, s_wrist_flick)
-  PREFS_MACRO(PREF_KEY_SLOW_IDLE_WATCHFACE, s_slow_idle_watchface)
+  PREFS_MACRO(PREF_KEY_IDLE_WATCHFACE_S, s_idle_watchface_s)
   PREFS_MACRO(PREF_KEY_ROUNDED_SEPARATOR, s_rounded_separator)
   PREFS_MACRO(PREF_KEY_DARK_MODE_SCHEDULE, s_dark_mode_schedule)
 
