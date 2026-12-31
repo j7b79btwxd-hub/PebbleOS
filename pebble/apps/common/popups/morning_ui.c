@@ -10,6 +10,7 @@
 #include <pbl/util/units.h>
 
 #include <pebble/applib/graphics/fonts.h>
+#include <pebble/apps/system/lock_app.h>
 #include <pebble/core/event_loop.h>
 #include <pebble/graphics/ui/window_stack.h>
 #include <pebble/popups/morning_ui.h>
@@ -40,6 +41,8 @@
 #define TEXT_FONT   FONT_KEY_GOTHIC_18_BOLD
 #define TIMES_FONT  FONT_KEY_GOTHIC_18
 #define TEXT_H      20
+#define LOCKED_FONT FONT_KEY_GOTHIC_24_BOLD
+#define LOCKED_H    28
 #define CHART_H     60
 #define BUTTON_FONT FONT_KEY_GOTHIC_18_BOLD
 #define BUTTON_H    34
@@ -59,6 +62,8 @@
 #define TEXT_FONT    FONT_KEY_GOTHIC_14_BOLD
 #define TIMES_FONT   FONT_KEY_GOTHIC_14
 #define TEXT_H       16
+#define LOCKED_FONT  FONT_KEY_GOTHIC_18_BOLD
+#define LOCKED_H     22
 #define CHART_H      48
 #define BUTTON_FONT  FONT_KEY_GOTHIC_14_BOLD
 #define BUTTON_H     26
@@ -86,7 +91,7 @@
 
 typedef enum {
   ButtonInBed,
-  ButtonHealth,
+  ButtonHealth, //!< asks for the passcode while the watch is locked
   ButtonCount,
 } Button;
 
@@ -130,6 +135,15 @@ typedef struct {
 
 //! Spread the content evenly under the sky
 static MorningLayout prv_get_layout(const GRect *bounds) {
+  if (lock_service_is_locked()) {
+    // Only the duration, over a column of buttons
+    const int16_t space =
+        (bounds->size.h - (SKY_H + TITLE_H + LOCKED_H + 2 * BUTTON_H + GAP + BOTTOM_H)) / 4;
+    MorningLayout layout = {.title_y = SKY_H + space};
+    layout.duration_y = layout.title_y + TITLE_H + space;
+    layout.buttons_y = layout.duration_y + LOCKED_H + space;
+    return layout;
+  }
   const int16_t gap =
       (bounds->size.h - (SKY_H + TITLE_H + CHART_H + TEXT_H + BUTTON_H + TEXT_H + BOTTOM_H)) / 5;
   MorningLayout layout;
@@ -142,6 +156,10 @@ static MorningLayout prv_get_layout(const GRect *bounds) {
 }
 
 static GRect prv_button_rect(const GRect *bounds, Button button) {
+  if (lock_service_is_locked()) {
+    const int16_t y = prv_get_layout(bounds).buttons_y;
+    return prv_row(bounds, (button == ButtonHealth) ? y : y + BUTTON_H + GAP, BUTTON_H);
+  }
   const GRect row = prv_row(bounds, prv_get_layout(bounds).buttons_y, BUTTON_H);
   const int16_t w = (row.size.w - GAP) / ButtonCount;
   return GRect(row.origin.x + button * (w + GAP), row.origin.y, w, BUTTON_H);
@@ -283,6 +301,17 @@ static void prv_draw_sky(GContext *ctx, const GRect *bounds) {
 #endif
 }
 
+static void prv_draw_details(GContext *ctx, const GRect *bounds, const MorningLayout *layout) {
+  const SleepSummary *summary = s_data->summary;
+  const GRect chart = prv_row(bounds, layout->chart_y, CHART_H);
+  sleep_chart_draw(ctx, &chart, summary->sessions, summary->num_sessions, true /* compact */,
+                   s_data);
+
+  const GRect times = prv_row(bounds, layout->times_y - TIMES_DY, TEXT_H);
+  sleep_chart_draw_times(ctx, &times, prv_second_of_day(summary->start_utc),
+                         prv_second_of_day(summary->end_utc), fonts_get_system_font(TIMES_FONT));
+}
+
 static void prv_update_proc(Layer *layer, GContext *ctx) {
   const GRect *bounds = &layer->bounds;
   const SleepSummary *summary = s_data->summary;
@@ -293,13 +322,10 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   prv_draw_text(ctx, pbl_i18n_get(prv_get_title(), s_data), TITLE_FONT,
                 prv_row(bounds, layout.title_y - TITLE_DY, TITLE_H));
 
-  const GRect chart = prv_row(bounds, layout.chart_y, CHART_H);
-  sleep_chart_draw(ctx, &chart, summary->sessions, summary->num_sessions, true /* compact */,
-                   s_data);
-
-  const GRect times = prv_row(bounds, layout.times_y - TIMES_DY, TEXT_H);
-  sleep_chart_draw_times(ctx, &times, prv_second_of_day(summary->start_utc),
-                         prv_second_of_day(summary->end_utc), fonts_get_system_font(TIMES_FONT));
+  const bool is_locked = lock_service_is_locked();
+  if (!is_locked) {
+    prv_draw_details(ctx, bounds, &layout);
+  }
 
   char duration[16];
   sleep_chart_format_duration(duration, sizeof(duration), summary->total_min, s_data);
@@ -307,14 +333,26 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   /// How long the user slept, e.g. Slept 7h 42m
   snprintf(text, sizeof(text), pbl_i18n_get("Slept %s", s_data), duration);
   graphics_context_set_text_color(ctx, gcolor_legible_over(SLEEP_BG_COLOR));
-  prv_draw_text(ctx, text, TEXT_FONT, prv_row(bounds, layout.duration_y, TEXT_H));
+  prv_draw_text(ctx, text, is_locked ? LOCKED_FONT : TEXT_FONT,
+                prv_row(bounds, layout.duration_y, is_locked ? LOCKED_H : TEXT_H));
 
   prv_draw_button(ctx, bounds, ButtonInBed, pbl_i18n_get(IN_BED_LABEL, s_data));
-  prv_draw_button(ctx, bounds, ButtonHealth, pbl_i18n_get("Health", s_data));
+  /// Button that asks for the passcode, then shows the details of the sleep
+  prv_draw_button(
+      ctx, bounds, ButtonHealth,
+      is_locked ? pbl_i18n_get("Unlock for details", s_data) : pbl_i18n_get("Health", s_data));
 }
 
 /////////////////////
 // Input
+
+//! The screen hides until the lock screen closes, see app_manager.c
+static void prv_unlock(void) {
+  if (app_manager_get_current_app_md() != lock_app_get_app_info()) {
+    app_manager_put_launch_system_app(lock_app_get_app_info());
+  }
+  modal_manager_set_hidden(ModalPriorityGeneric, true);
+}
 
 static void prv_close(void) {
   window_stack_remove(&s_data->window, true /* animated */);
@@ -327,6 +365,9 @@ static void prv_press(Button button) {
     }
     // Otherwise this turns Sleep mode on
     activity_resume_sleep();
+  } else if (lock_service_is_locked()) {
+    prv_unlock();
+    return;
   } else {
     const HealthLaunchArgs args = {.card_type = HealthCardType_Sleep};
     app_manager_put_launch_app_event(&(AppLaunchEventConfig){
@@ -418,7 +459,7 @@ static void prv_show(void *context) {
     return;
   }
   MorningData *data = nullptr;
-  if (!launcher_popups_are_blocked() && !lock_service_is_locked()) {
+  if (!launcher_popups_are_blocked()) {
     data = pbl_zalloc(sizeof(*data));
   }
   if (!data) {
@@ -446,6 +487,16 @@ static void prv_hide([[maybe_unused]] void *context) {
   if (s_data) {
     prv_close();
   }
+}
+
+static void prv_handle_lock([[maybe_unused]] void *context) {
+  if (s_data) {
+    layer_mark_dirty(&s_data->layer);
+  }
+}
+
+void morning_ui_handle_lock(void) {
+  main_work_call(prv_handle_lock, nullptr);
 }
 
 void morning_ui_show(SleepSummary *summary) {
