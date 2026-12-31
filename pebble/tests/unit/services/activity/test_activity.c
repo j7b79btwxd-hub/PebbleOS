@@ -1198,6 +1198,30 @@ PBL_TEST(activity, settings) {
 }
 
 // ---------------------------------------------------------------------------------------
+PBL_TEST(activity, paused) {
+  // Paused before the time is known, as at boot in low power
+  activity_set_paused(true);
+  prv_activity_init_and_set_enabled(true);
+  activity_start_tracking(false /* test_mode */);
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(!activity_tracking_on());
+
+  activity_set_paused(false);
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(activity_tracking_on());
+
+  // The run level does not resume it
+  activity_set_paused(true);
+  activity_set_enabled(true);
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(!activity_tracking_on());
+
+  activity_set_paused(false);
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(activity_tracking_on());
+}
+
+// ---------------------------------------------------------------------------------------
 // Test that our periodic minute callback correctly detects the midnight rollover
 PBL_TEST(activity, day_rollover) {
   // Start activity tracking. This method assumes it can be called from any task, so we must
