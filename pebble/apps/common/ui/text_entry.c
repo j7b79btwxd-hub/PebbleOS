@@ -5,14 +5,17 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <pbl/kernel/assert.h>
 #include <pbl/util/math.h>
 
-#include <pebble/applib/app_malloc.h>
+#include <pebble/applib/applib_malloc.h>
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/applib/voice/dictation_session.h>
 #include <pebble/graphics/ui/input.h>
 #include <pebble/graphics/ui/window_private.h>
+#include <pebble/graphics/ui/window_stack.h>
+#include <pebble/process_state/app_state/app_state.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/app_window_stack.h>
@@ -34,11 +37,19 @@
 #define OK_KEY_W     56
 #define OK_KEY_H     24
 
-//! Smallest display that the keys fit on
-#define MIN_DISPLAY_W 200
-#define MIN_DISPLAY_H 220
+//! The layouts to choose from
+#define CHOICE_TOP 8
+#define CHOICE_H   36
+#define CHOICE_W   140
 
-//! Dictation may return more than fits, as it is cut to the text's size after
+//! The last lines of a message, in the header
+#define MESSAGE_LINES  2
+#define MESSAGE_LINE_H 18
+#define MESSAGE_W      PBL_IF_ROUND_ELSE(136, 156)
+//! Letters of the line above, e.g. y, reach into the next one
+#define MESSAGE_DESCENT 5
+
+//! At least this, as dictation may return more than fits. It is cut to the text's size after.
 #define DICTATION_BUFFER_SIZE 128
 
 typedef struct {
@@ -88,7 +99,7 @@ typedef enum {
 } KeyAction;
 
 typedef enum {
-  CapsAuto, //!< capitals at the start of a word
+  CapsAuto, //!< capitals at the start of a word, or of a sentence in a message
   CapsSwap, //!< the other case, for one letter
   CapsLock,
   CapsCount,
@@ -107,14 +118,17 @@ typedef struct TextEntryData {
   TapArea tap_area;
   DictationSession *dictation; //!< NULL until the first use
   TextEntryDone done;
+  TextEntryClosed closed; //!< may be NULL
   void *context;
   const char *title;
-  char text[TEXT_ENTRY_MAX_LEN];
   size_t max_len;
-  bool replace; //!< the next character replaces the initial text
+  bool choosing; //!< asks for the layout first
+  bool message;  //!< see text_entry_push_message()
+  bool replace;  //!< the next character replaces the initial text
   uint8_t page;
   uint8_t caps;     //!< a CapsState
   uint8_t selected; //!< index of a key: the rows, then the bottom row
+  char text[];      //!< max_len, and one more for the cursor
 } TextEntryData;
 
 static const Layout *prv_layout(void) {
@@ -187,16 +201,33 @@ static int prv_find_key(const TextEntryData *data, KeyAction action) {
   return 0;
 }
 
+//! @return The next letter starts a word, or a sentence in a message
+static bool prv_is_start(const TextEntryData *data) {
+  size_t len = strlen(data->text);
+  if (data->replace || len == 0) {
+    return true;
+  }
+  if (data->text[len - 1] != ' ') {
+    return false;
+  }
+  if (!data->message) {
+    return true;
+  }
+  while (len > 0 && data->text[len - 1] == ' ') {
+    len--;
+  }
+  return len == 0 || strchr(".!?", data->text[len - 1]);
+}
+
 static bool prv_is_upper(const TextEntryData *data) {
-  const size_t len = strlen(data->text);
-  const bool word_start = data->replace || len == 0 || data->text[len - 1] == ' ';
+  const bool start = prv_is_start(data);
   switch (data->caps) {
     case CapsSwap:
-      return !word_start;
+      return !start;
     case CapsLock:
       return true;
     default:
-      return word_start;
+      return start;
   }
 }
 
@@ -272,17 +303,49 @@ static void prv_draw_symbol(GContext *ctx, char c, GRect key) {
   }
 }
 
-static void prv_update_proc(Layer *layer, GContext *ctx) {
-  const TextEntryData *data = window_get_user_data(layer_get_window(layer));
-  const GRect bounds = layer->bounds;
-  const GColor fg = system_theme_get_fg_color();
-  const GColor highlight = shell_prefs_get_theme_highlight_color();
+static void prv_draw_title(const TextEntryData *data, GContext *ctx) {
   const GRect box = popup_frame_get_box(&data->frame);
-
   graphics_context_set_text_color(ctx, popup_frame_get_header_fg_color());
   graphics_draw_text(ctx, data->title, fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                     GRect(50, box.origin.y + 5, bounds.size.w - 100, 18),
+                     GRect(50, box.origin.y + 5, data->layer.bounds.size.w - 100, 18),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+}
+
+//! The end of the message, with a cursor. The second line takes the place of the title.
+static void prv_draw_message(TextEntryData *data, GContext *ctx) {
+  const GRect box = popup_frame_get_box(&data->frame);
+  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  const size_t len = strlen(data->text);
+  strcpy(&data->text[len], "_");
+
+  GRect rect = GRect((data->layer.bounds.size.w - MESSAGE_W) / 2, 0, MESSAGE_W, INT16_MAX / 2);
+  const int16_t text_h =
+      graphics_text_layout_get_max_used_size(ctx, data->text, font, rect, GTextOverflowModeWordWrap,
+                                             GTextAlignmentCenter, nullptr)
+          .h;
+  const int16_t bottom = box.origin.y + HEADER_H - 5;
+  const GRect lines = GRect(0, bottom - MESSAGE_LINES * MESSAGE_LINE_H + MESSAGE_DESCENT,
+                            data->layer.bounds.size.w, HEADER_H);
+  rect.origin.y = bottom - text_h;
+  rect.size.h = text_h + MESSAGE_LINE_H;
+
+  if (text_h < 2 * MESSAGE_LINE_H) {
+    prv_draw_title(data, ctx);
+  }
+  const GRect saved_clip = ctx->draw_state.clip_box;
+  grect_clip(&ctx->draw_state.clip_box, &lines);
+  graphics_context_set_text_color(ctx, popup_frame_get_header_fg_color());
+  graphics_draw_text(ctx, data->text, font, rect, GTextOverflowModeWordWrap, GTextAlignmentCenter,
+                     nullptr);
+  ctx->draw_state.clip_box = saved_clip;
+  data->text[len] = '\0';
+}
+
+static void prv_draw_word(const TextEntryData *data, GContext *ctx) {
+  const GRect bounds = data->layer.bounds;
+  const GColor highlight = shell_prefs_get_theme_highlight_color();
+  const GRect box = popup_frame_get_box(&data->frame);
+  prv_draw_title(data, ctx);
 
   // The text, highlighted while typing would replace it, with a cursor otherwise
   const GFont text_font = fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
@@ -301,6 +364,54 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   }
   graphics_draw_text(ctx, data->text, text_font, text_box, GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, nullptr);
+}
+
+static GRect prv_choice_rect(const TextEntryData *data, int choice) {
+  const GRect content = popup_frame_get_content(&data->frame);
+  const int16_t y = content.origin.y + CHOICE_TOP + (int16_t)choice * CHOICE_H;
+  return GRect((data->layer.bounds.size.w - CHOICE_W) / 2, y, CHOICE_W, CHOICE_H);
+}
+
+static void prv_draw_choices(const TextEntryData *data, GContext *ctx) {
+  static const char *const s_names[KeyboardLayoutCount] = {
+    [KeyboardLayoutAlphabetical] = "Alphabetical",
+    [KeyboardLayoutQwerty] = "QWERTY",
+    [KeyboardLayoutAzerty] = "AZERTY",
+  };
+  const GRect box = popup_frame_get_box(&data->frame);
+  graphics_context_set_text_color(ctx, popup_frame_get_header_fg_color());
+  graphics_draw_text(ctx, "Keyboard layout", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                     GRect(box.origin.x, box.origin.y + HEADER_H - 32, box.size.w, 22),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+  const GColor highlight = shell_prefs_get_theme_highlight_color();
+  for (int i = 0; i < KeyboardLayoutCount; i++) {
+    const GRect rect = prv_choice_rect(data, i);
+    const bool selected = (i == data->selected);
+    if (selected) {
+      graphics_context_set_fill_color(ctx, highlight);
+      graphics_fill_round_rect(ctx, &rect, 6, GCornersAll);
+    }
+    graphics_context_set_text_color(
+        ctx, selected ? gcolor_legible_over(highlight) : system_theme_get_fg_color());
+    graphics_draw_text(ctx, s_names[i], fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                       GRect(rect.origin.x, rect.origin.y + 1, rect.size.w, 28),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+  }
+}
+
+static void prv_update_proc(Layer *layer, GContext *ctx) {
+  TextEntryData *data = window_get_user_data(layer_get_window(layer));
+  if (data->choosing) {
+    prv_draw_choices(data, ctx);
+    return;
+  }
+  const GColor fg = system_theme_get_fg_color();
+  const GColor highlight = shell_prefs_get_theme_highlight_color();
+  if (data->message) {
+    prv_draw_message(data, ctx);
+  } else {
+    prv_draw_word(data, ctx);
+  }
 
   const GFont key_font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
   const int num_keys = prv_num_keys(data);
@@ -345,7 +456,7 @@ static void prv_delete_last(char *text) {
 
 //! Back deletes what was typed, then closes. It does not touch the initial text.
 static bool prv_back_deletes(const TextEntryData *data) {
-  return !data->replace && data->text[0] != '\0';
+  return !data->choosing && !data->replace && data->text[0] != '\0';
 }
 
 static void prv_changed(TextEntryData *data) {
@@ -354,18 +465,22 @@ static void prv_changed(TextEntryData *data) {
   layer_mark_dirty(&data->layer);
 }
 
-//! Use a dictated text, cut to what fits
+//! Use a dictated text, cut to what fits. It goes after what a message has already.
 static void prv_set_dictated(TextEntryData *data, const char *transcription) {
-  strncpy(data->text, transcription, data->max_len - 1);
+  size_t start = data->message ? strlen(data->text) : 0;
+  if (start > 0 && data->text[start - 1] != ' ' && start + 1 < data->max_len) {
+    data->text[start++] = ' ';
+  }
+  const size_t room = data->max_len - start;
+  strncpy(&data->text[start], transcription, room - 1);
   data->text[data->max_len - 1] = '\0';
-  if (strlen(transcription) >= data->max_len &&
-      ((uint8_t)transcription[data->max_len - 1] & 0xc0) == 0x80) {
+  if (strlen(transcription) >= room && ((uint8_t)transcription[room - 1] & 0xc0) == 0x80) {
     // The cut went through a character
     prv_delete_last(data->text);
   }
   // Dictation ends what it takes for a sentence with a period
   const size_t len = strlen(data->text);
-  if (len > 0 && data->text[len - 1] == '.') {
+  if (!data->message && len > 0 && data->text[len - 1] == '.') {
     data->text[len - 1] = '\0';
   }
   data->replace = false;
@@ -385,7 +500,8 @@ static void prv_dictation_done([[maybe_unused]] DictationSession *session,
 
 static void prv_dictate(TextEntryData *data) {
   if (!data->dictation) {
-    data->dictation = dictation_session_create(DICTATION_BUFFER_SIZE, prv_dictation_done, data);
+    data->dictation = dictation_session_create(PBL_MAX(DICTATION_BUFFER_SIZE, data->max_len),
+                                               prv_dictation_done, data);
   }
   if (!data->dictation) {
     data->title = "Phone needed";
@@ -395,7 +511,23 @@ static void prv_dictate(TextEntryData *data) {
   dictation_session_start(data->dictation);
 }
 
+static void prv_choose(TextEntryData *data) {
+  shell_prefs_set_keyboard_layout((KeyboardLayout)data->selected);
+  data->choosing = false;
+  data->selected = (uint8_t)prv_find_key(data, KeyActionDictate);
+  prv_changed(data);
+}
+
+//! How many things there are to select
+static int prv_num_items(const TextEntryData *data) {
+  return data->choosing ? KeyboardLayoutCount : prv_num_keys(data);
+}
+
 static void prv_press(TextEntryData *data) {
+  if (data->choosing) {
+    prv_choose(data);
+    return;
+  }
   size_t len = strlen(data->text);
   const Key key = prv_get_key(data, data->selected);
   if (key.action == KeyActionOk) {
@@ -403,7 +535,7 @@ static void prv_press(TextEntryData *data) {
       data->text[--len] = '\0';
     }
     if (len > 0 && data->done(data->text, data->context)) {
-      app_window_stack_remove(&data->window, true /* animated */);
+      window_stack_remove(&data->window, true /* animated */);
       return;
     }
     graphics_input_haptic(GraphicsHaptic_Thud);
@@ -440,13 +572,13 @@ static void prv_press(TextEntryData *data) {
 
 static void prv_up([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
   TextEntryData *data = context;
-  data->selected = (uint8_t)((data->selected + prv_num_keys(data) - 1) % prv_num_keys(data));
+  data->selected = (uint8_t)((data->selected + prv_num_items(data) - 1) % prv_num_items(data));
   prv_changed(data);
 }
 
 static void prv_down([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
   TextEntryData *data = context;
-  data->selected = (uint8_t)((data->selected + 1) % prv_num_keys(data));
+  data->selected = (uint8_t)((data->selected + 1) % prv_num_items(data));
   prv_changed(data);
 }
 
@@ -459,7 +591,7 @@ static void prv_back(TextEntryData *data) {
     prv_delete_last(data->text);
     prv_changed(data);
   } else {
-    app_window_stack_remove(&data->window, true /* animated */);
+    window_stack_remove(&data->window, true /* animated */);
   }
 }
 
@@ -467,15 +599,37 @@ static void prv_back_click([[maybe_unused]] ClickRecognizerRef recognizer, void 
   prv_back(context);
 }
 
-static void prv_click_config([[maybe_unused]] void *context) {
+//! Deleting a long message to leave would take many presses
+static void prv_back_hold([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  TextEntryData *data = context;
+  window_stack_remove(&data->window, true /* animated */);
+}
+
+static void prv_click_config(void *context) {
+  const TextEntryData *data = context;
   window_single_repeating_click_subscribe(BUTTON_ID_UP, 80, prv_up);
   window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 80, prv_down);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_select);
   window_single_click_subscribe(BUTTON_ID_BACK, prv_back_click);
+  if (data->message) {
+    window_long_click_subscribe(BUTTON_ID_BACK, 0 /* default delay */, prv_back_hold, nullptr);
+  }
 }
 
 static void prv_tap(GPoint point, void *context) {
   TextEntryData *data = context;
+  for (int i = 0; data->choosing && i < KeyboardLayoutCount; i++) {
+    const GRect rect = prv_choice_rect(data, i);
+    if (grect_contains_point(&rect, &point)) {
+      data->selected = (uint8_t)i;
+      graphics_input_haptic(GraphicsHaptic_TouchTick);
+      prv_choose(data);
+      return;
+    }
+  }
+  if (data->choosing) {
+    return;
+  }
   for (int key = 0; key < prv_num_keys(data); key++) {
     const Key k = prv_get_key(data, key);
     GRect rect = k.rect;
@@ -520,7 +674,10 @@ static void prv_unload(Window *window) {
   }
   layer_deinit(&data->layer);
   popup_frame_deinit(&data->frame);
-  app_free(data);
+  if (data->closed) {
+    data->closed(data->context);
+  }
+  applib_free(data);
 }
 
 /////////////////////
@@ -539,7 +696,7 @@ static void prv_message_unload(Window *window) {
   TextEntryData *data = window_get_user_data(window);
   layer_deinit(&data->layer);
   popup_frame_deinit(&data->frame);
-  app_free(data);
+  applib_free(data);
 }
 
 static void prv_push_no_input(TextEntryData *data) {
@@ -580,7 +737,7 @@ static void prv_only_dictation_done(DictationSession *session, DictationSessionS
       prv_push_no_input(data);
       return;
   }
-  app_free(data);
+  applib_free(data);
 }
 
 static void prv_only_dictate(TextEntryData *data) {
@@ -597,25 +754,52 @@ static void prv_only_dictate(TextEntryData *data) {
   prv_push_no_input(data);
 }
 
-void text_entry_push(const char *title, const char *initial, size_t max_len, TextEntryDone done,
-                     void *context) {
-  TextEntryData *data = app_zalloc_check(sizeof(*data));
-  data->title = title;
-  data->done = done;
-  data->context = context;
-  data->max_len = PBL_MIN(max_len, sizeof(data->text));
-  strncpy(data->text, initial, data->max_len - 1);
-  data->replace = (data->text[0] != '\0');
-  if (PBL_DISPLAY_WIDTH < MIN_DISPLAY_W || PBL_DISPLAY_HEIGHT < MIN_DISPLAY_H) {
-    prv_only_dictate(data);
-    return;
+static TextEntryData *prv_create(const char *title, size_t max_len, TextEntryDone done,
+                                 void *context) {
+  TextEntryData *data = applib_zalloc_try(sizeof(*data) + max_len + 1);
+  if (data) {
+    data->title = title;
+    data->max_len = max_len;
+    data->done = done;
+    data->context = context;
   }
-  data->selected = (uint8_t)prv_find_key(data, KeyActionDictate);
+  return data;
+}
+
+static void prv_push_keyboard(TextEntryData *data, WindowStack *stack) {
+  data->choosing = !shell_prefs_is_keyboard_layout_chosen();
+  data->selected = data->choosing ? shell_prefs_get_keyboard_layout()
+                                  : (uint8_t)prv_find_key(data, KeyActionDictate);
 
   Window *window = &data->window;
   window_init(window, WINDOW_NAME("Text Entry"));
   window_set_user_data(window, data);
   window_set_window_handlers(window, &(WindowHandlers){.load = prv_load, .unload = prv_unload});
   window_set_click_config_provider_with_context(window, prv_click_config, data);
-  app_window_stack_push(window, true /* animated */);
+  window_stack_push(stack, window, true /* animated */);
+}
+
+void text_entry_push(const char *title, const char *initial, size_t max_len, TextEntryDone done,
+                     void *context) {
+  TextEntryData *data = prv_create(title, max_len, done, context);
+  PBL_ASSERTN(data);
+  strncpy(data->text, initial, data->max_len - 1);
+  data->replace = (data->text[0] != '\0');
+  if (TEXT_ENTRY_HAS_KEYBOARD) {
+    prv_push_keyboard(data, app_state_get_window_stack());
+  } else {
+    prv_only_dictate(data);
+  }
+}
+
+bool text_entry_push_message(WindowStack *stack, const char *title, size_t max_len,
+                             TextEntryDone done, TextEntryClosed closed, void *context) {
+  TextEntryData *data = prv_create(title, max_len, done, context);
+  if (!data) {
+    return false;
+  }
+  data->message = true;
+  data->closed = closed;
+  prv_push_keyboard(data, stack);
+  return true;
 }
