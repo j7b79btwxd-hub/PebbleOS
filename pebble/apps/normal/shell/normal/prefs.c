@@ -370,6 +370,9 @@ static GColor s_theme_highlight_color = GColorVividCerulean;
 #define PREF_KEY_DARK_MODE_SCHEDULE "darkModeSchedule"
 
 static uint8_t s_dark_mode = DarkModeOff;
+
+#define PREF_KEY_ROUNDED_SEPARATOR "roundedSeparator"
+static bool s_rounded_separator = false;
 #define DEFAULT_DARK_MODE_SCHEDULE {.from_hour = 19, .from_minute = 0, .to_hour = 7, .to_minute = 0}
 static DarkModeSchedule s_dark_mode_schedule = DEFAULT_DARK_MODE_SCHEDULE;
 
@@ -1049,6 +1052,11 @@ static bool prv_set_s_music_show_progress_bar(bool *enabled) {
 
 static bool prv_set_s_music_show_album_art(bool *enabled) {
   s_music_show_album_art = *enabled;
+  return true;
+}
+
+static bool prv_set_s_rounded_separator(bool *rounded) {
+  s_rounded_separator = *rounded;
   return true;
 }
 
@@ -2537,6 +2545,14 @@ bool shell_prefs_get_music_show_progress_bar(void) {
 
 bool shell_prefs_get_music_show_album_art(void) {
   return s_music_show_album_art;
+}
+
+bool shell_prefs_get_rounded_separator(void) {
+  return s_rounded_separator;
+}
+
+void shell_prefs_set_rounded_separator(bool rounded) {
+  prv_pref_set(PREF_KEY_ROUNDED_SEPARATOR, &rounded, sizeof(rounded));
 }
 
 DarkMode shell_prefs_get_dark_mode(void) {
