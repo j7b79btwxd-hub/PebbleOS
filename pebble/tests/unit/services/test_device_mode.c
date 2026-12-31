@@ -141,6 +141,12 @@ bool do_not_disturb_is_manually_enabled(void) {
   return s_quiet;
 }
 
+static time_t s_bedtime;
+
+void activity_set_bedtime(time_t utc) {
+  s_bedtime = utc;
+}
+
 static bool s_event_ongoing;
 
 bool calendar_event_is_ongoing(void) {
@@ -185,6 +191,7 @@ void vibe_pattern_set_level(uint8_t level) {
 }
 
 PBL_TEST_SETUP(device_mode) {
+  s_bedtime = 0;
   s_quiet = false;
   s_event_ongoing = false;
   s_smart = false;
@@ -611,4 +618,102 @@ PBL_TEST(device_mode, dark_hours_are_kept_for_each_mode) {
   pbl_test_assert_eq(prv_dark_from(DeviceModeQuiet), 0);
   pbl_test_assert_eq(prv_dark_from(DeviceModeSleep), 21);
   pbl_test_assert_eq(prv_dark_from(DeviceModeTheater), 20);
+}
+
+// Sleep detection
+///////////////////////////////////////////////////////////
+
+PBL_TEST(device_mode, sleep_follows_the_detection) {
+  prv_set_time(23, 0);
+  device_mode_handle_sleep(false);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+  device_mode_handle_sleep(true);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+  // Only the user goes to bed, not the detection
+  pbl_test_assert_eq(s_bedtime, 0);
+
+  // Leaving it by hand lasts until the next sleep
+  device_mode_set(DeviceModeNormal);
+  device_mode_handle_sleep(true);
+  prv_set_time(24, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+  device_mode_handle_sleep(false);
+  device_mode_handle_sleep(true);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+  device_mode_handle_sleep(false);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+}
+
+PBL_TEST(device_mode, waking_up_ends_a_manual_sleep_mode) {
+  prv_set_time(22, 0);
+  device_mode_set(DeviceModeSleep);
+  pbl_test_assert_eq(s_bedtime, THURSDAY + 22 * 3600);
+  device_mode_handle_sleep(false);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+  device_mode_handle_sleep(true);
+  device_mode_handle_sleep(false);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+
+  // Even if falling asleep does not turn it on
+  device_mode_set_auto_sleep_enabled(false);
+  device_mode_handle_sleep(true);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+  device_mode_set(DeviceModeSleep);
+  device_mode_handle_sleep(false);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+
+  // Another mode stays
+  device_mode_handle_sleep(true);
+  device_mode_set(DeviceModeTheater);
+  device_mode_handle_sleep(false);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeTheater);
+}
+
+PBL_TEST(device_mode, waking_up_can_keep_sleep_mode) {
+  device_mode_set_auto_wake_enabled(false);
+  device_mode_init();
+  pbl_test_assert(!device_mode_is_auto_wake_enabled());
+  pbl_test_assert(device_mode_is_auto_sleep_enabled());
+  prv_set_time(23, 0);
+  device_mode_handle_sleep(true);
+  device_mode_handle_sleep(false);
+  prv_set_time(24 + 8, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+
+  // Turned off during the sleep
+  device_mode_set_auto_wake_enabled(true);
+  device_mode_set(DeviceModeNormal);
+  device_mode_handle_sleep(true);
+  device_mode_set_auto_wake_enabled(false);
+  device_mode_handle_sleep(false);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+}
+
+PBL_TEST(device_mode, sleep_detection_and_schedule) {
+  prv_set_time(12, 0);
+  prv_add_schedule(DeviceModeSleep, 22, 7);
+  prv_set_time(22, 0);
+  // A schedule does not tell when the user goes to bed
+  pbl_test_assert_eq(s_bedtime, 0);
+
+  // Awake for a while at night
+  device_mode_handle_sleep(true);
+  device_mode_handle_sleep(false);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+
+  // Still asleep at the end of the schedule
+  device_mode_handle_sleep(true);
+  prv_set_time(24 + 7, 0);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+  device_mode_handle_sleep(false);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeNormal);
+}
+
+PBL_TEST(device_mode, quiet_comes_back_after_the_sleep) {
+  prv_set_time(23, 0);
+  s_quiet = true;
+  device_mode_handle_sleep(true);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+  device_mode_handle_sleep(false);
+  pbl_test_assert_eq(s_num_quiet_resumed, 1);
 }

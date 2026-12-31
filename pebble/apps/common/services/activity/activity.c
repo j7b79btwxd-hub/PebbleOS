@@ -32,6 +32,7 @@
 #include <pebble/services/battery/battery_charger.h>
 #include <pebble/services/battery/battery_state.h>
 #include <pebble/services/blob_db/health_db.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/hrm/hrm_manager_private.h>
 #include <pebble/services/protobuf_log/protobuf_log.h>
 #include <pebble/services/protobuf_log/protobuf_log_hr.h>
@@ -1062,6 +1063,8 @@ static void prv_stop_tracking_cb(void *context) {
   }
   s_activity_state.started = false;
   PBL_LOG_INFO("activity tracking stopped");
+  // The end of the sleep cannot be seen anymore
+  device_mode_handle_sleep(false);
 
   pbl_wire_publish(&activity_tracking_chan, (void *)(uintptr_t)false);
 }

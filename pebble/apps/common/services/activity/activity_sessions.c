@@ -22,6 +22,7 @@
 #include <pebble/services/activity/health_events.h>
 #include <pebble/services/activity/health_permission.h>
 #include <pebble/services/alarms/alarm.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/time.h>
 #include <pebble/syscalls.h>
 
@@ -748,6 +749,7 @@ void PBL_NOINLINE activity_sessions_prv_minute_handler(time_t utc_sec) {
   int last_sleep_utc_of_day =
       time_util_get_midnight_of(utc_sec) + ACTIVITY_LAST_SLEEP_MINUTE_OF_DAY * PBL_SEC_PER_MIN;
   prv_update_sleep_metrics(utc_sec, last_sleep_utc_of_day, last_sleep_processed_utc);
+  device_mode_handle_sleep(state->sleep_data.cur_state != ActivitySleepStateAwake);
 
   // Log any new activities we detected to the phone
   prv_log_activities(utc_sec);

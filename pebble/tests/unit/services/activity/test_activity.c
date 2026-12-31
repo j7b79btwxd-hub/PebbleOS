@@ -1500,6 +1500,12 @@ PBL_TEST(activity, sleep_derived_metrics) {
 }
 
 // ---------------------------------------------------------------------------------------
+static bool s_reported_asleep;
+
+void device_mode_handle_sleep(bool asleep) {
+  s_reported_asleep = asleep;
+}
+
 static int32_t prv_get_latency(int day) {
   int32_t values[2];
   activity_get_metric(ActivityMetricSleepLatencySeconds, 2, values);
@@ -1515,13 +1521,16 @@ PBL_TEST(activity, sleep_latency) {
   prv_feed_canned_accel_data(5 * PBL_SEC_PER_HOUR, 50, ActivitySleepStateAwake);
   activity_set_bedtime(pbl_realtime());
   prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 5, ActivitySleepStateAwake);
+  pbl_test_assert(!s_reported_asleep);
   pbl_test_assert_eq(prv_get_latency(0), 0);
   prv_feed_canned_accel_data(80 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
+  pbl_test_assert(s_reported_asleep);
 
   // After midnight, it is part of the new day. Getting up does not clear it.
   prv_feed_canned_accel_data(120 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
   pbl_test_assert_eq(prv_get_latency(0), 30 * PBL_SEC_PER_MIN);
   prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 50, ActivitySleepStateAwake);
+  pbl_test_assert(!s_reported_asleep);
   activity_set_bedtime(0);
   prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 50, ActivitySleepStateAwake);
   pbl_test_assert_eq(prv_get_latency(0), 30 * PBL_SEC_PER_MIN);
@@ -1534,6 +1543,12 @@ PBL_TEST(activity, sleep_latency) {
   prv_feed_canned_accel_data(4 * PBL_SEC_PER_HOUR, 0, ActivitySleepStateLightSleep);
   pbl_test_assert_eq(prv_get_latency(0), 0);
   pbl_test_assert_eq(prv_get_latency(1), 30 * PBL_SEC_PER_MIN);
+
+  // The end of the sleep is not seen once the tracking stops
+  pbl_test_assert(s_reported_asleep);
+  activity_stop_tracking();
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(!s_reported_asleep);
 }
 
 // ---------------------------------------------------------------------------------------

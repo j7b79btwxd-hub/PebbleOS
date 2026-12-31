@@ -23,6 +23,7 @@ enum {
   //! From here, one for each mode
   CUSTOM_CURVE_KEY = 10,
   SCHEDULE_KEY = 20,
+  AUTO_SLEEP_KEY = 30,
 };
 
 //! @return False if there is no value of that size
