@@ -39,6 +39,7 @@ typedef struct HealthData {
 
   int32_t sleep_start;         //!< When the user went to sleep (seconds after midnight)
   int32_t sleep_end;           //!< When the user woke up (seconds after midnight)
+  int32_t sleep_latency;       //!< Time in bed before falling asleep (seconds), 0 if unknown
   int32_t typical_sleep_start; //!< When the user typically goes to sleep
   int32_t typical_sleep_end;   //!< When the user typically wakes up
 
@@ -165,6 +166,9 @@ int32_t health_data_sleep_get_start_time(HealthData *health_data);
 
 // Get the sleep end time
 int32_t health_data_sleep_get_end_time(HealthData *health_data);
+
+//! @return Seconds from going to bed to falling asleep, 0 if unknown
+int32_t health_data_sleep_get_latency(HealthData *health_data);
 
 // Get the typical sleep start time
 int32_t health_data_sleep_get_typical_start_time(HealthData *health_data);

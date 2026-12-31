@@ -79,6 +79,17 @@ PBL_TEST(health_sleep_detail_card, render_sleep_session) {
   pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
+PBL_TEST(health_sleep_detail_card, render_sleep_latency) {
+  HealthData health_data = {
+    .sleep_start = (23 * PBL_SEC_PER_HOUR) + (3 * PBL_SEC_PER_MIN),
+    .sleep_end = (7 * PBL_SEC_PER_HOUR) + (45 * PBL_SEC_PER_MIN),
+    .sleep_latency = PBL_SEC_PER_HOUR + (22 * PBL_SEC_PER_MIN),
+  };
+
+  prv_create_card_and_render(&health_data);
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
+}
+
 PBL_TEST(health_sleep_detail_card, render_sleep_session_same_start_end_time) {
   HealthData health_data = {
     .sleep_start = (16 * PBL_SEC_PER_HOUR),

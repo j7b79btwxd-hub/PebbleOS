@@ -120,6 +120,10 @@ void health_data_update(HealthData *health_data) {
   activity_get_metric(ActivityMetricSleepExitAtSeconds, 2, sleep_end_history);
   health_data->sleep_end = sleep_end_history[day_offset];
 
+  int32_t sleep_latency_history[2];
+  activity_get_metric(ActivityMetricSleepLatencySeconds, 2, sleep_latency_history);
+  health_data->sleep_latency = sleep_latency_history[day_offset];
+
   activity_get_metric_typical(ActivityMetricSleepEnterAtSeconds, wday,
                               &health_data->typical_sleep_start);
   activity_get_metric_typical(ActivityMetricSleepExitAtSeconds, wday,
@@ -292,6 +296,10 @@ int32_t health_data_sleep_get_start_time(HealthData *health_data) {
 
 int32_t health_data_sleep_get_end_time(HealthData *health_data) {
   return health_data->sleep_end;
+}
+
+int32_t health_data_sleep_get_latency(HealthData *health_data) {
+  return health_data->sleep_latency;
 }
 
 int32_t health_data_sleep_get_typical_start_time(HealthData *health_data) {
