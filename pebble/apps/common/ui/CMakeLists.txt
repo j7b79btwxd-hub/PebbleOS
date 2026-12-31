@@ -18,5 +18,10 @@ if(NOT CONFIG_APP_INSTALL)
   )
 endif()
 
+# Recovery has no fonts for it
+if(CONFIG_SHELL_RECOVERY)
+  pbl_filter_sources(sources EXCLUDE sleep_chart.c)
+endif()
+
 pbl_library()
 pbl_library_sources(${sources})

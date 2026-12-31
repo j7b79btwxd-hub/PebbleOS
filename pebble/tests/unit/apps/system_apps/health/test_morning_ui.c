@@ -1,0 +1,140 @@
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include "apps/common/popups/morning_ui.c"
+#include "fake_pfs.h"
+#include "test_health_app_includes.h"
+
+#include <pbl/util/units.h>
+
+#include <pebble/applib/graphics/context.h>
+#include <pebble/applib/graphics/framebuffer.h>
+
+// Setup and Teardown
+////////////////////////////////////
+
+static GTextContext s_ctx;
+static FrameBuffer s_fb;
+
+GContext *graphics_context_get_current_context(void) {
+  return &s_ctx.gcontext;
+}
+
+PBL_TEST_SETUP(morning_ui) {
+  // Setup graphics context
+  framebuffer_init(&s_fb, &(GSize){PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT});
+  framebuffer_clear(&s_fb);
+  graphics_text_context_init(&s_ctx, &s_fb, GContextInitializationMode_App);
+  s_app_state_get_graphics_context = &s_ctx.gcontext;
+
+  // Setup resources
+  fake_spi_flash_init(0 /* offset */, 0x1000000 /* length */);
+  fake_pfs_mount();
+  pbl_fs_format("/");
+  load_resource_fixture_in_flash(RESOURCES_FIXTURE_PATH, SYSTEM_RESOURCES_FIXTURE_NAME,
+                                 false /* is_next */);
+  resource_init();
+
+  // Setup content indicator
+  ContentIndicatorsBuffer *buffer = content_indicator_get_current_buffer();
+  content_indicator_init_buffer(buffer);
+}
+
+PBL_TEST_TEARDOWN(morning_ui) {
+}
+
+// Tests
+//////////////////////
+
+static AppLaunchEventConfig s_launch;
+static bool s_resumed;
+static bool s_auto_sleep = true;
+static DeviceMode s_mode;
+
+bool device_mode_is_auto_sleep_enabled(void) {
+  return s_auto_sleep;
+}
+
+void device_mode_set(DeviceMode mode) {
+  s_mode = mode;
+}
+
+bool launcher_popups_are_blocked(void) {
+  return false;
+}
+
+void modal_window_push(Window *window, ModalPriority priority, bool animated) {
+  window_set_on_screen(window, true, true);
+}
+
+void app_manager_put_launch_app_event(const AppLaunchEventConfig *config) {
+  s_launch = *config;
+}
+
+void activity_resume_sleep(void) {
+  s_resumed = true;
+}
+
+bool window_stack_remove(Window *window, bool animated) {
+  prv_unload(window);
+  return true;
+}
+
+// Two sleep sessions with a spell awake between them, each with a restful stretch
+static void prv_show_night(int start_hour) {
+  const time_t start = 1700006400 + (start_hour * PBL_SEC_PER_HOUR);
+  const struct {
+    ActivitySessionType type;
+    int start_min;
+    int length_min;
+  } sessions[] = {
+    {ActivitySessionType_Sleep, 0, 247},
+    {ActivitySessionType_RestfulSleep, 37, 55},
+    {ActivitySessionType_Sleep, 259, 203},
+    {ActivitySessionType_RestfulSleep, 307, 45},
+  };
+  SleepSummary *summary = pbl_zalloc_check(sizeof(*summary));
+  *summary = (SleepSummary){
+    .start_utc = start,
+    .end_utc = start + 462 * PBL_SEC_PER_MIN,
+    .total_min = 450,
+    .num_sessions = PBL_ARRAY_SIZE(sessions),
+  };
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(sessions); i++) {
+    summary->sessions[i] = (ActivitySession){
+      .type = sessions[i].type,
+      .start_utc = start + sessions[i].start_min * PBL_SEC_PER_MIN,
+      .length_min = sessions[i].length_min,
+    };
+  }
+  prv_show(summary);
+}
+
+PBL_TEST(morning_ui, render) {
+  prv_show_night(23);
+  window_render(&s_data->window, &s_ctx.gcontext);
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
+  prv_hide(nullptr);
+  pbl_test_assert(!s_data);
+}
+
+PBL_TEST(morning_ui, buttons) {
+  prv_show_night(23);
+  prv_click_select(nullptr, nullptr);
+  pbl_test_assert_eq((uintptr_t)s_launch.common.args, HealthCardType_Sleep);
+  pbl_test_assert(!s_resumed);
+  pbl_test_assert(!s_data);
+
+  prv_show_night(23);
+  prv_click_move(nullptr, nullptr);
+  prv_click_select(nullptr, nullptr);
+  pbl_test_assert(s_resumed);
+  pbl_test_assert(!s_data);
+  pbl_test_assert_eq(s_mode, DeviceModeNormal);
+
+  // Sleep mode comes back even if it does not follow the sleep
+  s_auto_sleep = false;
+  prv_show_night(23);
+  prv_press(ButtonInBed);
+  pbl_test_assert_eq(s_mode, DeviceModeSleep);
+}

@@ -854,6 +854,15 @@ void activity_algorithm_early_deinit(void) {
 }
 
 // ------------------------------------------------------------------------------------
+void activity_algorithm_end_sleep(void) {
+  if (!prv_lock()) {
+    return;
+  }
+  pbl_kraepelin_end_sleep(s_alg_state->k_state, prv_create_activity_session_cb, nullptr);
+  prv_unlock();
+}
+
+// ------------------------------------------------------------------------------------
 bool activity_algorithm_deinit(void) {
   PBL_ASSERTN(s_alg_state);
   PBL_ASSERTN(s_alg_state->k_state);
