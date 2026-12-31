@@ -58,7 +58,7 @@ static void prv_watch(struct pbl_work *work) {
   };
   accel_manager_set_movement_threshold(tuning.trigger * RAISE_TRIGGER_STEP_MM_S2);
   if (!s_holding && !pbl_delayed_work_is_pending(&s_read_work)) {
-    accel_manager_watch_movement(prv_is_enabled());
+    accel_manager_watch_movement(AccelMovementWatcher_Light, prv_is_enabled());
   }
 }
 
@@ -116,6 +116,10 @@ static void prv_start(struct pbl_work *work) {
 static PBL_WORK_DEFINE(s_start_work, prv_start);
 
 void light_handle_movement(void) {
+  // It may have been for the lock
+  if (!prv_is_enabled()) {
+    return;
+  }
   s_info.movements++;
   pbl_work_submit(&pbl_sys_workq, &s_start_work);
 }
