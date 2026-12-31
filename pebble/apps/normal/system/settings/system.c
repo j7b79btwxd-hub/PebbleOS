@@ -1368,6 +1368,10 @@ static void prv_shutdown_cb(void *data) {
   actionable_dialog_push(a_dialog, modal_manager_get_window_stack(ModalPriorityGeneric));
 }
 
+void settings_system_ask_shut_down(void) {
+  main_work_call(prv_shutdown_cb, nullptr);
+}
+
 static void prv_deinit_cb(SettingsCallbacks *context) {
   SettingsSystemData *data = (SettingsSystemData *)context;
   pbl_i18n_free_all(data);
@@ -1409,7 +1413,7 @@ static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
       stationary_set_enabled(!stationary_get_enabled());
       break;
     case SystemMenuItemShutDown:
-      main_work_call(prv_shutdown_cb, 0);
+      settings_system_ask_shut_down();
       break;
     case SystemMenuItemDebugging:
       prv_debugging_interstitial_trigger(data);

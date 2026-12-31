@@ -18,6 +18,7 @@
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/tick_timer_service.h>
+#include <pebble/apps/system/control_center.h>
 #include <pebble/apps/system/launcher/default/app_glance.h>
 #include <pebble/apps/system/launcher/default/launcher.h>
 #include <pebble/apps/system/launcher/default/menu_layer.h>
@@ -938,15 +939,20 @@ static void prv_open_folder(uint16_t folder_index, void *context) {
 // Buttons
 
 //! Back, which first ends the move of a row
-static void prv_leave([[maybe_unused]] void *context) {
+static void prv_open_control_center([[maybe_unused]] void *context) {
   if (prv_end_move(app_state_get_user_data())) {
     return;
   }
+#ifdef CONFIG_SHELL_SDK
+  // It has no control center
   app_window_stack_pop(true /* animated */);
+#else
+  app_manager_put_launch_system_app(control_center_app_get_info());
+#endif
 }
 
 static void prv_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
-  prv_leave(context);
+  prv_open_control_center(context);
 }
 
 static void prv_click_config(void *context) {
@@ -955,7 +961,7 @@ static void prv_click_config(void *context) {
   window_single_click_subscribe(BUTTON_ID_BACK, prv_back);
 }
 
-//! The buttons of the list, and Back
+//! The buttons of the list, and Back for the control center
 static void prv_set_click_config(LauncherAppWindowData *data) {
   Window *window = &data->window;
   launcher_menu_layer_set_click_config_onto_window(&data->launcher_menu_layer, window);
@@ -1133,7 +1139,7 @@ static void prv_window_load(Window *window) {
   recents_layer_init(recents, launcher_menu_layer, data_source,
                      shell_prefs_get_recent_apps_count() == 0);
   recents->open_changed = prv_recents_open_changed;
-  recents->back = prv_leave;
+  recents->back = prv_open_control_center;
   recents->card_options = prv_open_card_options;
   recents->context = data;
   layer_add_child(window_root_layer, &recents->layer);
@@ -1230,8 +1236,9 @@ const PebbleProcessMd *launcher_menu_app_get_app_info(void) {
          .uuid =
              {0xde, 0xc0, 0x42, 0x4c, 0x06, 0x25, 0x48, 0x78, 0xb1, 0xf2, 0x14, 0x7e, 0x57, 0xe8,
               0x36, 0x88},
-         .visibility = ProcessVisibilityHidden},
-    .name = "Launcher",
+         // Listed with the actions of the Quick Launch settings
+         .visibility = ProcessVisibilityQuickLaunch},
+    .name = "App Launcher",
   };
   return (const PebbleProcessMd *)&s_launcher_menu_app_info;
 }
