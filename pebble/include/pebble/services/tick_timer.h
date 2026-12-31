@@ -15,7 +15,9 @@
  * @brief Source of the clock ticks.
  *
  * Ticks are only generated while a task subscribes to @ref tick_timer_chan: every second while a
- * task asked for @c SECOND_UNIT through sys_tick_timer_subscribe(), every minute otherwise.
+ * task asked for @c SECOND_UNIT through sys_tick_timer_subscribe(), every minute otherwise. With
+ * CONFIG_SERVICE_TICK_TIMER_IDLE, a watchface that asked for seconds gets a tick every 15 seconds
+ * while it is probably not looked at.
  * @{
  */
 
@@ -57,5 +59,19 @@ void tick_timer_set_second_ticks(PebbleTask task, bool second_ticks);
  * @param task Task that exited.
  */
 void tick_timer_process_cleanup(PebbleTask task);
+
+#ifdef CONFIG_SERVICE_TICK_TIMER_IDLE
+/** @brief The watch is used or was raised: seconds go on for two minutes. */
+void tick_timer_set_in_view(void);
+
+/** @brief The watch was lowered, or moved elsewhere: seconds end soon, unless it is used. */
+void tick_timer_set_out_of_view(void);
+#else
+static inline void tick_timer_set_in_view(void) {
+}
+
+static inline void tick_timer_set_out_of_view(void) {
+}
+#endif
 
 /** @} */

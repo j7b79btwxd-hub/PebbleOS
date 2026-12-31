@@ -10,6 +10,7 @@
 #include <pebble/services/accel_manager.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
+#include <pebble/services/tick_timer.h>
 #include <pebble/shell/prefs.h>
 
 PBL_LOG_MODULE_DECLARE(service_light, CONFIG_SERVICE_LIGHT_LOG_LEVEL);
@@ -65,6 +66,9 @@ static void prv_watch(struct pbl_work *work) {
 static void prv_release(void) {
   s_holding = false;
   light_set_raised(false);
+  if (!s_state.in_view) {
+    tick_timer_set_out_of_view();
+  }
   prv_watch_soon();
 }
 
@@ -89,6 +93,8 @@ static void prv_read(struct pbl_work *work) {
     case RaiseSeen:
       PBL_LOG_DBG("Raised after %d readings", s_state.reads);
       s_info.raises++;
+      // Also when it is too bright for the light
+      tick_timer_set_in_view();
       // The settings may have changed during the readings
       s_info.light_blocked = !(prv_is_enabled() && light_set_raised(true));
       if (!s_info.light_blocked) {
@@ -99,6 +105,11 @@ static void prv_read(struct pbl_work *work) {
       }
       break;
     case RaiseNone:
+      if (valid && s_state.in_view) {
+        tick_timer_set_in_view();
+      } else if (valid) {
+        tick_timer_set_out_of_view();
+      }
       prv_watch_soon();
       break;
   }

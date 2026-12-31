@@ -87,6 +87,8 @@ pebble_unit_test(test_tick_timer
   SOURCES
     pebble/apps/common/services/tick_timer/service.c
   FUZZ
+  DEFINES
+    CONFIG_SERVICE_TICK_TIMER_IDLE
 )
 
 pebble_unit_test(test_cron
