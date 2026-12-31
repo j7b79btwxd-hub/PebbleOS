@@ -125,6 +125,9 @@ static uint8_t s_backlight_touch_wake = BacklightTouchWake_DoubleTap;
 #define PREF_KEY_TOUCH_ENABLED "touchEnabled"
 static bool s_touch_enabled = true;
 
+#define PREF_KEY_TOUCH_QUICK_REST "touchQuickRest"
+static bool s_touch_quick_rest = false;
+
 #define PREF_KEY_TOUCH_NAVIGATION_MENU "touchNavMenuEnabled"
 static bool s_touch_navigation_menu_enabled = true;
 
@@ -610,6 +613,14 @@ static bool prv_set_s_touch_enabled(bool *enabled) {
     // master "Touch" pref alone: re-evaluate its twin.
     touch_nav_master_changed();
   }
+#endif
+  return true;
+}
+
+static bool prv_set_s_touch_quick_rest(bool *enabled) {
+  s_touch_quick_rest = *enabled;
+#ifdef CONFIG_TOUCH
+  touch_set_quick_rest(*enabled);
 #endif
   return true;
 }
@@ -1397,6 +1408,9 @@ void shell_prefs_init(void) {
 
   // Enable touch sensor for touch backlight only if the setting is not Off
 #ifdef CONFIG_TOUCH
+  if (s_touch_quick_rest) {
+    touch_set_quick_rest(true);
+  }
   touch_set_backlight_enabled(s_backlight_touch_wake != BacklightTouchWake_Off);
   touch_service_set_globally_enabled(s_touch_enabled);
   touch_nav_set_enabled(prv_touch_navigation_effective());
@@ -1817,6 +1831,14 @@ bool touch_is_globally_enabled(void) {
 
 void touch_set_globally_enabled(bool enable) {
   prv_pref_set(PREF_KEY_TOUCH_ENABLED, &enable, sizeof(enable));
+}
+
+bool touch_has_quick_rest(void) {
+  return s_touch_quick_rest;
+}
+
+void touch_enable_quick_rest(bool enable) {
+  prv_pref_set(PREF_KEY_TOUCH_QUICK_REST, &enable, sizeof(enable));
 }
 
 bool touch_navigation_menu_is_enabled(void) {

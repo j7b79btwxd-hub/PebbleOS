@@ -152,6 +152,13 @@ void touch_set_backlight_enabled(bool enabled);
 void touch_set_system_hold(bool held);
 
 /**
+ * @brief Let the sensor rest 1 second after a touch instead of 2, to use less battery.
+ *
+ * @param quick true for 1 second.
+ */
+void touch_set_quick_rest(bool quick);
+
+/**
  * @brief Check whether system touch navigation is enabled.
  *
  * Off by default; the shell sets it with touch_set_nav_enabled() from the master "Touch" pref
