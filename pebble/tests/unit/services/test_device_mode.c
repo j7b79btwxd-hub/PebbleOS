@@ -11,6 +11,8 @@
 #include <fake_rtc.h>
 #include <pbl_test.h>
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/activity/activity.h>
+#include <pebble/services/activity/workout_service.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
@@ -175,13 +177,36 @@ void do_not_disturb_set_manually_enabled(bool enable) {
   }
 }
 
+static bool s_looks_for_motion;
+
 void accel_manager_set_motion_backlight_enabled(bool enabled) {
+  s_looks_for_motion = enabled;
+}
+
+static bool s_touch_active;
+
+void touch_set_active(bool active) {
+  s_touch_active = active;
+}
+
+static bool s_health_paused;
+
+void activity_set_paused(bool paused) {
+  s_health_paused = paused;
+}
+
+static bool s_workout;
+
+bool workout_service_is_workout_ongoing(void) {
+  return s_workout;
 }
 
 void light_update_wake_gesture(void) {
 }
 
+static uint8_t s_vibration;
 void vibe_pattern_set_level(uint8_t level) {
+  s_vibration = level;
 }
 
 PBL_TEST_SETUP(device_mode) {
@@ -189,6 +214,7 @@ PBL_TEST_SETUP(device_mode) {
   s_event_ongoing = false;
   s_smart = false;
   s_num_quiet_resumed = 0;
+  s_workout = false;
   memset(s_store, 0, sizeof(s_store));
   s_normal_time_ms = 15000;
   s_normal_dark_mode = DarkModeOff;
@@ -611,4 +637,86 @@ PBL_TEST(device_mode, dark_hours_are_kept_for_each_mode) {
   pbl_test_assert_eq(prv_dark_from(DeviceModeQuiet), 0);
   pbl_test_assert_eq(prv_dark_from(DeviceModeSleep), 21);
   pbl_test_assert_eq(prv_dark_from(DeviceModeTheater), 20);
+}
+
+PBL_TEST(device_mode, low_power_turns_off_motion_touch_and_health) {
+  device_mode_set_setting(DeviceModeNormal, ModeSettingWake, true);
+  pbl_test_assert(s_looks_for_motion);
+  pbl_test_assert(!s_health_paused);
+
+  device_mode_set_low_power(true);
+  pbl_test_assert(!device_mode_wakes_on_motion());
+  pbl_test_assert(!s_looks_for_motion);
+  pbl_test_assert(!s_touch_active);
+  pbl_test_assert(s_health_paused);
+  // The mode keeps its settings, and the others still apply
+  pbl_test_assert(device_mode_get_setting(DeviceModeNormal, ModeSettingWake));
+  pbl_test_assert(device_mode_get_setting(DeviceModeNormal, ModeSettingTouch));
+  pbl_test_assert(device_mode_get_current_setting(ModeSettingAlarms));
+
+  device_mode_set_low_power(false);
+  pbl_test_assert(s_looks_for_motion);
+  pbl_test_assert(s_touch_active);
+  pbl_test_assert(!s_health_paused);
+}
+
+PBL_TEST(device_mode, low_power_goes_with_any_mode_and_stays_after_a_restart) {
+  device_mode_set_setting(DeviceModeSleep, ModeSettingWake, true);
+  device_mode_set_low_power(true);
+  device_mode_set(DeviceModeSleep);
+  pbl_test_assert_eq(device_mode_get(), DeviceModeSleep);
+  pbl_test_assert(!device_mode_wakes_on_motion());
+
+  s_health_paused = false;
+  device_mode_init();
+  pbl_test_assert(device_mode_is_low_power());
+  pbl_test_assert(!s_touch_active);
+  pbl_test_assert(s_health_paused);
+}
+
+PBL_TEST(device_mode, low_power_limits_the_light_time) {
+  pbl_test_assert_eq(device_mode_limit_light_time_ms(15000), 15000);
+  device_mode_set_low_power(true);
+  pbl_test_assert_eq(device_mode_limit_light_time_ms(15000), 5000);
+  pbl_test_assert_eq(device_mode_limit_light_time_ms(3000), 3000);
+  // The mode keeps its own time
+  pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeNormal), 15000);
+}
+
+PBL_TEST(device_mode, low_power_limits_vibration) {
+  device_mode_set_setting(DeviceModeNormal, ModeSettingVibration, 100);
+  pbl_test_assert_eq(s_vibration, 100);
+  device_mode_set_low_power(true);
+  pbl_test_assert_eq(s_vibration, 60);
+  device_mode_set_setting(DeviceModeNormal, ModeSettingVibration, 40);
+  pbl_test_assert_eq(s_vibration, 40);
+  device_mode_set_setting(DeviceModeNormal, ModeSettingVibration, 100);
+  pbl_test_assert_eq(s_vibration, 60);
+  device_mode_set_low_power(false);
+  pbl_test_assert_eq(s_vibration, 100);
+}
+
+PBL_TEST(device_mode, low_power_tracks_workouts) {
+  s_workout = true;
+  device_mode_set_low_power(true);
+  pbl_test_assert(!s_health_paused);
+  s_workout = false;
+  device_mode_handle_workout_change();
+  pbl_test_assert(s_health_paused);
+  s_workout = true;
+  device_mode_handle_workout_change();
+  pbl_test_assert(!s_health_paused);
+}
+
+PBL_TEST(device_mode, an_app_can_keep_touch_in_low_power) {
+  device_mode_set_low_power(true);
+  device_mode_set_touch_in_low_power(true);
+  pbl_test_assert(s_touch_active);
+  pbl_test_assert(!s_looks_for_motion);
+  // Not if it is off in the mode
+  device_mode_set_setting(DeviceModeNormal, ModeSettingTouch, false);
+  pbl_test_assert(!s_touch_active);
+  device_mode_set_setting(DeviceModeNormal, ModeSettingTouch, true);
+  device_mode_set_touch_in_low_power(false);
+  pbl_test_assert(!s_touch_active);
 }

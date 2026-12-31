@@ -8,6 +8,7 @@
 #include <pebble/graphics/ui/window.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/shell/prefs.h>
+#include <pebble/shell/system_theme.h>
 #include <pebble/ui/app_window_stack.h>
 #include <pebble/ui/menu_groups.h>
 #include <pebble/ui/popup_frame.h>
@@ -17,6 +18,14 @@
 //! A row with less room than this is at the round edge, scrolling in or out
 #define MIN_TEXT_W 60
 #define TEXT_PAD   PBL_IF_ROUND_ELSE(12, 10)
+#define DOT_R      4
+#define DOT_GAP    6
+
+// A title and two lines. The box is narrower on rectangular displays.
+#define NOTICE_LINE_H     PBL_IF_ROUND_ELSE(22, 18)
+#define NOTICE_H          PBL_IF_ROUND_ELSE(70, 54)
+#define NOTICE_TITLE_FONT PBL_IF_ROUND_ELSE(FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_14_BOLD)
+#define NOTICE_TEXT_FONT  PBL_IF_ROUND_ELSE(FONT_KEY_GOTHIC_18, FONT_KEY_GOTHIC_14)
 
 typedef struct PopupMenu {
   Window window;
@@ -43,6 +52,19 @@ static uint16_t prv_get_item(const PopupMenu *menu, MenuIndex index) {
   return menu_groups_get_item(&groups, index);
 }
 
+static bool prv_is_overridden(const PopupMenu *menu, uint16_t item) {
+  return menu->config->is_overridden && menu->config->is_overridden(item, menu->context);
+}
+
+static bool prv_is_notice(const PopupMenu *menu, uint16_t item) {
+  return item == 0 && menu->config->get_notice && menu->config->get_notice(menu->context);
+}
+
+//! The highlight is gray on these, and Select does nothing
+static bool prv_is_read_only(const PopupMenu *menu, uint16_t item) {
+  return prv_is_notice(menu, item) || prv_is_overridden(menu, item);
+}
+
 static uint16_t prv_num_sections([[maybe_unused]] MenuLayer *menu_layer, void *context) {
   const MenuGroups groups = prv_get_groups(context);
   return menu_groups_get_num_sections(&groups);
@@ -60,10 +82,9 @@ static int16_t prv_header_height([[maybe_unused]] MenuLayer *menu_layer, uint16_
   return menu_groups_get_header_height(&groups, section_index);
 }
 
-static int16_t prv_row_height([[maybe_unused]] MenuLayer *menu_layer,
-                              [[maybe_unused]] MenuIndex *cell_index,
-                              [[maybe_unused]] void *context) {
-  return ROW_H;
+static int16_t prv_row_height([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_index,
+                              void *context) {
+  return prv_is_notice(context, prv_get_item(context, *cell_index)) ? NOTICE_H : ROW_H;
 }
 
 //! @return Where the text of a row goes: from edge to edge of the box, which is a circle on round
@@ -83,6 +104,43 @@ static GRect prv_text_box([[maybe_unused]] const PopupMenu *menu, const Layer *c
   return text;
 }
 
+static void prv_draw_dot(GContext *ctx, int16_t left, int16_t middle_y) {
+  // Bright yellow would hardly show on white
+  graphics_context_set_fill_color(
+      ctx, PBL_IF_COLOR_ELSE(system_theme_is_dark_mode() ? GColorYellow : GColorChromeYellow,
+                             GColorLightGray));
+  graphics_fill_circle(ctx, GPoint(left + DOT_R, middle_y), DOT_R);
+}
+
+static void prv_draw_read_only_highlight(GContext *ctx, const Layer *cell_layer) {
+  if (menu_cell_layer_is_highlighted(cell_layer)) {
+    graphics_context_set_fill_color(ctx,
+                                    system_theme_is_dark_mode() ? GColorDarkGray : GColorLightGray);
+    graphics_fill_rect(ctx, &cell_layer->bounds);
+  }
+}
+
+static void prv_draw_notice(GContext *ctx, const PopupMenu *menu, const Layer *cell_layer) {
+  const PopupNotice *notice = menu->config->get_notice(menu->context);
+  const GSize size = cell_layer->bounds.size;
+  const GFont title_font = fonts_get_system_font(NOTICE_TITLE_FONT);
+  const GRect box = GRect(0, 0, size.w, NOTICE_LINE_H);
+  const int16_t title_w = graphics_text_layout_get_max_used_size(
+                              ctx, notice->title, title_font, box,
+                              GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr)
+                              .w;
+  const int16_t left = (size.w - title_w - DOT_GAP - 2 * DOT_R) / 2;
+  prv_draw_read_only_highlight(ctx, cell_layer);
+  graphics_context_set_text_color(ctx, system_theme_get_fg_color());
+  graphics_draw_text(ctx, notice->title, title_font, GRect(left, 0, title_w + 1, NOTICE_LINE_H),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+  graphics_draw_text(
+      ctx, notice->text, fonts_get_system_font(NOTICE_TEXT_FONT),
+      GRect(TEXT_PAD, NOTICE_LINE_H - 2, size.w - 2 * TEXT_PAD, size.h - NOTICE_LINE_H),
+      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+  prv_draw_dot(ctx, left + title_w + DOT_GAP, NOTICE_LINE_H / 2 + 2);
+}
+
 static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index,
                          void *context) {
   const PopupMenu *menu = context;
@@ -91,6 +149,18 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
     return;
   }
   const uint16_t item = prv_get_item(menu, *cell_index);
+  if (prv_is_notice(menu, item)) {
+    prv_draw_notice(ctx, menu, cell_layer);
+    return;
+  }
+  const bool overridden = prv_is_overridden(menu, item);
+  if (overridden) {
+    prv_draw_read_only_highlight(ctx, cell_layer);
+    const GColor lighter = system_theme_is_dark_mode() ? GColorLightGray : GColorDarkGray;
+    // The lighter text would be hard to read on the gray highlight
+    graphics_context_set_text_color(
+        ctx, menu_cell_layer_is_highlighted(cell_layer) ? system_theme_get_fg_color() : lighter);
+  }
   if (menu->config->get_value) {
     const char *value = menu->config->get_value(item, menu->context);
     const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
@@ -100,9 +170,16 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
                        GTextAlignmentRight, nullptr);
     text.size.w -= size.w + 6;
   }
-  graphics_draw_text(ctx, menu->config->get_label(item, menu->context),
-                     fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD), text,
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+  const char *label = menu->config->get_label(item, menu->context);
+  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  if (overridden) {
+    text.size.w -= DOT_GAP + 2 * DOT_R;
+    const GSize size = graphics_text_layout_get_max_used_size(
+        ctx, label, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+    prv_draw_dot(ctx, text.origin.x + size.w + DOT_GAP, cell_layer->bounds.size.h / 2);
+  }
+  graphics_draw_text(ctx, label, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft,
+                     nullptr);
 }
 
 static void prv_draw_header(GContext *ctx, const Layer *cell_layer, uint16_t section_index,
@@ -129,7 +206,11 @@ static void prv_reload(PopupMenu *menu) {
 static void prv_select([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_index,
                        void *context) {
   PopupMenu *menu = context;
-  if (!menu->config->select(prv_get_item(menu, *cell_index), menu->context)) {
+  const uint16_t item = prv_get_item(menu, *cell_index);
+  if (prv_is_read_only(menu, item)) {
+    return;
+  }
+  if (!menu->config->select(item, menu->context)) {
     prv_reload(menu);
     return;
   }

@@ -10,6 +10,12 @@
 
 //! A short menu that pops up for something on screen, e.g. from a long press.
 
+//! Something to know about the items, with the yellow dot of the ones that are overridden
+typedef struct PopupNotice {
+  const char *title; //!< one line
+  const char *text;  //!< up to two lines
+} PopupNotice;
+
 typedef struct PopupMenuConfig {
   //! @return The label of an item. It is used right away, so it need not stay valid.
   const char *(*get_label)(uint16_t index, void *context);
@@ -19,6 +25,12 @@ typedef struct PopupMenuConfig {
   const char *(*get_header)(uint16_t index, void *context);
   //! Optional. @return A short text shown after the title, read when the popup opens
   const char *(*get_note)(void *context);
+  //! Optional. @return True for an item that low power mode overrides for now. It is drawn lighter,
+  //! with a yellow dot, and cannot be changed. The highlight is gray on it.
+  bool (*is_overridden)(uint16_t index, void *context);
+  //! Optional. @return What the first item shows instead of a label and a value, or NULL if it is
+  //! like the others. It is only to read. The answer must not change while the popup is open.
+  const PopupNotice *(*get_notice)(void *context);
   //! An item was selected.
   //! @return True to close the popup, false to keep it open, e.g. to change the value again
   bool (*select)(uint16_t index, void *context);

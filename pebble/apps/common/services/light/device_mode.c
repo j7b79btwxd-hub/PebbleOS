@@ -5,7 +5,11 @@
 
 #include <string.h>
 
+#include <pbl/kernel/work.h>
+#include <pbl/util/math.h>
+
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/activity/workout_service.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
@@ -30,8 +34,10 @@ static const Uuid s_mode_store_uuid = {
 static uint8_t s_settings[DeviceModeCount][FIRST_MORE_SETTING];
 static uint8_t s_more_settings[DeviceModeCount][FIRST_LAST_SETTING - FIRST_MORE_SETTING];
 static uint8_t s_last_settings[DeviceModeCount][ModeSettingCount - FIRST_LAST_SETTING];
-//! Default of Theater and Sleep
+//! Default of Theater and Sleep, and the longest in low power
 #define SHORT_LIGHT_TIME_MS 5000U
+//! Medium in the settings
+#define LOW_POWER_VIBRATION 60
 //! In seconds, 0 for the default
 static uint8_t s_light_times[DeviceModeCount];
 //! Each a DarkMode, or SETTING_DEFAULT. Normal is in the shell prefs.
@@ -45,6 +51,9 @@ static LightCurve s_custom_curves[DeviceModeCount];
 //! from_hour is SETTING_DEFAULT if not set. Normal is in the shell prefs.
 static DarkModeSchedule s_dark_hours[DeviceModeCount];
 static bool s_ready;
+static bool s_low_power;
+//! The app keeps touch on in low power
+static bool s_low_power_touch;
 
 // Quiet is never stored: it comes from Quiet Time. Stored modes are Normal, Theater or Sleep.
 static DeviceMode s_stored = DeviceModeNormal;
@@ -104,6 +113,11 @@ void device_mode_init(void) {
   if (!device_mode_store_get(DARK_HOURS_KEY, s_dark_hours, sizeof(s_dark_hours))) {
     memset(s_dark_hours, SETTING_DEFAULT, sizeof(s_dark_hours));
   }
+  if (!device_mode_store_get(LOW_POWER_KEY, &s_low_power, sizeof(s_low_power))) {
+    s_low_power = false;
+  }
+  // No workout goes on at boot
+  activity_set_paused(s_low_power);
   s_ready = true;
   prv_store(DeviceModeNormal);
   if (do_not_disturb_is_manually_enabled()) {
@@ -179,6 +193,42 @@ void device_mode_resume_quiet(void) {
     s_quiet_interrupted = false;
     do_not_disturb_resume();
   }
+}
+
+bool device_mode_is_low_power(void) {
+  return s_low_power;
+}
+
+//! On the system work queue, as Health saves its data when it stops
+static void prv_update_health([[maybe_unused]] void *data) {
+  activity_set_paused(s_low_power && !workout_service_is_workout_ongoing());
+}
+
+void device_mode_set_low_power(bool on) {
+  if (on == s_low_power) {
+    return;
+  }
+  s_low_power = on;
+  device_mode_store_set(LOW_POWER_KEY, &s_low_power, sizeof(s_low_power));
+  pbl_sys_work_call(prv_update_health, nullptr);
+  device_mode_changed();
+}
+
+void device_mode_set_touch_in_low_power(bool on) {
+  if (on != s_low_power_touch) {
+    s_low_power_touch = on;
+    device_mode_changed();
+  }
+}
+
+void device_mode_handle_workout_change(void) {
+  if (s_low_power) {
+    pbl_sys_work_call(prv_update_health, nullptr);
+  }
+}
+
+bool device_mode_is_off_in_low_power(ModeSetting setting) {
+  return setting == ModeSettingWake || setting == ModeSettingTouch;
 }
 
 bool device_mode_allows_auto_light(void) {
@@ -371,6 +421,10 @@ uint8_t device_mode_get_setting(DeviceMode mode, ModeSetting setting) {
 }
 
 uint8_t device_mode_get_current_setting(ModeSetting setting) {
+  if (s_low_power && device_mode_is_off_in_low_power(setting) &&
+      !(setting == ModeSettingTouch && s_low_power_touch)) {
+    return false;
+  }
   return device_mode_get_setting(device_mode_get(), setting);
 }
 
@@ -408,6 +462,14 @@ void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {
   }
   s_light_times[mode] = (uint8_t)(time_ms / 1000U);
   device_mode_store_set(LIGHT_TIMES_KEY, s_light_times, sizeof(s_light_times));
+}
+
+uint32_t device_mode_limit_light_time_ms(uint32_t time_ms) {
+  return s_low_power ? PBL_MIN(time_ms, SHORT_LIGHT_TIME_MS) : time_ms;
+}
+
+uint8_t device_mode_limit_vibration(uint8_t percent) {
+  return s_low_power ? PBL_MIN(percent, LOW_POWER_VIBRATION) : percent;
 }
 
 DarkMode device_mode_get_dark_mode(DeviceMode mode) {
@@ -510,7 +572,7 @@ ModeBrightness device_mode_get_brightness(void) {
 }
 
 bool device_mode_wakes_on_motion(void) {
-  return s_ready && device_mode_get_setting(device_mode_get(), ModeSettingWake);
+  return s_ready && device_mode_get_current_setting(ModeSettingWake);
 }
 
 void device_mode_changed(void) {
@@ -520,7 +582,8 @@ void device_mode_changed(void) {
   // The accelerometer only looks for movements when they light the display
   accel_manager_set_motion_backlight_enabled(device_mode_wakes_on_motion());
   light_update_wake_gesture();
-  vibe_pattern_set_level(device_mode_get_setting(device_mode_get(), ModeSettingVibration));
+  vibe_pattern_set_level(device_mode_limit_vibration(
+      device_mode_get_setting(device_mode_get(), ModeSettingVibration)));
 #ifdef CONFIG_TOUCH
   touch_set_active(device_mode_get_current_setting(ModeSettingTouch));
 #endif

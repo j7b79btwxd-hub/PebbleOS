@@ -9,7 +9,7 @@
 #include <pebble/ui/action_toggle.h>
 
 static bool prv_get_state(void *context) {
-  return device_mode_get_current_setting(ModeSettingTouch);
+  return device_mode_get_setting(device_mode_get(), ModeSettingTouch);
 }
 
 static void prv_set_state(bool enabled, void *context) {

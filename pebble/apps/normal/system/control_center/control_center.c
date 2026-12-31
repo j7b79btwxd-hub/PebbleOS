@@ -13,6 +13,7 @@
 #include <pebble/applib/app.h>
 #include <pebble/applib/app_launch_reason.h>
 #include <pebble/applib/app_malloc.h>
+#include <pebble/applib/app_timer.h>
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/applib/tick_timer_service.h>
@@ -40,6 +41,7 @@
 #include <pebble/ui/kino/reel_custom.h>
 #include <pebble/ui/popup_menu.h>
 #include <pebble/ui/tap_area.h>
+#include <pebble/ui/title_box.h>
 
 // The time, two tiles, a row with every mode, two tiles, the battery: laid out for the 260 px round
 // display and the 200x228 one.
@@ -54,6 +56,8 @@
 #define CORNER    14
 #define FOCUS_W   3
 
+#define LOW_POWER_COLOR PBL_IF_COLOR_ELSE(GColorYellow, GColorWhite)
+
 typedef enum {
   TileLock,
   TilePower,
@@ -67,7 +71,11 @@ typedef struct {
   Window window;
   Layer layer;
   TapArea tap_area;
+  TitleBox box;
   Tile focus;
+  bool picked;         //!< a mode was picked here, not asked about yet
+  DeviceMode old_mode; //!< the mode before that
+  void (*leave)(void); //!< how to leave once the question is answered
 } ControlCenterData;
 
 static const DeviceMode s_modes[] = {
@@ -98,6 +106,15 @@ static GRect prv_mode_rect(const ControlCenterData *data, size_t index) {
   const GRect row = prv_tile_rect(data, TileModes);
   const int16_t width = row.size.w / PBL_ARRAY_SIZE(s_modes);
   return GRect(row.origin.x + (int16_t)index * width, row.origin.y, width, row.size.h);
+}
+
+//! @return Where a tap switches low power: around the battery, below the tiles
+static GRect prv_battery_rect(const ControlCenterData *data) {
+  const GRect left = prv_tile_rect(data, TileScreen);
+  const GRect right = prv_tile_rect(data, TileNoise);
+  const int16_t top = left.origin.y + left.size.h;
+  return GRect(left.origin.x, top, right.origin.x + right.size.w - left.origin.x,
+               data->layer.bounds.size.h - top);
 }
 
 /////////////////////
@@ -175,12 +192,13 @@ static GPoint prv_icon_center(GRect tile) {
 
 static void prv_draw_tile(GContext *ctx, const ControlCenterData *data, Tile tile) {
   const GRect rect = prv_tile_rect(data, tile);
-  const GColor background = GColorDarkGray;
+  const bool active = (tile == TilePower && device_mode_is_low_power());
+  const GColor background = active ? LOW_POWER_COLOR : GColorDarkGray;
   graphics_context_set_fill_color(ctx, background);
   graphics_fill_round_rect(ctx, &rect, CORNER, GCornersAll);
 
   const GPoint center = prv_icon_center(rect);
-  GColor color = GColorWhite;
+  GColor color = active ? GColorBlack : GColorWhite;
   char label[16] = "";
   switch (tile) {
     case TileLock:
@@ -193,7 +211,7 @@ static void prv_draw_tile(GContext *ctx, const ControlCenterData *data, Tile til
     case TilePower:
       prv_set_icon_color(ctx, color);
       prv_draw_power(ctx, center, background);
-      strcpy(label, "Power");
+      strcpy(label, active ? "Low power" : "Power");
       break;
     case TileScreen:
       prv_set_icon_color(ctx, color);
@@ -212,9 +230,10 @@ static void prv_draw_tile(GContext *ctx, const ControlCenterData *data, Tile til
 }
 
 static void prv_draw_modes(GContext *ctx, const ControlCenterData *data) {
-  // White, or the accent color while the row has the focus and Select changes the mode
-  const GColor highlight =
-      (data->focus == TileModes) ? shell_prefs_get_theme_highlight_color() : GColorWhite;
+  // The accent color while the row has the focus and Select changes the mode
+  const GColor highlight = (data->focus == TileModes)   ? shell_prefs_get_theme_highlight_color()
+                           : device_mode_is_low_power() ? LOW_POWER_COLOR
+                                                        : GColorWhite;
   const DeviceMode current = device_mode_get();
   graphics_context_set_fill_color(ctx, GColorDarkGray);
   const GRect row = prv_tile_rect(data, TileModes);
@@ -270,7 +289,7 @@ static void prv_draw_battery(GContext *ctx, const GRect *bounds) {
   const int16_t icon_w = 22;
   const int16_t x = (bounds->size.w - icon_w - 5 - text.w) / 2;
   const int16_t y = bounds->size.h - BATTERY_H - PBL_IF_ROUND_ELSE(7, 1);
-  prv_set_icon_color(ctx, GColorWhite);
+  prv_set_icon_color(ctx, device_mode_is_low_power() ? LOW_POWER_COLOR : GColorWhite);
   graphics_context_set_stroke_width(ctx, 1);
   graphics_draw_rect(ctx, &GRect(x, y + 4, icon_w - 2, 11));
   graphics_fill_rect(ctx, &GRect(x + icon_w - 2, y + 7, 2, 5));
@@ -301,19 +320,119 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
 }
 
 /////////////////////
+// Low power
+
+static void prv_toggle_low_power(void) {
+  ControlCenterData *data = app_state_get_user_data();
+  const bool on = !device_mode_is_low_power();
+  device_mode_set_low_power(on);
+  // Only modes picked from now on are asked about
+  data->picked = false;
+  layer_mark_dirty(&data->layer);
+  if (!on) {
+    title_box_show(&data->box, "Low power mode disabled", nullptr);
+    return;
+  }
+#ifdef CONFIG_TOUCH
+  if (device_mode_get_setting(device_mode_get(), ModeSettingTouch)) {
+    title_box_show(&data->box, "Low power mode enabled",
+                   "Touch will be off outside of control center.");
+    return;
+  }
+#endif
+  title_box_show(&data->box, "Low power mode enabled", nullptr);
+}
+
+static const char *prv_question_label(uint16_t index, [[maybe_unused]] void *context) {
+  return (index == 0) ? "Keep it on" : "Turn it off";
+}
+
+static void prv_leave_later([[maybe_unused]] void *context) {
+  ControlCenterData *data = app_state_get_user_data();
+  data->leave();
+}
+
+static bool prv_question_can_close(void *context) {
+  const ControlCenterData *data = context;
+  if (data->leave) {
+    // Once the popup is done with the click
+    app_timer_register(1, prv_leave_later, nullptr);
+  }
+  return true;
+}
+
+static bool prv_question_select(uint16_t index, void *context) {
+  if (index != 0) {
+    device_mode_set_low_power(false);
+  }
+  return prv_question_can_close(context);
+}
+
+//! Pick a mode here, unlike one that a schedule turns on
+static void prv_pick_mode(ControlCenterData *data, DeviceMode mode) {
+  if (!data->picked) {
+    data->picked = true;
+    data->old_mode = device_mode_get();
+  }
+  device_mode_set(mode);
+}
+
+//! Ask if low power goes on, if another mode was picked
+//! @param leave Called after the answer, or NULL to stay
+//! @return False if there is nothing to ask
+static bool prv_ask_low_power(ControlCenterData *data, void (*leave)(void)) {
+  const bool changed = data->picked && device_mode_get() != data->old_mode;
+  data->picked = false;
+  if (!device_mode_is_low_power() || !changed) {
+    return false;
+  }
+  static const PopupMenuConfig s_config = {
+    .get_label = prv_question_label,
+    .select = prv_question_select,
+    .can_close = prv_question_can_close,
+  };
+  data->leave = leave;
+  popup_menu_push("Turn off low power?", nullptr, 2, &s_config, data);
+  return true;
+}
+
+/////////////////////
 // The Power popup
 
 typedef enum {
+  PowerItemLowPower,
   PowerItemRestart,
   PowerItemShutDown,
   PowerItemCount,
 } PowerItem;
 
 static const char *prv_power_label(uint16_t index, [[maybe_unused]] void *context) {
-  return (index == PowerItemRestart) ? "Restart" : "Shut down";
+  switch (index) {
+    case PowerItemLowPower:
+      return "Low power";
+    case PowerItemRestart:
+      return "Restart";
+    default:
+      return "Shut down";
+  }
+}
+
+static const char *prv_power_value(uint16_t index, [[maybe_unused]] void *context) {
+  if (index != PowerItemLowPower) {
+    return "";
+  }
+  return device_mode_is_low_power() ? "On" : "Off";
+}
+
+static const char *prv_power_header(uint16_t index, [[maybe_unused]] void *context) {
+  return (index == PowerItemRestart) ? "" : nullptr;
 }
 
 static bool prv_power_select(uint16_t index, [[maybe_unused]] void *context) {
+  if (index == PowerItemLowPower) {
+    prv_toggle_low_power();
+    return true;
+  }
   if (index == PowerItemRestart) {
     pbl_reboot();
   }
@@ -338,6 +457,8 @@ static void prv_power_icon_draw([[maybe_unused]] KinoReel *reel, GContext *ctx, 
 static void prv_open_power(void) {
   static const PopupMenuConfig s_config = {
     .get_label = prv_power_label,
+    .get_value = prv_power_value,
+    .get_header = prv_power_header,
     .select = prv_power_select,
   };
   static const KinoReelImpl s_icon_impl = {
@@ -385,6 +506,7 @@ static void prv_press_tile(ControlCenterData *data, Tile tile) {
 static void prv_move_focus(ControlCenterData *data, int step) {
   data->focus = (Tile)((data->focus + TileCount + step) % TileCount);
   layer_mark_dirty(&data->layer);
+  prv_ask_low_power(data, nullptr);
 }
 
 static void prv_click_up([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
@@ -397,8 +519,11 @@ static void prv_click_down([[maybe_unused]] ClickRecognizerRef recognizer, void 
 
 static void prv_click_select([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
   ControlCenterData *data = context;
+  if (title_box_dismiss(&data->box)) {
+    return;
+  }
   if (data->focus == TileModes) {
-    device_mode_set((DeviceMode)((device_mode_get() + 1) % DeviceModeCount));
+    prv_pick_mode(data, (DeviceMode)((device_mode_get() + 1) % DeviceModeCount));
     // Sleep mode has its own brightness
     light_enable_interaction(true);
     layer_mark_dirty(&data->layer);
@@ -431,9 +556,18 @@ static void prv_go_back(void) {
   app_manager_put_launch_app_event(&(AppLaunchEventConfig){.id = APP_ID_LAUNCHER_MENU});
 }
 
-static void prv_click_back([[maybe_unused]] ClickRecognizerRef recognizer,
-                           [[maybe_unused]] void *context) {
-  prv_go_back();
+//! Leave, after the question about low power if there is one
+static void prv_leave(ControlCenterData *data, void (*leave)(void)) {
+  if (!prv_ask_low_power(data, leave)) {
+    leave();
+  }
+}
+
+static void prv_click_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  ControlCenterData *data = context;
+  if (!title_box_dismiss(&data->box)) {
+    prv_leave(data, prv_go_back);
+  }
 }
 
 static void prv_click_config([[maybe_unused]] void *context) {
@@ -445,35 +579,48 @@ static void prv_click_config([[maybe_unused]] void *context) {
 
 static void prv_tap(GPoint point, void *context) {
   ControlCenterData *data = context;
+  if (title_box_dismiss_at(&data->box, point)) {
+    return;
+  }
   for (size_t i = 0; i < PBL_ARRAY_SIZE(s_modes); i++) {
     const GRect rect = prv_mode_rect(data, i);
     if (grect_contains_point(&rect, &point)) {
       data->focus = TileModes;
-      device_mode_set(s_modes[i]);
+      prv_pick_mode(data, s_modes[i]);
       // Sleep mode has its own brightness
       light_enable_interaction(true);
       graphics_input_haptic(GraphicsHaptic_TouchTick);
       layer_mark_dirty(&data->layer);
+      prv_ask_low_power(data, nullptr);
       return;
     }
+  }
+  const GRect battery = prv_battery_rect(data);
+  if (grect_contains_point(&battery, &point)) {
+    prv_toggle_low_power();
+    graphics_input_haptic(GraphicsHaptic_TouchTick);
+    return;
   }
   for (Tile tile = TileLock; tile < TileCount; tile++) {
     const GRect rect = prv_tile_rect(data, tile);
     if (tile != TileModes && grect_contains_point(&rect, &point)) {
       data->focus = tile;
+      layer_mark_dirty(&data->layer);
       graphics_input_haptic(GraphicsHaptic_TouchTick);
-      prv_press_tile(data, tile);
+      if (!prv_ask_low_power(data, nullptr)) {
+        prv_press_tile(data, tile);
+      }
       return;
     }
   }
 }
 
-static void prv_swipe(SwipeDirection direction, [[maybe_unused]] void *context) {
+static void prv_swipe(SwipeDirection direction, void *context) {
   if (direction == SwipeDirection_Right) {
-    prv_go_back();
+    prv_leave(context, prv_go_back);
   } else if (direction == SwipeDirection_Left) {
     // It is on the left of the watchface and the launcher
-    prv_close();
+    prv_leave(context, prv_close);
   }
 }
 
@@ -503,12 +650,15 @@ static void prv_init(void) {
   // Opening the control center lights the screen, so the mode can be seen and changed in any mode
   // The way out of a mode that keeps the display dark
   light_set_lit_in_dark_modes(true);
+  // A tap on the battery turns low power off again
+  device_mode_set_touch_in_low_power(true);
   light_enable_interaction(true);
   window_set_overrides_back_button(window, true);
   window_set_click_config_provider_with_context(window, prv_click_config, data);
   layer_init(&data->layer, &window_get_root_layer(window)->frame);
   layer_set_update_proc(&data->layer, prv_update_proc);
   layer_add_child(window_get_root_layer(window), &data->layer);
+  title_box_init(&data->box, window_get_root_layer(window));
   data->tap_area = (TapArea){.tap = prv_tap, .swipe = prv_swipe, .context = data};
   tap_area_init(&data->tap_area, &data->layer);
   // Touch works here even with Touch Navigation turned off
@@ -519,9 +669,11 @@ static void prv_init(void) {
 
 static void prv_deinit(void) {
   light_set_lit_in_dark_modes(false);
+  device_mode_set_touch_in_low_power(false);
   ControlCenterData *data = app_state_get_user_data();
   tick_timer_service_unsubscribe();
   tap_area_deinit(&data->tap_area);
+  title_box_deinit(&data->box);
   app_free(data);
 }
 
