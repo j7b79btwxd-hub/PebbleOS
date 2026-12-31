@@ -87,6 +87,15 @@ static const Feature s_features[] = {
     .get_choice = prv_idle_get_choice,
   },
 #endif
+#ifdef CONFIG_SERVICE_WRIST_FLICK
+  {
+    /// Settings item: a quick turn of the wrist closes a notification or silences a call
+    .title = pbl_i18n_noop("Flick to Dismiss"),
+    .get = shell_prefs_get_wrist_flick,
+    .set = shell_prefs_set_wrist_flick,
+    .is_paused = device_mode_is_low_power,
+  },
+#endif
 #ifdef CONFIG_BACKLIGHT
   {
     .title = pbl_i18n_noop("Finer Brightness"),

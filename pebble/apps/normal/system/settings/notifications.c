@@ -19,6 +19,7 @@
 #include <pebble/services/notifications/alerts_preferences_private.h>
 #include <pebble/services/notifications/alerts_private.h>
 #include <pebble/services/timeline/notification_layout.h>
+#include <pebble/shell/prefs.h>
 #include <pebble/ui/app_window_stack.h>
 #include <pebble/ui/option_menu_window.h>
 #include <pebble/ui/ui.h>

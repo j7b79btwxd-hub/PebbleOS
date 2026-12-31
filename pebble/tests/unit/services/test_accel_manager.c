@@ -840,6 +840,35 @@ PBL_TEST(accel_manager, lock_watches_movements_without_the_light) {
   pbl_test_assert(!pbl_sensor_get_event(ACCEL, PBL_SENSOR_EVENT_SHAKE));
 }
 
+PBL_TEST(accel_manager, flick_watches_movements_along_with_the_light) {
+  s_shake_count = 0;
+  s_movement_count = 0;
+  s_uptime_ms = 5000;
+  s_shake_time_us = 4999000;
+  accel_manager_update_sensitivity(25);
+  const int32_t shake_threshold = s_shake_threshold;
+
+  // Even while the light needs a stronger movement
+  accel_manager_set_motion_backlight_enabled(true);
+  accel_manager_set_movement_threshold(2000);
+  accel_manager_watch_movement(AccelMovementWatcher_Light, true);
+  pbl_test_assert_eq(s_shake_threshold, 2000);
+  accel_manager_watch_movement(AccelMovementWatcher_Flick, true);
+  pbl_test_assert_eq(s_shake_threshold, CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD);
+
+  // One movement is for both
+  prv_report_shake(PBL_SENSOR_MOD_X, 1);
+  pbl_test_assert_eq(s_movement_count, 1);
+  pbl_test_assert_eq(s_shake_count, 0);
+  pbl_test_assert_eq(s_shake_threshold, shake_threshold);
+
+  // Detection stays on between movements, until the flick stops
+  accel_manager_set_motion_backlight_enabled(false);
+  pbl_test_assert(pbl_sensor_get_event(ACCEL, PBL_SENSOR_EVENT_SHAKE));
+  accel_manager_watch_movement(AccelMovementWatcher_Flick, false);
+  pbl_test_assert(!pbl_sensor_get_event(ACCEL, PBL_SENSOR_EVENT_SHAKE));
+}
+
 PBL_TEST(accel_manager, movement_after_a_reading_is_marked) {
   AccelData data;
   s_uptime_ms = 5000;

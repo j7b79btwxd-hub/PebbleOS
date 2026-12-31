@@ -441,6 +441,9 @@ static uint8_t s_sleep_auto_lock = SleepAutoLockLessLikely;
 #define PREF_KEY_AUTO_LOCK_MINS "autoLockMins"
 static uint8_t s_auto_lock_mins = AUTO_LOCK_MINS_DEFAULT;
 
+#define PREF_KEY_WRIST_FLICK "wristFlick"
+static bool s_wrist_flick = true;
+
 #define PREF_KEY_IDLE_WATCHFACE_S "idleFaceSecs"
 static uint8_t s_idle_watchface_s = IDLE_WATCHFACE_S_DEFAULT;
 
@@ -1256,6 +1259,11 @@ static bool prv_set_s_auto_lock_mins(uint8_t *mins) {
   const bool valid = (*mins <= AUTO_LOCK_MINS_MAX);
   s_auto_lock_mins = valid ? *mins : AUTO_LOCK_MINS_DEFAULT;
   return valid;
+}
+
+static bool prv_set_s_wrist_flick(bool *enabled) {
+  s_wrist_flick = *enabled;
+  return true;
 }
 
 static bool prv_set_s_idle_watchface_s(uint8_t *seconds) {
@@ -2931,6 +2939,14 @@ uint8_t shell_prefs_get_auto_lock_mins(void) {
 
 void shell_prefs_set_auto_lock_mins(uint8_t mins) {
   prv_pref_set(PREF_KEY_AUTO_LOCK_MINS, &mins, sizeof(mins));
+}
+
+bool shell_prefs_get_wrist_flick(void) {
+  return s_wrist_flick;
+}
+
+void shell_prefs_set_wrist_flick(bool enabled) {
+  prv_pref_set(PREF_KEY_WRIST_FLICK, &enabled, sizeof(enabled));
 }
 
 uint8_t shell_prefs_get_idle_watchface_s(void) {

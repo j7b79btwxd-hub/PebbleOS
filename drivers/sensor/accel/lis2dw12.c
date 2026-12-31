@@ -1122,6 +1122,17 @@ static int prv_read(const struct pbl_sensor *sensor, enum pbl_sensor_type type,
     return 0;
   }
 
+  // Sampling without the FIFO: the registers hold the last sample, and a mode change could look
+  // like a shake
+  if (s_dev->state->req_interval_us > 0U) {
+    if (!prv_lis2dw12_read(LIS2DW12_OUT_X_L, raw, LIS2DW12_SAMPLE_SIZE_BYTES)) {
+      PBL_LOG_ERR("Failed to read sample");
+      return -EIO;
+    }
+    frame->timestamp_us = pbl_uptime_us();
+    return 0;
+  }
+
   // Save CTRL1
   ret = prv_lis2dw12_read(LIS2DW12_CTRL1, &ctrl1_bck, 1);
   if (!ret) {

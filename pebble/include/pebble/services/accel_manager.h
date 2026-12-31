@@ -131,6 +131,8 @@ typedef enum {
   AccelMovementWatcher_Light,
   /** The lock. Only while nothing else uses movements or shakes. */
   AccelMovementWatcher_Lock,
+  /** The wrist flick. Takes the next shake if it comes first. */
+  AccelMovementWatcher_Flick,
 } AccelMovementWatcher;
 
 /**
