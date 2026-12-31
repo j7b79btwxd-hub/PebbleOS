@@ -72,3 +72,6 @@ void PBL_WEAK app_manager_get_framebuffer_size(GSize *size) {
 
 PBL_WEAK void app_manager_fetch_app(AppInstallId id, AppFetchUIArgs *fetch_args) {
 }
+
+void PBL_WEAK app_manager_put_launch_system_app(const PebbleProcessMd *md) {
+}

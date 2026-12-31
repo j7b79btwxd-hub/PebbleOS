@@ -1842,7 +1842,8 @@ static void prv_menu_touch_offset_bounds(MenuLayer *menu_layer, int16_t *min_y, 
   // can reach the centre (the scroll layer itself does not clip in that mode): exactly to the
   // terminal row's centred rest offset when it is the selection -- the case whenever these
   // bounds actually clamp, so free travel ends where a button step would rest -- and coarsely by
-  // half a frame otherwise (mid-list, where the bounds are not in play).
+  // half a frame otherwise (mid-list, where the bounds are not in play). A list shorter than the
+  // frame has to stop there too, or a fling to its end coasts far past it.
   const int16_t frame_h = menu_layer->scroll_layer.layer.frame.size.h;
   const int16_t content_h = scroll_layer_get_content_size(&menu_layer->scroll_layer).h;
   *min_y = PBL_MIN((int16_t)(frame_h - content_h), (int16_t)0);
@@ -1854,7 +1855,7 @@ static void prv_menu_touch_offset_bounds(MenuLayer *menu_layer, int16_t *min_y, 
                  : (int16_t)(frame_h / 2);
     *min_y = prv_menu_index_is_last_index(menu_layer, &menu_layer->selection.index)
                  ? (int16_t)(sel_rest_y - menu_layer->selection.y)
-                 : (int16_t)(*min_y - (frame_h / 2));
+                 : (int16_t)(frame_h / 2 - content_h);
   }
 }
 
