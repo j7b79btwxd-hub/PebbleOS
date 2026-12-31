@@ -75,6 +75,7 @@ FAKE_VALUE_FUNC(bool, touch_nav_enabled);
 FAKE_VALUE_FUNC(bool, touch_app_nav_active);
 FAKE_VALUE_FUNC(bool, touch_has_app_subscribers);
 FAKE_VALUE_FUNC(bool, touch_service_is_globally_enabled);
+FAKE_VALUE_FUNC(bool, light_is_on);
 FAKE_VOID_FUNC(light_touch_down);
 FAKE_VOID_FUNC(light_touch_moved);
 FAKE_VOID_FUNC(light_touch_up);
@@ -155,6 +156,7 @@ FAKE_VOID_FUNC(modal_manager_event_loop_upkeep);
   FAKE(touch_app_nav_active)                              \
   FAKE(touch_has_app_subscribers)                         \
   FAKE(touch_service_is_globally_enabled)                 \
+  FAKE(light_is_on)                                       \
   FAKE(light_touch_down)                                  \
   FAKE(light_touch_moved)                                 \
   FAKE(light_touch_up)                                    \
@@ -815,6 +817,37 @@ PBL_TEST(event_loop, touch_light_needs_consumer) {
   touch_service_is_globally_enabled_fake.return_val = false;
   prv_touch(TouchEvent_Touchdown, 0, 0);
   pbl_test_assert_eq(light_touch_down_fake.call_count, 3);
+}
+
+PBL_TEST(event_loop, touch_keeps_light_on_when_it_cannot_turn_it_on) {
+  prv_run_calls(nullptr, 0);
+  touch_session_is_active_fake.return_val = true;
+  touch_app_nav_active_fake.return_val = true;
+  backlight_get_touch_wake_fake.return_val = BacklightTouchWake_DoubleTap;
+  device_mode_get_current_setting_fake.return_val = false;
+
+  prv_touch(TouchEvent_Touchdown, 10, 20);
+  prv_touch(TouchEvent_PositionUpdate, 15, 25);
+  prv_touch(TouchEvent_Liftoff, 15, 25);
+  prv_gesture(GestureEvent_DoubleTap);
+  pbl_test_assert_eq(light_touch_down_fake.call_count, 0);
+  pbl_test_assert_eq(light_touch_moved_fake.call_count, 0);
+  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 0);
+
+  // Something else turned it on
+  light_is_on_fake.return_val = true;
+  prv_touch(TouchEvent_Touchdown, 10, 20);
+  prv_touch(TouchEvent_PositionUpdate, 15, 25);
+  prv_gesture(GestureEvent_DoubleTap);
+  pbl_test_assert_eq(light_touch_down_fake.call_count, 1);
+  pbl_test_assert_eq(light_touch_moved_fake.call_count, 1);
+  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+
+  // It went off under a still finger
+  light_is_on_fake.return_val = false;
+  prv_touch(TouchEvent_PositionUpdate, 20, 30);
+  prv_touch(TouchEvent_Liftoff, 20, 30);
+  pbl_test_assert_eq(light_touch_moved_fake.call_count, 1);
 }
 
 static void prv_edge_swipe_down(void) {

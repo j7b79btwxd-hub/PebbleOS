@@ -230,6 +230,11 @@ static struct pbl_wire_subscriber s_movement_subscriber = {
 };
 
 #ifdef CONFIG_TOUCH
+//! A mode can stop touch from turning the light on, but not from keeping it on
+static bool prv_touch_drives_light(void) {
+  return light_is_on() || device_mode_get_current_setting(ModeSettingTouchLight);
+}
+
 static void prv_touch_raw(void *data, void *context) {
   TouchEvent touch = touch_event_unpack(data);
   // Raw touches only navigate (and hold the backlight) while the
@@ -254,7 +259,7 @@ static void prv_touch_raw(void *data, void *context) {
     // is disabled. Both the toggle and this handler run on Main, so the switch
     // is already settled. A mode only suppresses the light; an armed touch still
     // navigates.
-    if (armed && backlight_driven && device_mode_get_current_setting(ModeSettingTouchLight) &&
+    if (armed && backlight_driven && prv_touch_drives_light() &&
         touch_service_is_globally_enabled()) {
       light_touch_down();
     }
@@ -273,7 +278,9 @@ static void prv_touch_raw(void *data, void *context) {
   } else if (touch.type == TouchEvent_PositionUpdate) {
     s_touch_contact_engaged = true;
     touch_session_extend();
-    light_touch_moved();
+    if (prv_touch_drives_light()) {
+      light_touch_moved();
+    }
   } else if (touch.type == TouchEvent_Liftoff) {
     s_touch_contact_down = false;
     light_touch_up();
@@ -361,7 +368,7 @@ static void prv_touch_gesture(void *data, void *context) {
     // arm even when the mode keeps the light off, so touch still works.
     touch_session_arm(TouchSessionArmSource_WakeGesture);
     tick_timer_set_in_view();
-    if (device_mode_get_current_setting(ModeSettingTouchLight)) {
+    if (prv_touch_drives_light()) {
       light_enable_interaction(true);
     }
   }
