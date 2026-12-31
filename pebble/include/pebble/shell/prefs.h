@@ -107,7 +107,7 @@ uint32_t backlight_get_timeout_ms(void);
 void backlight_set_timeout_ms(uint32_t timeout_ms);
 
 // Button and touch presses
-#define DEFAULT_BACKLIGHT_MANUAL_TIMEOUT_MS 15000
+#define DEFAULT_BACKLIGHT_MANUAL_TIMEOUT_MS 10000
 uint32_t backlight_get_manual_timeout_ms(void);
 void backlight_set_manual_timeout_ms(uint32_t timeout_ms);
 
