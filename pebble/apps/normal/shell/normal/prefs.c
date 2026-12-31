@@ -430,6 +430,9 @@ static uint8_t s_keyboard_layout = KeyboardLayoutAlphabetical;
 #define PREF_KEY_RECENT_APPS_COUNT "recentAppsCount"
 static uint8_t s_recent_apps_count = RECENT_APPS_COUNT_DEFAULT;
 
+#define PREF_KEY_SLEEP_AUTO_LOCK "sleepAutoLock"
+static uint8_t s_sleep_auto_lock = SleepAutoLockLessLikely;
+
 #define PREF_KEY_AUTO_LOCK_MINS "autoLockMins"
 static uint8_t s_auto_lock_mins = AUTO_LOCK_MINS_DEFAULT;
 
@@ -1230,8 +1233,14 @@ static bool prv_set_s_recent_apps_count(uint8_t *count) {
   return valid;
 }
 
+static bool prv_set_s_sleep_auto_lock(uint8_t *choice) {
+  const bool valid = (*choice < SleepAutoLockCount);
+  s_sleep_auto_lock = valid ? *choice : SleepAutoLockLessLikely;
+  return valid;
+}
+
 static bool prv_set_s_auto_lock_mins(uint8_t *mins) {
-  const bool valid = (*mins >= AUTO_LOCK_MINS_MIN && *mins <= AUTO_LOCK_MINS_MAX);
+  const bool valid = (*mins <= AUTO_LOCK_MINS_MAX);
   s_auto_lock_mins = valid ? *mins : AUTO_LOCK_MINS_DEFAULT;
   return valid;
 }
@@ -2882,6 +2891,15 @@ uint8_t shell_prefs_get_recent_apps_count(void) {
 
 void shell_prefs_set_recent_apps_count(uint8_t count) {
   prv_pref_set(PREF_KEY_RECENT_APPS_COUNT, &count, sizeof(count));
+}
+
+SleepAutoLock shell_prefs_get_sleep_auto_lock(void) {
+  return (SleepAutoLock)s_sleep_auto_lock;
+}
+
+void shell_prefs_set_sleep_auto_lock(SleepAutoLock choice) {
+  const uint8_t value = choice;
+  prv_pref_set(PREF_KEY_SLEEP_AUTO_LOCK, &value, sizeof(value));
 }
 
 uint8_t shell_prefs_get_auto_lock_mins(void) {

@@ -25,6 +25,7 @@
 typedef enum {
   PasscodeItemSet,   //!< Set the passcode, or show that it is set
   PasscodeItemDelay, //!< Minutes without movement before it locks
+  PasscodeItemSleep, //!< The same in Sleep mode
   PasscodeItemLock,  //!< Lock the watch now
   PasscodeItem_Count,
 } PasscodeItem;
@@ -33,12 +34,10 @@ typedef struct {
   SettingsCallbacks callbacks;
 } SettingsPasscodeData;
 
-static const uint8_t s_delay_values[] = {5, 10, 15, 30};
+static const uint8_t s_delay_values[] = {5, 10, 15, 30, 0};
 static const char *s_delay_labels[] = {
-  pbl_i18n_noop("5 Minutes"),
-  pbl_i18n_noop("10 Minutes"),
-  pbl_i18n_noop("15 Minutes"),
-  pbl_i18n_noop("30 Minutes"),
+  pbl_i18n_noop("5 Minutes"),  pbl_i18n_noop("10 Minutes"), pbl_i18n_noop("15 Minutes"),
+  pbl_i18n_noop("30 Minutes"), pbl_i18n_noop("Off"),
 };
 
 static int prv_delay_get_index(void) {
@@ -64,6 +63,27 @@ static void prv_delay_menu_push(SettingsPasscodeData *data) {
                             true /* icons_enabled */, s_delay_labels, data);
 }
 
+static const char *s_sleep_labels[SleepAutoLockCount] = {
+  [SleepAutoLockNormal] = pbl_i18n_noop("Normal"),
+  [SleepAutoLockLessLikely] = pbl_i18n_noop("Less Likely"),
+  [SleepAutoLockNever] = pbl_i18n_noop("Never"),
+};
+
+static void prv_sleep_select(OptionMenu *option_menu, int selection, void *context) {
+  shell_prefs_set_sleep_auto_lock((SleepAutoLock)selection);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_sleep_menu_push(SettingsPasscodeData *data) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_sleep_select,
+  };
+  settings_option_menu_push(pbl_i18n_noop("Sleep Auto Lock"), OptionMenuContentType_SingleLine,
+                            shell_prefs_get_sleep_auto_lock(), &callbacks,
+                            PBL_ARRAY_SIZE(s_sleep_labels), true /* icons_enabled */,
+                            s_sleep_labels, data);
+}
+
 static void prv_deinit_cb(SettingsCallbacks *context) {
   SettingsPasscodeData *data = (SettingsPasscodeData *)context;
   pbl_i18n_free_all(data);
@@ -86,6 +106,12 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
       title = pbl_i18n_get("Auto Lock", data);
       subtitle = pbl_i18n_get(s_delay_labels[prv_delay_get_index()], data);
       break;
+    case PasscodeItemSleep:
+      title = pbl_i18n_get("Sleep Auto Lock", data);
+      subtitle = (shell_prefs_get_auto_lock_mins() == 0)
+                     ? pbl_i18n_get("Off", data)
+                     : pbl_i18n_get(s_sleep_labels[shell_prefs_get_sleep_auto_lock()], data);
+      break;
     case PasscodeItemLock:
       title = pbl_i18n_get("Lock now", data);
       subtitle = set ? nullptr : pbl_i18n_get("Set a passcode first", data);
@@ -106,6 +132,12 @@ static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
       break;
     case PasscodeItemDelay:
       prv_delay_menu_push((SettingsPasscodeData *)context);
+      break;
+    case PasscodeItemSleep:
+      // Nothing to choose while Auto Lock is off
+      if (shell_prefs_get_auto_lock_mins() != 0) {
+        prv_sleep_menu_push((SettingsPasscodeData *)context);
+      }
       break;
     case PasscodeItemLock:
       if (set) {

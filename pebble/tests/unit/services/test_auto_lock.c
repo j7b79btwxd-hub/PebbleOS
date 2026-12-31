@@ -61,3 +61,13 @@ PBL_TEST(auto_lock, slow_turns_restart_the_delay) {
   prv_still(DELAY_MINS);
   pbl_test_assert(prv_minute());
 }
+
+PBL_TEST(auto_lock, delay_in_sleep_mode) {
+  pbl_test_assert_eq(auto_lock_get_delay_mins(SleepAutoLockNormal, 5), 5);
+  pbl_test_assert_eq(auto_lock_get_delay_mins(SleepAutoLockLessLikely, 5), AUTO_LOCK_SLEEP_MINS);
+  pbl_test_assert_eq(auto_lock_get_delay_mins(SleepAutoLockLessLikely, 60), 60);
+  pbl_test_assert_eq(auto_lock_get_delay_mins(SleepAutoLockNever, 5), 0);
+  // Off in the other modes is off here too
+  pbl_test_assert_eq(auto_lock_get_delay_mins(SleepAutoLockNormal, 0), 0);
+  pbl_test_assert_eq(auto_lock_get_delay_mins(SleepAutoLockLessLikely, 0), 0);
+}

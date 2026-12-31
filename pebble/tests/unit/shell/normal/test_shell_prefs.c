@@ -547,10 +547,18 @@ PBL_TEST(shell_prefs, idle_watchface_s) {
   pbl_test_assert_eq(shell_prefs_get_idle_watchface_s(), IDLE_WATCHFACE_S_DEFAULT);
 }
 
+PBL_TEST(shell_prefs, sleep_auto_lock) {
+  pbl_test_assert_eq(shell_prefs_get_sleep_auto_lock(), SleepAutoLockLessLikely);
+  shell_prefs_set_sleep_auto_lock(SleepAutoLockNever);
+  pbl_test_assert_eq(shell_prefs_get_sleep_auto_lock(), SleepAutoLockNever);
+}
+
 PBL_TEST(shell_prefs, auto_lock_mins) {
   pbl_test_assert_eq(shell_prefs_get_auto_lock_mins(), AUTO_LOCK_MINS_DEFAULT);
   shell_prefs_set_auto_lock_mins(30);
   pbl_test_assert_eq(shell_prefs_get_auto_lock_mins(), 30);
+  shell_prefs_set_auto_lock_mins(0);
+  pbl_test_assert_eq(shell_prefs_get_auto_lock_mins(), 0);
 }
 
 PBL_TEST(shell_prefs, simple_flags) {
