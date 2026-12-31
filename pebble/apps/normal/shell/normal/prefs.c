@@ -393,6 +393,9 @@ static uint8_t s_dark_mode = DarkModeOff;
 static uint8_t s_keyboard_layout = KeyboardLayoutAlphabetical;
 #define PREF_KEY_RECENT_APPS_COUNT "recentAppsCount"
 static uint8_t s_recent_apps_count = RECENT_APPS_COUNT_DEFAULT;
+
+#define PREF_KEY_AUTO_LOCK_MINS "autoLockMins"
+static uint8_t s_auto_lock_mins = AUTO_LOCK_MINS_DEFAULT;
 #define PREF_KEY_ROUNDED_SEPARATOR "roundedSeparator"
 static bool s_rounded_separator = false;
 #define DEFAULT_DARK_MODE_SCHEDULE {.from_hour = 19, .from_minute = 0, .to_hour = 7, .to_minute = 0}
@@ -1137,6 +1140,12 @@ static bool prv_set_s_keyboard_layout(uint8_t *layout) {
 static bool prv_set_s_recent_apps_count(uint8_t *count) {
   const bool valid = (*count <= RECENT_APPS_COUNT_MAX);
   s_recent_apps_count = valid ? *count : RECENT_APPS_COUNT_DEFAULT;
+  return valid;
+}
+
+static bool prv_set_s_auto_lock_mins(uint8_t *mins) {
+  const bool valid = (*mins >= AUTO_LOCK_MINS_MIN && *mins <= AUTO_LOCK_MINS_MAX);
+  s_auto_lock_mins = valid ? *mins : AUTO_LOCK_MINS_DEFAULT;
   return valid;
 }
 
@@ -2701,6 +2710,14 @@ uint8_t shell_prefs_get_recent_apps_count(void) {
 
 void shell_prefs_set_recent_apps_count(uint8_t count) {
   prv_pref_set(PREF_KEY_RECENT_APPS_COUNT, &count, sizeof(count));
+}
+
+uint8_t shell_prefs_get_auto_lock_mins(void) {
+  return s_auto_lock_mins;
+}
+
+void shell_prefs_set_auto_lock_mins(uint8_t mins) {
+  prv_pref_set(PREF_KEY_AUTO_LOCK_MINS, &mins, sizeof(mins));
 }
 
 bool shell_prefs_get_rounded_separator(void) {
