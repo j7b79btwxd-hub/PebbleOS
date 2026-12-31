@@ -23,9 +23,11 @@
 #include <pebble/services/battery/battery_charger.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/runlevel.h>
+#include <pebble/services/touch/edge_swipe.h>
 #include <pebble/services/touch/touch.h>
 #include <pebble/services/touch/touch_session.h>
 #include <pebble/shell/prefs.h>
+#include <pebble/shell/system_shell.h>
 #include <pebble/ui/modals/modal_manager.h>
 
 DEFINE_FFF_GLOBALS;
@@ -81,6 +83,7 @@ FAKE_VOID_FUNC(app_idle_timeout_touch_up);
 FAKE_VOID_FUNC(touch_wake_gate_stamp, TouchEvent *, TouchWakeGateResult);
 FAKE_VALUE_FUNC(LegacyAppRenderMode, shell_prefs_get_legacy_app_render_mode);
 FAKE_VOID_FUNC(touch_deliver, const TouchEvent *, bool);
+FAKE_VOID_FUNC(shell_handle_edge_swipe, EdgeSwipeEdge);
 FAKE_VOID_FUNC(shell_handle_cover);
 
 // Processes
@@ -160,6 +163,7 @@ FAKE_VOID_FUNC(modal_manager_event_loop_upkeep);
   FAKE(touch_wake_gate_stamp)                             \
   FAKE(shell_prefs_get_legacy_app_render_mode)            \
   FAKE(touch_deliver)                                     \
+  FAKE(shell_handle_edge_swipe)                           \
   FAKE(shell_handle_cover)                                \
   FAKE(launcher_panic_get_current_error)                  \
   FAKE(process_manager_launch_process)                    \
@@ -828,6 +832,66 @@ PBL_TEST(event_loop, touch_keeps_light_on_when_it_cannot_turn_it_on) {
   prv_touch(TouchEvent_PositionUpdate, 20, 30);
   prv_touch(TouchEvent_Liftoff, 20, 30);
   pbl_test_assert_eq(light_touch_moved_fake.call_count, 1);
+}
+
+static void prv_edge_swipe_down(void) {
+  prv_touch(TouchEvent_Touchdown, 70, 5);
+  prv_touch(TouchEvent_PositionUpdate, 70, 20);
+  prv_touch(TouchEvent_PositionUpdate, 70, 80);
+  prv_touch(TouchEvent_Liftoff, 0, 0);
+}
+
+PBL_TEST(event_loop, edge_swipe_opens_and_cancels_the_app_gesture) {
+  prv_run_calls(nullptr, 0);
+  touch_session_is_active_fake.return_val = true;
+  touch_nav_enabled_fake.return_val = true;
+  edge_swipe_set_app_allowed(true);
+
+  prv_edge_swipe_down();
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 1);
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.arg0_val, EdgeSwipeEdge_Top);
+  // The app only gets touchdowns that cancel its gesture
+  pbl_test_assert_eq(touch_deliver_fake.call_count, 3);
+  pbl_test_assert_eq(s_delivered.type, TouchEvent_Touchdown);
+  pbl_test_assert(s_delivered.non_navigational);
+
+  prv_touch(TouchEvent_Touchdown, 5, 80);
+  prv_touch(TouchEvent_PositionUpdate, 80, 80);
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 2);
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.arg0_val, EdgeSwipeEdge_Left);
+
+  prv_touch(TouchEvent_Touchdown, 70, PBL_DISPLAY_HEIGHT - 5);
+  prv_touch(TouchEvent_PositionUpdate, 70, PBL_DISPLAY_HEIGHT - 80);
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 3);
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.arg0_val, EdgeSwipeEdge_Bottom);
+  edge_swipe_set_app_allowed(false);
+}
+
+PBL_TEST(event_loop, edge_swipe_only_where_allowed) {
+  prv_run_calls(nullptr, 0);
+  touch_session_is_active_fake.return_val = true;
+  touch_nav_enabled_fake.return_val = true;
+
+  // Another app
+  prv_edge_swipe_down();
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 0);
+  pbl_test_assert_eq(touch_deliver_fake.call_count, 4);
+
+  // The watchface, but with touch navigation turned off, or in low power, or below a modal
+  app_manager_is_watchface_running_fake.return_val = true;
+  touch_nav_enabled_fake.return_val = false;
+  prv_edge_swipe_down();
+  touch_nav_enabled_fake.return_val = true;
+  low_power_is_active_fake.return_val = true;
+  prv_edge_swipe_down();
+  low_power_is_active_fake.return_val = false;
+  modal_manager_get_enabled_fake.return_val = true;
+  prv_edge_swipe_down();
+  modal_manager_get_enabled_fake.return_val = false;
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 0);
+
+  prv_edge_swipe_down();
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 1);
 }
 
 PBL_TEST(event_loop, touch_modal_masks_app) {

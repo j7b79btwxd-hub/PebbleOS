@@ -18,9 +18,9 @@
 #include <pebble/applib/tick_timer_service.h>
 #include <pebble/applib/touch_service.h>
 #include <pebble/apps/system/control_center.h>
-#include <pebble/apps/system/launcher/launcher.h>
 #include <pebble/apps/system/lock_app.h>
 #include <pebble/apps/system/mode_settings.h>
+#include <pebble/apps/system_app_ids.h>
 #include <pebble/graphics/ui/input.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/process_management/app_manager.h>
@@ -32,6 +32,7 @@
 #include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/services/lock.h>
+#include <pebble/services/touch/edge_swipe.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
@@ -414,16 +415,20 @@ static void prv_minute_tick([[maybe_unused]] struct pbl_tm *tick_time,
 
 static bool prv_back_closes(void) {
   return app_launch_reason() == APP_LAUNCH_USER &&
-         process_manager_get_current_process_args() == CONTROL_CENTER_ARGS_BACK_CLOSES;
+         process_manager_get_current_process_args() == EDGE_SWIPE_LAUNCH_ARGS;
+}
+
+static void prv_close(void) {
+  app_window_stack_pop_all(false /* animated */);
 }
 
 static void prv_go_back(void) {
   if (prv_back_closes()) {
-    app_window_stack_pop_all(false /* animated */);
+    prv_close();
     return;
   }
   // Back alternates between the launcher and the control center
-  app_manager_put_launch_system_app(launcher_menu_app_get_app_info());
+  app_manager_put_launch_app_event(&(AppLaunchEventConfig){.id = APP_ID_LAUNCHER_MENU});
 }
 
 static void prv_click_back([[maybe_unused]] ClickRecognizerRef recognizer,
@@ -464,11 +469,21 @@ static void prv_tap(GPoint point, void *context) {
 }
 
 static void prv_swipe(SwipeDirection direction, [[maybe_unused]] void *context) {
-  // Also the way back after a slide from the left edge
-  if (direction == SwipeDirection_Right ||
-      (direction == SwipeDirection_Left && prv_back_closes())) {
+  if (direction == SwipeDirection_Right) {
     prv_go_back();
+  } else if (direction == SwipeDirection_Left) {
+    // It is on the left of the watchface and the launcher
+    prv_close();
   }
+}
+
+// Not over the popups
+static void prv_window_appear([[maybe_unused]] Window *window) {
+  edge_swipe_set_app_edges(EdgeSwipeEdge_Right);
+}
+
+static void prv_window_disappear([[maybe_unused]] Window *window) {
+  edge_swipe_set_app_edges(EdgeSwipeEdge_None);
 }
 
 /////////////////////
@@ -481,6 +496,10 @@ static void prv_init(void) {
 
   Window *window = &data->window;
   window_init(window, WINDOW_NAME("Control Center"));
+  window_set_window_handlers(window, &(WindowHandlers){
+                                       .appear = prv_window_appear,
+                                       .disappear = prv_window_disappear,
+                                     });
   // Opening the control center lights the screen, so the mode can be seen and changed in any mode
   // The way out of a mode that keeps the display dark
   light_set_lit_in_dark_modes(true);

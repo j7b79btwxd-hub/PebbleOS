@@ -15,6 +15,7 @@
 #include <pebble/core/pebble_tasks.h>
 #include <pebble/core/task_domains.h>
 #include <pebble/graphics/ui/touch_event.h>
+#include <pebble/services/touch/edge_swipe.h>
 #include <pebble/services/touch/touch.h>
 #include <pebble/services/touch/touch_session.h>
 #include <pebble/syscalls.h>
@@ -111,6 +112,7 @@ void touch_process_cleanup(PebbleTask task) {
   s_raw_subscriber_tasks &= (uint8_t)~(1u << task);
   if (task == PebbleTask_App) {
     s_app_nav_active = false;
+    edge_swipe_set_app_edges(EdgeSwipeEdge_None);
   }
   pbl_mutex_unlock(&s_touch_mutex);
 }

@@ -28,12 +28,14 @@ pebble_unit_test(test_main_queue
 pebble_unit_test(test_event_loop
   SOURCES
     pebble/apps/common/core/event_loop.c
+    pebble/apps/common/services/touch/edge_swipe.c
   DEFINES
     CONFIG_APP_SCALING
     CONFIG_SENSOR_MAG
     CONFIG_SERVICE_STATIONARY_MODE
     CONFIG_TOUCH
     CONFIG_SHELL_NORMAL
+    CONFIG_TOUCH_EDGE_SWIPES
 )
 
 pebble_unit_test(test_pebble_tasks
