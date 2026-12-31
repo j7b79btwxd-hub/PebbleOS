@@ -74,6 +74,7 @@
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/services/wakeup.h>
 #include <pebble/shell/normal/app_idle_timeout.h>
+#include <pebble/shell/normal/double_press.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/shell_event_loop.h>
@@ -402,12 +403,16 @@ void launcher_handle_button(void *data) {
   struct button_event e = button_event_unpack(data);
   ButtonId button_id = e.id;
   const bool watchface_running = app_manager_is_watchface_running();
+  bool consumed = false;
+#ifdef CONFIG_SHELL_NORMAL
+  consumed = double_press_handle_button(button_id, e.down);
+#endif
 
   // trigger the backlight on any button down event
   if (e.down) {
     PBL_ANALYTICS_ADD(button_pressed_count, 1);
 
-    if (button_id == BUTTON_ID_BACK && !watchface_running &&
+    if (button_id == BUTTON_ID_BACK && !watchface_running && !consumed &&
         process_metadata_get_run_level(app_manager_get_current_app_md()) ==
             ProcessAppRunLevelNormal) {
       // Start timer for force-quitting app
@@ -450,10 +455,12 @@ void launcher_handle_button(void *data) {
 
   const bool is_modal_focused =
       (modal_manager_get_enabled() && !(modal_manager_get_properties() & ModalProperty_Unfocused));
-  // A modal, the watchface or a compositor animation keeps the buttons from the app
+  // A modal, the watchface, a compositor animation or a double press keeps the buttons from the app
   const bool animating = compositor_is_animating();
-  const bool app_masked = animating || is_modal_focused || watchface_running;
-  if (!animating && is_modal_focused) {
+  const bool app_masked = animating || is_modal_focused || watchface_running || consumed;
+  if (consumed) {
+    // The second press already opened something
+  } else if (!animating && is_modal_focused) {
     modal_manager_handle_button(e.id, e.down);
   } else if (!animating && watchface_running) {
     watchface_handle_button(e.id, e.down);

@@ -73,6 +73,9 @@ typedef struct ProcessContext {
   //! The process returned from its main, so it closed cleanly
   bool exited;
 
+  //! Back deletes what the user enters, so quick presses of it are for the app
+  bool back_deletes;
+
   //! Tells this process apart from earlier ones in the same context
   uint8_t generation;
 

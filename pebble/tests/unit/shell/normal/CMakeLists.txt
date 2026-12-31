@@ -6,6 +6,11 @@ pebble_unit_test(test_normal_system_app_state_machine
     pebble/apps/normal/shell/normal/system_app_state_machine.c
 )
 
+pebble_unit_test(test_double_press
+  SOURCES
+    pebble/apps/normal/shell/normal/double_press.c
+)
+
 pebble_unit_test(test_app_idle_timeout
   SOURCES
     pebble/apps/normal/shell/normal/app_idle_timeout.c

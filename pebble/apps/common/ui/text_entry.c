@@ -16,6 +16,7 @@
 #include <pebble/graphics/ui/input.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/graphics/ui/window_stack.h>
+#include <pebble/process_management/app_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
@@ -834,6 +835,13 @@ static void prv_swipe(SwipeDirection direction, void *context) {
   }
 }
 
+//! Tell the double press that Back deletes. It is not for modals, which are out of apps.
+static void prv_set_back_deletes(bool deletes) {
+  if (pebble_task_get_current() == PebbleTask_App) {
+    app_manager_get_task_context()->back_deletes = deletes;
+  }
+}
+
 static void prv_load(Window *window) {
   TextEntryData *data = window_get_user_data(window);
   Layer *root = window_get_root_layer(window);
@@ -846,10 +854,12 @@ static void prv_load(Window *window) {
   data->tap_area =
       (TapArea){.tap = prv_tap, .long_press = prv_long_press, .swipe = prv_swipe, .context = data};
   tap_area_init(&data->tap_area, &data->layer);
+  prv_set_back_deletes(true);
 }
 
 static void prv_unload(Window *window) {
   TextEntryData *data = window_get_user_data(window);
+  prv_set_back_deletes(false);
   tap_area_deinit(&data->tap_area);
   if (data->dictation) {
     dictation_session_destroy(data->dictation);
