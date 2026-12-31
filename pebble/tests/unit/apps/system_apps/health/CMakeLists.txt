@@ -40,6 +40,7 @@ pebble_unit_test(test_health_card_view
     pebble/apps/normal/system/health/hr_chart.c
     pebble/apps/normal/system/health/hr_summary_card.c
     pebble/apps/normal/system/health/sleep_detail_card.c
+    pebble/apps/common/ui/sleep_chart.c
     pebble/apps/normal/system/health/sleep_summary_card.c
     pebble/apps/normal/system/health/detail_card.c
     pebble/apps/normal/system/health/card_view.c
@@ -128,6 +129,7 @@ pebble_unit_test(test_health_sleep_summary_card
     pebble/tests/unit/support/fixtures/resources/timeline_resource_table.auto.c
     pebble/apps/normal/system/health/detail_card.c
     pebble/apps/normal/system/health/sleep_detail_card.c
+    pebble/apps/common/ui/sleep_chart.c
     pebble/apps/normal/system/health/sleep_summary_card.c
     pebble/apps/common/applib/pbl_std/strftime.c
     pebble/apps/common/applib/pbl_std/timelocal.c
@@ -257,6 +259,7 @@ pebble_unit_test(test_health_sleep_detail_card
     pebble/tests/unit/support/fixtures/resources/timeline_resource_table.auto.c
     pebble/apps/normal/system/health/detail_card.c
     pebble/apps/normal/system/health/sleep_detail_card.c
+    pebble/apps/common/ui/sleep_chart.c
     pebble/apps/common/applib/pbl_std/strftime.c
     pebble/apps/common/applib/pbl_std/timelocal.c
   PLATFORMS emery gabbro flint
