@@ -901,6 +901,13 @@ pebble_unit_test(test_recent_apps
     tests/unit/support/fakes/fake_pfs.c
 )
 
+pebble_unit_test(test_watchface_preview_store
+  MODULES graphics png pfs rand
+  SOURCES
+    pebble/apps/common/process_management/watchface_preview_store.c
+    tests/unit/support/fakes/fake_pfs.c
+)
+
 pebble_unit_test(test_launch_history
   MODULES graphics png pfs rand
   SOURCES
