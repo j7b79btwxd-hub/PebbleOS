@@ -4,6 +4,7 @@
 #include "activity_tracker.h"
 #include "bluetooth.h"
 #include "display.h"
+#include "experimental.h"
 #include "health.h"
 #include "modes.h"
 #include "notifications.h"
@@ -36,6 +37,9 @@ static const SettingsModuleGetMetadata s_submodule_registry[] = {
   [SettingsMenuItemThemes] = settings_themes_get_info,
 #ifdef CONFIG_SERVICE_LOCK
   [SettingsMenuItemPasscode] = settings_passcode_get_info,
+#endif
+#ifdef CONFIG_SETTINGS_EXPERIMENTAL
+  [SettingsMenuItemExperimental] = settings_experimental_get_info,
 #endif
   [SettingsMenuItemSystem] = settings_system_get_info,
 };

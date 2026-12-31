@@ -100,6 +100,7 @@
   PREFS_MACRO(PREF_KEY_RECENT_APPS_COUNT, s_recent_apps_count)
   PREFS_MACRO(PREF_KEY_SLEEP_AUTO_LOCK, s_sleep_auto_lock)
   PREFS_MACRO(PREF_KEY_AUTO_LOCK_MINS, s_auto_lock_mins)
+  PREFS_MACRO(PREF_KEY_IDLE_WATCHFACE_S, s_idle_watchface_s)
   PREFS_MACRO(PREF_KEY_ROUNDED_SEPARATOR, s_rounded_separator)
   PREFS_MACRO(PREF_KEY_DARK_MODE_SCHEDULE, s_dark_mode_schedule)
 

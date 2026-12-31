@@ -49,6 +49,9 @@ static const uint32_t SETTINGS_MENU_ICON_RESOURCES[SettingsMenuItem_Count] = {
 #ifdef CONFIG_SERVICE_LOCK
   [SettingsMenuItemPasscode] = RESOURCE_ID_SETTINGS_MENU_ICON_SYSTEM,
 #endif
+#ifdef CONFIG_SETTINGS_EXPERIMENTAL
+  [SettingsMenuItemExperimental] = RESOURCE_ID_SETTINGS_MENU_ICON_SYSTEM,
+#endif
   [SettingsMenuItemSystem] = RESOURCE_ID_SETTINGS_MENU_ICON_SYSTEM,
 };
 #endif

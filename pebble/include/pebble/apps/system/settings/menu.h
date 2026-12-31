@@ -27,6 +27,9 @@ typedef enum {
 #ifdef CONFIG_SERVICE_LOCK
   SettingsMenuItemPasscode,
 #endif
+#ifdef CONFIG_SETTINGS_EXPERIMENTAL
+  SettingsMenuItemExperimental,
+#endif
   SettingsMenuItemSystem,
   SettingsMenuItem_Count,
   SettingsMenuItem_Invalid
