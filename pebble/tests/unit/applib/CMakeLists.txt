@@ -84,6 +84,7 @@ pebble_unit_test(test_text_resources
     tests/unit/support/fakes/fake_rtc.c
     pebble/tests/unit/support/fakes/fake_tz_storage.c
     pebble/tests/unit/applib/test_text_resources_font_stub.c
+  PLATFORMS default flint
 )
 
 pebble_unit_test(test_system_resource_language_fonts
@@ -140,6 +141,17 @@ pebble_unit_test(test_touch_service
 pebble_unit_test(test_dark_mode_service
   SOURCES
     pebble/apps/common/applib/dark_mode_service.c
+)
+
+pebble_unit_test(test_moddable_syscalls
+  SOURCES
+    pebble/apps/common/applib/moddable/moddable_syscalls.c
+    pebble/apps/common/services/process_management/app_file.c
+    lib/util/uuid.c
+  DEFINES
+    UNITTEST_WITH_SYSCALL_PRIVILEGES=1
+    CONFIG_MODDABLE_XS=1
+  FUZZ
 )
 
 pebble_unit_test(test_notification_service

@@ -7,6 +7,7 @@
 
 #include <pebble/core/low_power.h>
 #include <pebble/services/battery/battery_charger.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/firmware_update.h>
 #include <pebble/services/notifications/alerts.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
@@ -58,21 +59,17 @@ bool alerts_should_notify_for_type(AlertType type) {
 }
 
 bool alerts_should_enable_backlight_for_type(AlertType type) {
-  if (!alerts_preferences_get_notification_backlight()) {
-    return false;
-  }
-
-  if (do_not_disturb_is_active() && (!alerts_preferences_dnd_get_notification_backlight() ||
-                                     !(alerts_preferences_dnd_get_mask() & type))) {
-    return false;
-  }
-
-  return alerts_should_notify_for_type(type);
+  const ModeSetting setting =
+      (type == AlertPhoneCall) ? ModeSettingCallLight : ModeSettingNotificationLight;
+  return device_mode_get_current_setting(setting) && alerts_should_notify_for_type(type);
 }
 
 bool alerts_should_vibrate_for_type(AlertType type) {
-  if (do_not_disturb_is_active() && !(alerts_preferences_dnd_get_mask() & type)) {
-    PBL_LOG_DBG("Alert vibe suppressed: type=%d, DND", type);
+  // Alarm vibration is not an alert type
+  const ModeSetting setting =
+      (type == AlertPhoneCall) ? ModeSettingCalls : ModeSettingNotifications;
+  if (!device_mode_get_current_setting(setting)) {
+    PBL_LOG_DBG("Alert vibe suppressed: type=%d, mode", type);
     return false;
   }
 
@@ -94,6 +91,12 @@ bool alerts_should_vibrate_for_type(AlertType type) {
   const bool vibrate = alerts_preferences_get_vibrate();
   PBL_LOG_DBG("Alert vibe decision: type=%d, vibrate=%d", type, vibrate);
   return vibrate;
+}
+
+bool alerts_should_sound_for_type(AlertType type) {
+  const ModeSetting setting =
+      (type == AlertPhoneCall) ? ModeSettingCallSound : ModeSettingNotificationSound;
+  return device_mode_get_current_setting(setting) && alerts_should_notify_for_type(type);
 }
 
 AlertMask alerts_get_mask(void) {
@@ -124,5 +127,6 @@ void alerts_set_notification_vibe_timestamp() {
 void alerts_init() {
   alerts_preferences_init();
   do_not_disturb_init();
+  device_mode_init();
   vibe_intensity_init();
 }

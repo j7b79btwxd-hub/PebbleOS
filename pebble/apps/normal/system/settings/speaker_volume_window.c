@@ -12,11 +12,10 @@
 
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/graphics/fonts.h>
-#include <pebble/apps/system/settings/menu.h>
 #include <pebble/core/pebble_tasks.h>
 #include <pebble/graphics/fonts/fonts.h>
 #include <pebble/graphics/ui/action_bar_layer_private.h>
-#include <pebble/services/notifications/alerts_preferences.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/speaker/speaker_service.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/system_icons.h>
@@ -28,6 +27,7 @@
 typedef struct SpeakerVolumeWindowData {
   Window window; //!< Must be first: the base layer is cast back to this struct.
   ActionBarLayer action_bar;
+  DeviceMode mode;
   int16_t value;
 } SpeakerVolumeWindowData;
 
@@ -92,9 +92,7 @@ static void prv_down_click_handler(ClickRecognizerRef recognizer, SpeakerVolumeW
 }
 
 static void prv_select_click_handler(ClickRecognizerRef recognizer, SpeakerVolumeWindowData *data) {
-  alerts_preferences_set_speaker_volume((uint8_t)data->value);
-  speaker_service_handle_audio_prefs_changed();
-  settings_menu_mark_dirty(SettingsMenuItemVibrations);
+  device_mode_set_setting(data->mode, ModeSettingVolume, (uint8_t)data->value);
   app_window_stack_remove(&data->window, true /* animated */);
 }
 
@@ -131,9 +129,10 @@ static void prv_window_unload(Window *window) {
   app_free(data);
 }
 
-void speaker_volume_window_push(void) {
+void speaker_volume_window_push(DeviceMode mode) {
   SpeakerVolumeWindowData *data = app_zalloc_check(sizeof(*data));
-  data->value = alerts_preferences_get_speaker_volume();
+  data->mode = mode;
+  data->value = device_mode_get_setting(mode, ModeSettingVolume);
 
   window_init(&data->window, WINDOW_NAME("Speaker Volume"));
   window_set_window_handlers(&data->window, &(WindowHandlers){

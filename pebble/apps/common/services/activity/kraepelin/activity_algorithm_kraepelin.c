@@ -172,9 +172,10 @@ static bool prv_update_step_activity_hrm(enum pbl_kraepelin_activity activity,
   // An activity that restarted, e.g. after a time jump, is too short again
   const bool long_enough =
       (step_activity.start_utc != 0) && (step_activity.len_sec >= ALG_ACTIVITY_HRM_MIN_LEN_S);
+  const bool enabled = activity_prefs_hrm_activity_tracking_is_enabled();
 
   if (*session != HRM_INVALID_SESSION_REF) {
-    if (!long_enough) {
+    if (!long_enough || !enabled) {
       sys_hrm_manager_unsubscribe(*session);
       *session = HRM_INVALID_SESSION_REF;
       return true;
@@ -186,7 +187,7 @@ static bool prv_update_step_activity_hrm(enum pbl_kraepelin_activity activity,
     return false;
   }
 
-  if (long_enough && step_activity.active && activity_prefs_hrm_activity_tracking_is_enabled()) {
+  if (long_enough && step_activity.active && enabled) {
     *session = hrm_manager_subscribe_with_callback(
         INSTALL_ID_INVALID, 1 /*update_interval_s*/, ALG_ACTIVITY_HRM_EXPIRE_S, HRMFeature_BPM,
         false /*low_latency*/, prv_hrm_subscription_cb, nullptr);
@@ -850,6 +851,15 @@ void activity_algorithm_early_deinit(void) {
   AlgMinuteRecord record_out = {};
   prv_activity_update_states(utc_sec, &record_out, true /* shutting_down */);
 
+  prv_unlock();
+}
+
+// ------------------------------------------------------------------------------------
+void activity_algorithm_end_sleep(void) {
+  if (!prv_lock()) {
+    return;
+  }
+  pbl_kraepelin_end_sleep(s_alg_state->k_state, prv_create_activity_session_cb, nullptr);
   prv_unlock();
 }
 

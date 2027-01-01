@@ -21,10 +21,13 @@
 #include <pebble/process_management/process_manager.h>
 #include <pebble/services/accel_manager.h>
 #include <pebble/services/battery/battery_charger.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/runlevel.h>
+#include <pebble/services/touch/edge_swipe.h>
 #include <pebble/services/touch/touch.h>
 #include <pebble/services/touch/touch_session.h>
 #include <pebble/shell/prefs.h>
+#include <pebble/shell/system_shell.h>
 #include <pebble/ui/modals/modal_manager.h>
 
 DEFINE_FFF_GLOBALS;
@@ -47,18 +50,21 @@ FAKE_VALUE_FUNC(bool, modal_manager_get_enabled);
 FAKE_VALUE_FUNC(ModalProperty, modal_manager_get_properties);
 FAKE_VOID_FUNC(modal_manager_handle_button, ButtonId, bool);
 FAKE_VOID_FUNC(watchface_handle_button, ButtonId, bool);
+FAKE_VALUE_FUNC(bool, double_press_handle_button, ButtonId, bool);
 
 // Battery and backlight
 FAKE_VALUE_FUNC(bool, battery_is_usb_connected);
 FAKE_VOID_FUNC(battery_state_handle_connection_event, bool);
-FAKE_VOID_FUNC(light_enable_interaction);
+FAKE_VOID_FUNC(light_enable_interaction, bool);
+FAKE_VOID_FUNC(light_handle_motion);
+FAKE_VOID_FUNC(light_handle_movement);
 FAKE_VOID_FUNC(stationary_handle_battery_connection_change_event);
-FAKE_VALUE_FUNC(bool, backlight_is_motion_enabled);
-FAKE_VALUE_FUNC(bool, do_not_disturb_is_active);
-FAKE_VALUE_FUNC(bool, alerts_preferences_dnd_get_motion_backlight);
-FAKE_VALUE_FUNC(bool, alerts_preferences_dnd_get_touch_backlight);
+FAKE_VALUE_FUNC(bool, device_mode_wakes_on_motion);
+FAKE_VALUE_FUNC(uint8_t, device_mode_get_current_setting, ModeSetting);
 FAKE_VALUE_FUNC(BacklightTouchWake, backlight_get_touch_wake);
 FAKE_VOID_FUNC(light_enable, bool);
+FAKE_VOID_FUNC(light_enable_alert);
+FAKE_VOID_FUNC(light_handle_cover);
 
 // Touch
 FAKE_VOID_FUNC(touch_session_arm, TouchSessionArmSource);
@@ -69,6 +75,7 @@ FAKE_VALUE_FUNC(bool, touch_nav_enabled);
 FAKE_VALUE_FUNC(bool, touch_app_nav_active);
 FAKE_VALUE_FUNC(bool, touch_has_app_subscribers);
 FAKE_VALUE_FUNC(bool, touch_service_is_globally_enabled);
+FAKE_VALUE_FUNC(bool, light_is_on);
 FAKE_VOID_FUNC(light_touch_down);
 FAKE_VOID_FUNC(light_touch_moved);
 FAKE_VOID_FUNC(light_touch_up);
@@ -77,6 +84,8 @@ FAKE_VOID_FUNC(app_idle_timeout_touch_up);
 FAKE_VOID_FUNC(touch_wake_gate_stamp, TouchEvent *, TouchWakeGateResult);
 FAKE_VALUE_FUNC(LegacyAppRenderMode, shell_prefs_get_legacy_app_render_mode);
 FAKE_VOID_FUNC(touch_deliver, const TouchEvent *, bool);
+FAKE_VOID_FUNC(shell_handle_edge_swipe, EdgeSwipeEdge);
+FAKE_VOID_FUNC(shell_handle_cover);
 
 // Processes
 FAKE_VALUE_FUNC(uint32_t, launcher_panic_get_current_error);
@@ -126,16 +135,19 @@ FAKE_VOID_FUNC(modal_manager_event_loop_upkeep);
   FAKE(modal_manager_get_properties)                      \
   FAKE(modal_manager_handle_button)                       \
   FAKE(watchface_handle_button)                           \
+  FAKE(double_press_handle_button)                        \
   FAKE(battery_is_usb_connected)                          \
   FAKE(battery_state_handle_connection_event)             \
   FAKE(light_enable_interaction)                          \
+  FAKE(light_handle_motion)                               \
+  FAKE(light_handle_movement)                             \
   FAKE(stationary_handle_battery_connection_change_event) \
-  FAKE(backlight_is_motion_enabled)                       \
-  FAKE(do_not_disturb_is_active)                          \
-  FAKE(alerts_preferences_dnd_get_motion_backlight)       \
-  FAKE(alerts_preferences_dnd_get_touch_backlight)        \
+  FAKE(device_mode_wakes_on_motion)                       \
+  FAKE(device_mode_get_current_setting)                   \
   FAKE(backlight_get_touch_wake)                          \
+  FAKE(light_enable_alert)                                \
   FAKE(light_enable)                                      \
+  FAKE(light_handle_cover)                                \
   FAKE(touch_session_arm)                                 \
   FAKE(touch_session_is_active)                           \
   FAKE(touch_session_extend)                              \
@@ -144,6 +156,7 @@ FAKE_VOID_FUNC(modal_manager_event_loop_upkeep);
   FAKE(touch_app_nav_active)                              \
   FAKE(touch_has_app_subscribers)                         \
   FAKE(touch_service_is_globally_enabled)                 \
+  FAKE(light_is_on)                                       \
   FAKE(light_touch_down)                                  \
   FAKE(light_touch_moved)                                 \
   FAKE(light_touch_up)                                    \
@@ -152,6 +165,8 @@ FAKE_VOID_FUNC(modal_manager_event_loop_upkeep);
   FAKE(touch_wake_gate_stamp)                             \
   FAKE(shell_prefs_get_legacy_app_render_mode)            \
   FAKE(touch_deliver)                                     \
+  FAKE(shell_handle_edge_swipe)                           \
+  FAKE(shell_handle_cover)                                \
   FAKE(launcher_panic_get_current_error)                  \
   FAKE(process_manager_launch_process)                    \
   FAKE(debounced_connection_service_handle_event)         \
@@ -379,6 +394,7 @@ PBL_TEST_SETUP(event_loop) {
   stub_pebble_tasks_set_current(PebbleTask_Main);
   process_metadata_get_run_level_fake.return_val = ProcessAppRunLevelNormal;
   touch_service_is_globally_enabled_fake.return_val = true;
+  device_mode_get_current_setting_fake.return_val = true;
   touch_deliver_fake.custom_fake = prv_capture_delivery;
   s_app_framebuffer_size = GSize(PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT);
   s_uptime_ticks = 100000;
@@ -507,6 +523,20 @@ PBL_TEST(event_loop, button_on_watchface) {
   pbl_test_assert_eq(pbl_delayed_work_cancel_fake.call_count, 0);
 }
 
+PBL_TEST(event_loop, second_press_reaches_nothing_else) {
+  double_press_handle_button_fake.return_val = true;
+  prv_button(true, BUTTON_ID_BACK);
+  pbl_test_assert(s_button_app_masked);
+  pbl_test_assert_eq(light_button_pressed_fake.call_count, 1);
+  // Holding it does not close the app that opens
+  pbl_test_assert_eq(pbl_delayed_work_reschedule_fake.call_count, 0);
+
+  app_manager_is_watchface_running_fake.return_val = true;
+  prv_button(false, BUTTON_ID_BACK);
+  pbl_test_assert_eq(watchface_handle_button_fake.call_count, 0);
+  pbl_test_assert_eq(light_button_released_fake.call_count, 1);
+}
+
 PBL_TEST(event_loop, button_to_app) {
   prv_button(true, BUTTON_ID_UP);
   pbl_test_assert_eq(watchface_handle_button_fake.call_count, 0);
@@ -602,16 +632,23 @@ PBL_TEST(event_loop, back_quickpresses_core_dump) {
 PBL_TEST(event_loop, battery_connection) {
   prv_run_calls(nullptr, 0);
 
+  device_mode_get_current_setting_fake.return_val = true;
   battery_is_usb_connected_fake.return_val = true;
   prv_publish(&battery_connection_chan, nullptr);
   pbl_test_assert(battery_state_handle_connection_event_fake.arg0_val);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+  pbl_test_assert_eq(light_enable_alert_fake.call_count, 1);
   pbl_test_assert_eq(stationary_handle_battery_connection_change_event_fake.call_count, 1);
 
   battery_is_usb_connected_fake.return_val = false;
   prv_publish(&battery_connection_chan, nullptr);
   pbl_test_assert(!battery_state_handle_connection_event_fake.arg0_val);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+  pbl_test_assert_eq(light_enable_alert_fake.call_count, 1);
+
+  // The mode may keep the display dark
+  device_mode_get_current_setting_fake.return_val = false;
+  battery_is_usb_connected_fake.return_val = true;
+  prv_publish(&battery_connection_chan, nullptr);
+  pbl_test_assert_eq(light_enable_alert_fake.call_count, 1);
 }
 
 PBL_TEST(event_loop, popups_blocked) {
@@ -629,19 +666,19 @@ PBL_TEST(event_loop, popups_blocked) {
 PBL_TEST(event_loop, shake_backlight) {
   prv_run_calls(nullptr, 0);
   prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 0);
+  pbl_test_assert_eq(light_handle_motion_fake.call_count, 0);
 
-  backlight_is_motion_enabled_fake.return_val = true;
+  // The setting of the current mode decides
+  device_mode_wakes_on_motion_fake.return_val = true;
   prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+  pbl_test_assert_eq(light_handle_motion_fake.call_count, 1);
+}
 
-  // Do not disturb suppresses it unless allowed.
-  do_not_disturb_is_active_fake.return_val = true;
-  prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
-  alerts_preferences_dnd_get_motion_backlight_fake.return_val = true;
-  prv_publish(&accel_motion_backlight_chan, nullptr);
-  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 2);
+PBL_TEST(event_loop, movement_checks_for_a_raise) {
+  prv_run_calls(nullptr, 0);
+  prv_publish(&accel_movement_chan, nullptr);
+  pbl_test_assert_eq(light_handle_movement_fake.call_count, 1);
+  pbl_test_assert_eq(light_handle_motion_fake.call_count, 0);
 }
 
 PBL_TEST(event_loop, gesture_wake) {
@@ -652,6 +689,7 @@ PBL_TEST(event_loop, gesture_wake) {
   backlight_get_touch_wake_fake.return_val = BacklightTouchWake_Tap;
   prv_gesture(GestureEvent_Tap);
   pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+  pbl_test_assert(light_enable_interaction_fake.arg0_val);
   pbl_test_assert_eq(touch_session_arm_fake.arg0_val, TouchSessionArmSource_WakeGesture);
   prv_gesture(GestureEvent_DoubleTap);
   pbl_test_assert_eq(light_enable_interaction_fake.call_count, 2);
@@ -662,8 +700,8 @@ PBL_TEST(event_loop, gesture_wake) {
   prv_gesture(GestureEvent_DoubleTap);
   pbl_test_assert_eq(light_enable_interaction_fake.call_count, 3);
 
-  // Do not disturb keeps the light off but still arms touch.
-  do_not_disturb_is_active_fake.return_val = true;
+  // A mode keeps the light off but still arms touch.
+  device_mode_get_current_setting_fake.return_val = false;
   prv_gesture(GestureEvent_DoubleTap);
   pbl_test_assert_eq(light_enable_interaction_fake.call_count, 3);
   pbl_test_assert_eq(touch_session_arm_fake.call_count, 4);
@@ -672,10 +710,36 @@ PBL_TEST(event_loop, gesture_wake) {
 PBL_TEST(event_loop, palm_turns_light_off) {
   prv_run_calls(nullptr, 0);
   prv_gesture(GestureEvent_Palm);
-  pbl_test_assert_eq(light_touch_up_fake.call_count, 1);
-  pbl_test_assert_eq(light_enable_fake.call_count, 1);
-  pbl_test_assert(!light_enable_fake.arg0_val);
+  pbl_test_assert_eq(light_handle_cover_fake.call_count, 1);
   pbl_test_assert_eq(touch_session_reset_fake.call_count, 1);
+  // Without a contact, there is nothing to cancel
+  pbl_test_assert_eq(touch_deliver_fake.call_count, 0);
+  pbl_test_assert_eq(shell_handle_cover_fake.call_count, 1);
+}
+
+PBL_TEST(event_loop, palm_is_not_a_tap) {
+  prv_run_calls(nullptr, 0);
+  touch_session_is_active_fake.return_val = true;
+  prv_touch(TouchEvent_Touchdown, 10, 20);
+  prv_gesture(GestureEvent_Palm);
+  pbl_test_assert_eq(touch_deliver_fake.call_count, 2);
+  pbl_test_assert_eq(s_delivered.type, TouchEvent_Touchdown);
+  pbl_test_assert(s_delivered.non_navigational);
+  prv_touch(TouchEvent_Liftoff, 10, 20);
+}
+
+PBL_TEST(event_loop, palm_only_leaves_an_app) {
+  prv_run_calls(nullptr, 0);
+
+  // Something on top of the app, e.g. an alarm
+  modal_manager_get_enabled_fake.return_val = true;
+  prv_gesture(GestureEvent_Palm);
+  modal_manager_get_enabled_fake.return_val = false;
+
+  app_manager_is_watchface_running_fake.return_val = true;
+  prv_gesture(GestureEvent_Palm);
+  pbl_test_assert_eq(shell_handle_cover_fake.call_count, 0);
+  pbl_test_assert_eq(light_handle_cover_fake.call_count, 2);
 }
 
 static TouchEvent s_stamped;
@@ -742,16 +806,108 @@ PBL_TEST(event_loop, touch_light_needs_consumer) {
   prv_touch(TouchEvent_Touchdown, 0, 0);
   pbl_test_assert_eq(light_touch_down_fake.call_count, 2);
 
-  // Do not disturb, or touch disabled globally.
-  do_not_disturb_is_active_fake.return_val = true;
+  // The setting of the mode, or touch disabled globally.
+  device_mode_get_current_setting_fake.return_val = false;
   prv_touch(TouchEvent_Touchdown, 0, 0);
   pbl_test_assert_eq(light_touch_down_fake.call_count, 2);
-  alerts_preferences_dnd_get_touch_backlight_fake.return_val = true;
+  pbl_test_assert_eq(device_mode_get_current_setting_fake.arg0_val, ModeSettingTouchLight);
+  device_mode_get_current_setting_fake.return_val = true;
   prv_touch(TouchEvent_Touchdown, 0, 0);
   pbl_test_assert_eq(light_touch_down_fake.call_count, 3);
   touch_service_is_globally_enabled_fake.return_val = false;
   prv_touch(TouchEvent_Touchdown, 0, 0);
   pbl_test_assert_eq(light_touch_down_fake.call_count, 3);
+}
+
+PBL_TEST(event_loop, touch_keeps_light_on_when_it_cannot_turn_it_on) {
+  prv_run_calls(nullptr, 0);
+  touch_session_is_active_fake.return_val = true;
+  touch_app_nav_active_fake.return_val = true;
+  backlight_get_touch_wake_fake.return_val = BacklightTouchWake_DoubleTap;
+  device_mode_get_current_setting_fake.return_val = false;
+
+  prv_touch(TouchEvent_Touchdown, 10, 20);
+  prv_touch(TouchEvent_PositionUpdate, 15, 25);
+  prv_touch(TouchEvent_Liftoff, 15, 25);
+  prv_gesture(GestureEvent_DoubleTap);
+  pbl_test_assert_eq(light_touch_down_fake.call_count, 0);
+  pbl_test_assert_eq(light_touch_moved_fake.call_count, 0);
+  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 0);
+
+  // Something else turned it on
+  light_is_on_fake.return_val = true;
+  prv_touch(TouchEvent_Touchdown, 10, 20);
+  prv_touch(TouchEvent_PositionUpdate, 15, 25);
+  prv_gesture(GestureEvent_DoubleTap);
+  pbl_test_assert_eq(light_touch_down_fake.call_count, 1);
+  pbl_test_assert_eq(light_touch_moved_fake.call_count, 1);
+  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
+
+  // It went off under a still finger
+  light_is_on_fake.return_val = false;
+  prv_touch(TouchEvent_PositionUpdate, 20, 30);
+  prv_touch(TouchEvent_Liftoff, 20, 30);
+  pbl_test_assert_eq(light_touch_moved_fake.call_count, 1);
+}
+
+static void prv_edge_swipe_down(void) {
+  prv_touch(TouchEvent_Touchdown, 70, 5);
+  prv_touch(TouchEvent_PositionUpdate, 70, 20);
+  prv_touch(TouchEvent_PositionUpdate, 70, 80);
+  prv_touch(TouchEvent_Liftoff, 0, 0);
+}
+
+PBL_TEST(event_loop, edge_swipe_opens_and_cancels_the_app_gesture) {
+  prv_run_calls(nullptr, 0);
+  touch_session_is_active_fake.return_val = true;
+  touch_nav_enabled_fake.return_val = true;
+  edge_swipe_set_app_allowed(true);
+
+  prv_edge_swipe_down();
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 1);
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.arg0_val, EdgeSwipeEdge_Top);
+  // The app only gets touchdowns that cancel its gesture
+  pbl_test_assert_eq(touch_deliver_fake.call_count, 3);
+  pbl_test_assert_eq(s_delivered.type, TouchEvent_Touchdown);
+  pbl_test_assert(s_delivered.non_navigational);
+
+  prv_touch(TouchEvent_Touchdown, 5, 80);
+  prv_touch(TouchEvent_PositionUpdate, 80, 80);
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 2);
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.arg0_val, EdgeSwipeEdge_Left);
+
+  prv_touch(TouchEvent_Touchdown, 70, PBL_DISPLAY_HEIGHT - 5);
+  prv_touch(TouchEvent_PositionUpdate, 70, PBL_DISPLAY_HEIGHT - 80);
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 3);
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.arg0_val, EdgeSwipeEdge_Bottom);
+  edge_swipe_set_app_allowed(false);
+}
+
+PBL_TEST(event_loop, edge_swipe_only_where_allowed) {
+  prv_run_calls(nullptr, 0);
+  touch_session_is_active_fake.return_val = true;
+  touch_nav_enabled_fake.return_val = true;
+
+  // Another app
+  prv_edge_swipe_down();
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 0);
+  pbl_test_assert_eq(touch_deliver_fake.call_count, 4);
+
+  // The watchface, but with touch navigation turned off, or in low power, or below a modal
+  app_manager_is_watchface_running_fake.return_val = true;
+  touch_nav_enabled_fake.return_val = false;
+  prv_edge_swipe_down();
+  touch_nav_enabled_fake.return_val = true;
+  low_power_is_active_fake.return_val = true;
+  prv_edge_swipe_down();
+  low_power_is_active_fake.return_val = false;
+  modal_manager_get_enabled_fake.return_val = true;
+  prv_edge_swipe_down();
+  modal_manager_get_enabled_fake.return_val = false;
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 0);
+
+  prv_edge_swipe_down();
+  pbl_test_assert_eq(shell_handle_edge_swipe_fake.call_count, 1);
 }
 
 PBL_TEST(event_loop, touch_modal_masks_app) {

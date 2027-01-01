@@ -26,6 +26,7 @@ pebble_unit_test(test_health_card_view
     pebble/subsys/graphics/ui/menu_text_scroll.c
     pebble/subsys/graphics/ui/shadows.c
     pebble/subsys/graphics/ui/window.c
+    pebble/subsys/graphics/ui/inverter_layer.c
     pebble/apps/normal/system/health/data.c
     pebble/apps/normal/system/health/progress.c
     pebble/apps/normal/system/health/ui.c
@@ -35,11 +36,14 @@ pebble_unit_test(test_health_card_view
     pebble/tests/unit/support/fakes/fake_clock.c
     pebble/tests/unit/support/fixtures/resources/timeline_resource_table.auto.c
     pebble/apps/normal/system/health/activity_detail_card.c
+    pebble/apps/normal/system/workout/utils.c
+    pebble/tests/unit/support/fakes/fake_workout_service.c
     pebble/apps/normal/system/health/activity_summary_card.c
     pebble/apps/normal/system/health/hr_detail_card.c
     pebble/apps/normal/system/health/hr_chart.c
     pebble/apps/normal/system/health/hr_summary_card.c
     pebble/apps/normal/system/health/sleep_detail_card.c
+    pebble/apps/common/ui/sleep_chart.c
     pebble/apps/normal/system/health/sleep_summary_card.c
     pebble/apps/normal/system/health/detail_card.c
     pebble/apps/normal/system/health/card_view.c
@@ -75,6 +79,7 @@ pebble_unit_test(test_health_activity_summary_card
     pebble/subsys/graphics/ui/menu_text_scroll.c
     pebble/subsys/graphics/ui/shadows.c
     pebble/subsys/graphics/ui/window.c
+    pebble/subsys/graphics/ui/inverter_layer.c
     pebble/apps/normal/system/health/data.c
     pebble/apps/normal/system/health/progress.c
     pebble/apps/normal/system/health/ui.c
@@ -85,6 +90,8 @@ pebble_unit_test(test_health_activity_summary_card
     pebble/tests/unit/support/fixtures/resources/timeline_resource_table.auto.c
     pebble/apps/normal/system/health/detail_card.c
     pebble/apps/normal/system/health/activity_detail_card.c
+    pebble/apps/normal/system/workout/utils.c
+    pebble/tests/unit/support/fakes/fake_workout_service.c
     pebble/apps/normal/system/health/activity_summary_card.c
     pebble/apps/common/applib/pbl_std/strftime.c
     pebble/apps/common/applib/pbl_std/timelocal.c
@@ -118,6 +125,7 @@ pebble_unit_test(test_health_sleep_summary_card
     pebble/subsys/graphics/ui/menu_text_scroll.c
     pebble/subsys/graphics/ui/shadows.c
     pebble/subsys/graphics/ui/window.c
+    pebble/subsys/graphics/ui/inverter_layer.c
     pebble/apps/normal/system/health/data.c
     pebble/apps/normal/system/health/progress.c
     pebble/apps/normal/system/health/ui.c
@@ -128,6 +136,7 @@ pebble_unit_test(test_health_sleep_summary_card
     pebble/tests/unit/support/fixtures/resources/timeline_resource_table.auto.c
     pebble/apps/normal/system/health/detail_card.c
     pebble/apps/normal/system/health/sleep_detail_card.c
+    pebble/apps/common/ui/sleep_chart.c
     pebble/apps/normal/system/health/sleep_summary_card.c
     pebble/apps/common/applib/pbl_std/strftime.c
     pebble/apps/common/applib/pbl_std/timelocal.c
@@ -161,6 +170,7 @@ pebble_unit_test(test_health_hr_summary_card
     pebble/subsys/graphics/ui/menu_text_scroll.c
     pebble/subsys/graphics/ui/shadows.c
     pebble/subsys/graphics/ui/window.c
+    pebble/subsys/graphics/ui/inverter_layer.c
     pebble/apps/normal/system/health/data.c
     pebble/apps/normal/system/health/progress.c
     pebble/apps/normal/system/health/ui.c
@@ -205,6 +215,7 @@ pebble_unit_test(test_health_activity_detail_card
     pebble/subsys/graphics/ui/menu_text_scroll.c
     pebble/subsys/graphics/ui/shadows.c
     pebble/subsys/graphics/ui/window.c
+    pebble/subsys/graphics/ui/inverter_layer.c
     pebble/apps/normal/system/health/data.c
     pebble/apps/normal/system/health/progress.c
     pebble/apps/normal/system/health/ui.c
@@ -215,6 +226,8 @@ pebble_unit_test(test_health_activity_detail_card
     pebble/tests/unit/support/fixtures/resources/timeline_resource_table.auto.c
     pebble/apps/normal/system/health/detail_card.c
     pebble/apps/normal/system/health/activity_detail_card.c
+    pebble/apps/normal/system/workout/utils.c
+    pebble/tests/unit/support/fakes/fake_workout_service.c
     pebble/apps/common/applib/pbl_std/strftime.c
     pebble/apps/common/applib/pbl_std/timelocal.c
   PLATFORMS emery gabbro flint
@@ -247,6 +260,7 @@ pebble_unit_test(test_health_sleep_detail_card
     pebble/subsys/graphics/ui/menu_text_scroll.c
     pebble/subsys/graphics/ui/shadows.c
     pebble/subsys/graphics/ui/window.c
+    pebble/subsys/graphics/ui/inverter_layer.c
     pebble/apps/normal/system/health/data.c
     pebble/apps/normal/system/health/progress.c
     pebble/apps/normal/system/health/ui.c
@@ -257,6 +271,7 @@ pebble_unit_test(test_health_sleep_detail_card
     pebble/tests/unit/support/fixtures/resources/timeline_resource_table.auto.c
     pebble/apps/normal/system/health/detail_card.c
     pebble/apps/normal/system/health/sleep_detail_card.c
+    pebble/apps/common/ui/sleep_chart.c
     pebble/apps/common/applib/pbl_std/strftime.c
     pebble/apps/common/applib/pbl_std/timelocal.c
   PLATFORMS emery gabbro flint
@@ -289,6 +304,7 @@ pebble_unit_test(test_health_hr_detail_card
     pebble/subsys/graphics/ui/menu_text_scroll.c
     pebble/subsys/graphics/ui/shadows.c
     pebble/subsys/graphics/ui/window.c
+    pebble/subsys/graphics/ui/inverter_layer.c
     pebble/apps/normal/system/health/data.c
     pebble/apps/normal/system/health/progress.c
     pebble/apps/normal/system/health/ui.c
@@ -332,6 +348,7 @@ pebble_unit_test(test_health_detail_card
     pebble/subsys/graphics/ui/menu_text_scroll.c
     pebble/subsys/graphics/ui/shadows.c
     pebble/subsys/graphics/ui/window.c
+    pebble/subsys/graphics/ui/inverter_layer.c
     pebble/apps/normal/system/health/data.c
     pebble/apps/normal/system/health/progress.c
     pebble/apps/normal/system/health/ui.c
@@ -359,4 +376,52 @@ pebble_unit_test(test_health_hr_chart
     pebble/tests/unit/support/fakes/fake_gbitmap_get_data_row.c
   PLATFORMS emery gabbro flint
   DEFINES USE_DISPLAY_PERIMETER_ON_FONT_LAYOUT=1
+)
+
+pebble_unit_test(test_morning_ui
+  MODULES resources graphics_bitdepth gdraw text_render png menu_layer time text_layer
+  SOURCES
+    pebble/subsys/graphics/draw/gtransform.c
+    pebble/subsys/graphics/text/resources.c
+    pebble/subsys/graphics/ui/layer.c
+    pebble/subsys/graphics/ui/menu_layer_system_cells.c
+    pebble/apps/common/shell/system_theme_style.c
+    subsys/logging/hexdump.c
+    pebble/tests/unit/support/fakes/fake_gbitmap_get_data_row.c
+    tests/unit/support/fakes/fake_rtc.c
+    pebble/tests/unit/support/fakes/fake_tz_storage.c
+    pebble/tests/unit/support/stubs/stubs_animation.c
+    pebble/tests/unit/support/stubs/stubs_system_theme.c
+    pebble/subsys/graphics/draw/gpath_builder.c
+    pebble/apps/common/ui/action_button.c
+    pebble/subsys/graphics/animation/interpolate.c
+    pebble/subsys/graphics/ui/content_indicator.c
+    pebble/apps/common/ui/kino/layer.c
+    pebble/apps/common/ui/kino/player.c
+    pebble/apps/common/ui/kino/reel/transform.c
+    pebble/apps/common/ui/kino/reel_custom.c
+    pebble/apps/common/ui/kino/reel.c
+    pebble/apps/common/ui/kino/reel_pdci.c
+    pebble/apps/common/ui/kino/reel_pdcs.c
+    pebble/apps/common/ui/kino/reel_gbitmap.c
+    pebble/apps/common/ui/kino/reel_gbitmap_sequence.c
+    pebble/apps/common/ui/kino/reel_tint.c
+    pebble/subsys/graphics/animation/gbitmap_sequence.c
+    pebble/subsys/graphics/animation/gdraw_command_sequence.c
+    pebble/subsys/graphics/animation/gdraw_command_transforms.c
+    pebble/apps/common/services/weather/weather_types.c
+    pebble/subsys/graphics/ui/menu_text_scroll.c
+    pebble/subsys/graphics/ui/shadows.c
+    pebble/subsys/graphics/ui/window.c
+    pebble/apps/common/services/activity/health_util.c
+    pebble/apps/common/services/timeline/timeline_resources.c
+    pebble/tests/unit/support/fakes/fake_clock.c
+    pebble/tests/unit/support/fixtures/resources/timeline_resource_table.auto.c
+    pebble/apps/common/ui/sleep_chart.c
+    pebble/apps/common/ui/tap_area.c
+    pebble/apps/common/applib/pbl_std/strftime.c
+    pebble/apps/common/applib/pbl_std/timelocal.c
+  PLATFORMS emery gabbro flint
+  DEFINES USE_DISPLAY_PERIMETER_ON_FONT_LAYOUT=1 CONFIG_SERVICE_LOCK=1
+  TEST_IMAGES
 )

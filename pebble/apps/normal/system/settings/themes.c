@@ -3,18 +3,17 @@
 
 #include "themes.h"
 
-#include "dark_mode_menu.h"
 #include "window.h"
 
 #include <pbl/i18n/i18n.h>
 #include <pbl/logging/logging.h>
-#include <pbl/util/size.h>
 
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/graphics/gtypes.h>
 #include <pebble/apps/system/settings/menu.h>
 #include <pebble/apps/system/settings/option_menu.h>
 #include <pebble/graphics/ui/menu_layer.h>
+#include <pebble/shell/accent_colors.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/dialogs/expandable_dialog.h>
 
@@ -22,51 +21,19 @@
 
 typedef struct SettingsThemesData {
   SettingsCallbacks callbacks;
-  DarkModeMenu dark_mode_menu;
 } SettingsThemesData;
 
-typedef struct ColorDefinition {
-  const char *name;
-  const GColor color;
-} ColorDefinition;
+static const char *s_color_names[ACCENT_COLOR_COUNT];
 
-static const ColorDefinition s_color_definitions[11] = {
-  {"Default", GColorClear},
-  {"Red", GColorSunsetOrange},
-  {"Orange", GColorChromeYellow},
-  {"Yellow", GColorYellow},
-  {"Green", GColorGreen},
-  {"Cyan", GColorCyan},
-  {"Light Blue", GColorVividCerulean},
-  {"Periwinkle", GColorBabyBlueEyes},
-  {"Purple", GColorLavenderIndigo},
-  {"Magenta", GColorShockingPink},
-  {"Pink", GColorBrilliantRose},
-};
-static const char *color_names[PBL_ARRAY_SIZE(s_color_definitions)];
-static bool color_names_initialized = false;
-
-static const char **prv_get_color_names(bool short_list) {
-  if (!color_names_initialized) {
-    for (size_t i = 0; i < PBL_ARRAY_SIZE(s_color_definitions); i++) {
-      color_names[i] = (char *)s_color_definitions[i].name;
-    }
-    color_names_initialized = true;
+static const char **prv_get_color_names(void) {
+  for (uint16_t i = 0; i < ACCENT_COLOR_COUNT; i++) {
+    s_color_names[i] = accent_color_get_name(i);
   }
-  return color_names;
+  return s_color_names;
 }
 
 static int prv_color_to_index(GColor color, GColor default_color) {
-  if (color.argb == GColorClear.argb || color.argb == default_color.argb) {
-    return 0;
-  }
-  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_color_definitions); i++) {
-    GColor selected_color = s_color_definitions[i].color;
-    if ((uint8_t)(color.argb) == (uint8_t)(selected_color.argb)) {
-      return i;
-    }
-  }
-  return -1;
+  return (color.argb == default_color.argb) ? 0 : accent_color_find(color);
 }
 
 /////////////////////////////
@@ -79,7 +46,7 @@ static void prv_color_menu_select(OptionMenu *option_menu, int selection, void *
     /* Default option selected -> restore default color. */
     color = DEFAULT_THEME_HIGHLIGHT_COLOR;
   } else {
-    color = s_color_definitions[selection].color;
+    color = accent_color_get(selection);
   }
 
   /* Set the theme highlight color */
@@ -95,7 +62,7 @@ static void prv_option_menu_selection_will_change(OptionMenu *option_menu, uint1
   if (new_row == old_row) {
     return;
   }
-  GColor color = s_color_definitions[new_row].color;
+  GColor color = accent_color_get(new_row);
   if (color.argb != GColorClear.argb) {
     option_menu_set_highlight_colors(option_menu, color, gcolor_legible_over(color));
   } else {
@@ -108,7 +75,7 @@ static OptionMenu *prv_push_color_menu(void) {
   const char *title = pbl_i18n_noop("Accent Color");
   int selected =
       prv_color_to_index(shell_prefs_get_theme_highlight_color(), DEFAULT_THEME_HIGHLIGHT_COLOR);
-  const char **color_names = prv_get_color_names(false);
+  const char **color_names = prv_get_color_names();
   const OptionMenuCallbacks callbacks = {
     .select = prv_color_menu_select,
     .selection_will_change = prv_option_menu_selection_will_change,
@@ -119,30 +86,36 @@ static OptionMenu *prv_push_color_menu(void) {
     PBL_LOG_WRN("Invalid menu color, using default");
     selected = 0;
   }
-  OptionMenu *const option_menu = settings_option_menu_push(
-      title, OptionMenuContentType_SingleLine, selected, &callbacks,
-      PBL_ARRAY_SIZE(s_color_definitions), true /* icons_enabled */, color_names, nullptr);
+  OptionMenu *const option_menu =
+      settings_option_menu_push(title, OptionMenuContentType_SingleLine, selected, &callbacks,
+                                ACCENT_COLOR_COUNT, true /* icons_enabled */, color_names, nullptr);
 
   if (option_menu) {
     if (selected == 0) {
       option_menu_set_highlight_colors(option_menu, DEFAULT_THEME_HIGHLIGHT_COLOR,
                                        gcolor_legible_over(DEFAULT_THEME_HIGHLIGHT_COLOR));
     } else {
-      option_menu_set_highlight_colors(option_menu, s_color_definitions[selected].color,
-                                       gcolor_legible_over(s_color_definitions[selected].color));
+      option_menu_set_highlight_colors(option_menu, accent_color_get(selected),
+                                       gcolor_legible_over(accent_color_get(selected)));
     }
   }
 
   return option_menu;
 }
 
+typedef enum {
+#if PBL_COLOR
+  // Accent colors need a color display
+  ThemesItemAccent,
+#endif
+  ThemesItemSeparator,
+  ThemesItemCount,
+} ThemesItem;
+
 static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
-  SettingsThemesData *data = (SettingsThemesData *)context;
-  const bool has_schedule = (shell_prefs_get_dark_mode() == DarkModeScheduled);
-  if (row == 0) {
-    dark_mode_menu_push(&data->dark_mode_menu);
-  } else if (has_schedule && row == 1) {
-    dark_mode_menu_schedule_push(&data->dark_mode_menu);
+  if (row == ThemesItemSeparator) {
+    shell_prefs_set_rounded_separator(!shell_prefs_get_rounded_separator());
+    settings_menu_mark_dirty(SettingsMenuItemThemes);
   } else {
     prv_push_color_menu();
   }
@@ -152,34 +125,25 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
                             uint16_t row, bool selected) {
   const char *title = nullptr;
   const char *subtitle = nullptr;
-  char time_buf[32];
-  const bool has_schedule = (shell_prefs_get_dark_mode() == DarkModeScheduled);
-  if (row == 0) {
-    title = pbl_i18n_noop("Dark Mode");
-    subtitle = dark_mode_menu_get_mode_label();
-  } else if (has_schedule && row == 1) {
-    title = pbl_i18n_noop("Schedule Time");
-    dark_mode_menu_format_schedule(time_buf, sizeof(time_buf));
-    subtitle = time_buf;
+  if (row == ThemesItemSeparator) {
+    title = pbl_i18n_noop("Menu Separator");
+    subtitle =
+        shell_prefs_get_rounded_separator() ? pbl_i18n_noop("Rounded") : pbl_i18n_noop("Straight");
   } else {
     int idx =
         prv_color_to_index(shell_prefs_get_theme_highlight_color(), DEFAULT_THEME_HIGHLIGHT_COLOR);
     title = pbl_i18n_noop("Accent Color");
-    subtitle = s_color_definitions[idx < 0 ? 0 : idx].name;
+    subtitle = accent_color_get_name(idx < 0 ? 0 : idx);
   }
   menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, context),
                        pbl_i18n_get(subtitle, context), nullptr);
 }
 
 static uint16_t prv_num_rows_cb(SettingsCallbacks *context) {
-  // Accent colors need a color display
-  const uint16_t num_accent_rows = PBL_IF_COLOR_ELSE(1, 0);
-  return ((shell_prefs_get_dark_mode() == DarkModeScheduled) ? 2 : 1) + num_accent_rows;
+  return ThemesItemCount;
 }
 
 static void prv_deinit_cb(SettingsCallbacks *context) {
-  SettingsThemesData *data = (SettingsThemesData *)context;
-  dark_mode_menu_deinit(&data->dark_mode_menu);
   pbl_i18n_free_all(context);
   app_free(context);
 }
@@ -194,8 +158,6 @@ static Window *prv_create_color_menu(void) {
       .num_rows = prv_num_rows_cb,
     },
   };
-  dark_mode_menu_init(&data->dark_mode_menu, SettingsMenuItemThemes,
-                      shell_prefs_get_theme_highlight_color);
   return settings_window_create(SettingsMenuItemThemes, &data->callbacks);
 }
 

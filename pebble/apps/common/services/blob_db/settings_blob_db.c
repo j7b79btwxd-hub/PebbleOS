@@ -70,6 +70,7 @@ static const char *s_syncable_settings[] = {
   "lightTouch",
   "touchEnabled",
   "touchNavMenuEnabled",
+  "touchNavNotifEnabled",
   "touchHapticsEnabled",
   "lightAmbientThreshold",
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
@@ -99,6 +100,11 @@ static const char *s_syncable_settings[] = {
   "qlSetupOpened",
   "qlSingleClickUp",
   "qlSingleClickDown",
+  "qlDoubleClickUp",
+  "qlDoubleClickDown",
+  "qlDoubleClickSelect",
+  "qlDoubleClickBack",
+  "qlDoubleBackInApps",
   "qlComboBackUp",
   "qlComboUpDown",
 

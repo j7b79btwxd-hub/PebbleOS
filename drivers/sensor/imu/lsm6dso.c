@@ -1225,6 +1225,12 @@ static void prv_int1_wdt_cb(struct pbl_work *work) {
   prv_queue_work(prv_stall_check_work_cb);
 }
 
+static void prv_int1_recheck_cb(struct pbl_work *work) {
+  if (s_dev->state->shake_detection_enabled && pbl_gpio_get(&s_dev->int1_in)) {
+    prv_queue_work(prv_lsm6dso_int1_work_handler);
+  }
+}
+
 // Wake-up threshold steps of a 64th of the full scale, 1 mg being 196133/20000 mm/s2
 #define LSM6DSO_WK_THS_STEP_DEN (64 * 20000)
 
@@ -1392,6 +1398,7 @@ static int prv_init(const struct pbl_sensor *sensor) {
   }
 
   pbl_wallclock_work_init(&s_dev->state->int1_wdt_timer, prv_int1_wdt_cb);
+  pbl_delayed_work_init(&s_dev->state->int1_recheck_work, prv_int1_recheck_cb);
 
   return 0;
 }
@@ -1706,6 +1713,12 @@ static int prv_set_shake_threshold(int32_t *mm_s2) {
 
   state->wk_ths_mm_s2 = req;
   *mm_s2 = prv_wk_ths_mm_s2(state->wk_ths_curr, state->range);
+
+  // A wake-up latched at the old threshold hides the next one: clear it after a sample
+  if (state->shake_detection_enabled && pbl_gpio_get(&s_dev->int1_in)) {
+    pbl_delayed_work_reschedule(&pbl_sys_workq_high, &state->int1_recheck_work,
+                                PBL_MSEC(PBL_DIV_ROUND_UP(state->sampling_interval_us, 1000UL)));
+  }
 
   PBL_LOG_DBG("Configured shake threshold to %" PRId32 " mm/s2 (%" PRIu8 ")", *mm_s2,
               state->wk_ths_curr);

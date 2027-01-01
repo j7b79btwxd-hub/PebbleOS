@@ -18,14 +18,17 @@
 #include <pebble/apps/system/toggle/quiet_time.h>
 #include <pebble/popups/timeline/peek.h>
 #include <pebble/process_management/app_install_manager.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/resource/language_pack.h>
 #include <pebble/resource/system_resource.h>
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/hrm/hrm_manager.h>
 #include <pebble/services/language_pack.h>
 #include <pebble/services/light.h>
 #include <pebble/services/touch/touch.h>
 #include <pebble/services/touch/touch_nav_service.h>
+#include <pebble/services/vibe_pattern.h>
 #include <pebble/shell/normal/quick_launch.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
@@ -82,12 +85,16 @@ static bool s_backlight_ambient_sensor_enabled = true;
 
 #define PREF_KEY_BACKLIGHT_TIMEOUT_MS "lightTimeoutMs"
 static uint32_t s_backlight_timeout_ms = DEFAULT_BACKLIGHT_TIMEOUT_MS;
+#define PREF_KEY_BACKLIGHT_MANUAL_TIMEOUT_MS "lightManualTimeoutMs"
+static uint32_t s_backlight_manual_timeout_ms = DEFAULT_BACKLIGHT_MANUAL_TIMEOUT_MS;
 #define PREF_KEY_BACKLIGHT_INTENSITY "lightIntensity"
 // Logical 0-100% brightness; the light service scales it to the HW maximum.
 #define BACKLIGHT_INTENSITY_MIN     1U
 #define BACKLIGHT_INTENSITY_MAX     100U
 #define BACKLIGHT_INTENSITY_MEDIUM  25U
 #define BACKLIGHT_INTENSITY_DEFAULT BACKLIGHT_INTENSITY_MEDIUM
+#define PREF_KEY_VIBE_LEVEL         "vibeLevel"
+static uint8_t s_vibe_level = 100;
 static uint8_t s_backlight_intensity; // default set in shell_prefs_init()
 
 #ifdef CONFIG_BACKLIGHT_HAS_COLOR
@@ -108,6 +115,22 @@ static uint16_t s_backlight_color_sunset_minute = BACKLIGHT_COLOR_DEFAULT_SUNSET
 
 #define PREF_KEY_BACKLIGHT_MOTION "lightMotion"
 static bool s_backlight_motion_enabled = true;
+#define PREF_KEY_BACKLIGHT_WAKE_GESTURE "lightWakeGesture"
+static uint8_t s_backlight_wake_gesture = BacklightWakeGestureRaise;
+#define PREF_KEY_BACKLIGHT_RAISE_TUNING "lightRaiseTuning"
+static RaiseTuning s_backlight_raise_tuning = RAISE_TUNING_DEFAULT;
+
+#define PREF_KEY_BACKLIGHT_FINE_LEVELS "lightFineLevels"
+static bool s_backlight_fine_levels = true;
+
+#define PREF_KEY_BACKLIGHT_MAX_SCALES "lightMaxScales"
+static bool s_backlight_max_scales = false;
+
+#define PREF_KEY_BACKLIGHT_LOW_LEVELS "lightLowLevels"
+static bool s_backlight_low_levels = true;
+
+#define PREF_KEY_BACKLIGHT_SMOOTH "lightSmooth"
+static bool s_backlight_smooth = true;
 
 #define PREF_KEY_BACKLIGHT_TOUCH "lightTouch"
 static uint8_t s_backlight_touch_wake = BacklightTouchWake_DoubleTap;
@@ -118,8 +141,14 @@ static bool s_touch_enabled = true;
 #define PREF_KEY_TOUCH_NAVIGATION_MENU "touchNavMenuEnabled"
 static bool s_touch_navigation_menu_enabled = true;
 
+#define PREF_KEY_TOUCH_NAVIGATION_NOTIFICATIONS "touchNavNotifEnabled"
+static bool s_touch_navigation_notifications_enabled = true;
+
 #define PREF_KEY_TOUCH_HAPTICS "touchHapticsEnabled"
 static bool s_touch_haptics_enabled = true;
+
+#define PREF_KEY_COVER_TO_WATCHFACE "coverToWatchface"
+static bool s_cover_to_watchface = false;
 
 #define PREF_KEY_MOTION_SENSITIVITY "motionSensitivity"
 static uint8_t s_motion_sensitivity = CONFIG_SERVICE_ACCEL_MANAGER_DEFAULT_SENSITIVITY;
@@ -179,7 +208,7 @@ static const BacklightPresetSettings s_backlight_preset_settings[] = {
     .dynamic_mode = BacklightDynamicMode_Dim,
 #endif
     .intensity = CONFIG_BACKLIGHT_BATTERY_SAVER_INTENSITY,
-    .timeout_ms = DEFAULT_BACKLIGHT_TIMEOUT_MS,
+    .timeout_ms = 3000,
     .motion_enabled = true,
     .touch_wake = BacklightTouchWake_DoubleTap,
   },
@@ -243,7 +272,10 @@ static QuickLaunchPreference s_quick_launch_select = {
 
 static QuickLaunchPreference s_quick_launch_back = {
   .enabled = true,
-  .uuid = QUIET_TIME_TOGGLE_UUID,
+  // The app launcher
+  .uuid = {
+    0xde, 0xc0, 0x42, 0x4c, 0x06, 0x25, 0x48, 0x78, 0xb1, 0xf2, 0x14, 0x7e, 0x57, 0xe8, 0x36, 0x88
+  },
 };
 
 #define PREF_KEY_QUICK_LAUNCH_SINGLE_CLICK_UP   "qlSingleClickUp"
@@ -271,6 +303,34 @@ static QuickLaunchPreference s_quick_launch_combo_up_down = {
   .uuid = UUID_INVALID_INIT,
 };
 
+#define PREF_KEY_QUICK_LAUNCH_DOUBLE_CLICK_UP     "qlDoubleClickUp"
+#define PREF_KEY_QUICK_LAUNCH_DOUBLE_CLICK_DOWN   "qlDoubleClickDown"
+#define PREF_KEY_QUICK_LAUNCH_DOUBLE_CLICK_SELECT "qlDoubleClickSelect"
+#define PREF_KEY_QUICK_LAUNCH_DOUBLE_CLICK_BACK   "qlDoubleClickBack"
+
+static QuickLaunchPreference s_quick_launch_double_click_up = {
+  .enabled = false,
+  .uuid = UUID_INVALID_INIT,
+};
+
+static QuickLaunchPreference s_quick_launch_double_click_down = {
+  .enabled = false,
+  .uuid = UUID_INVALID_INIT,
+};
+
+static QuickLaunchPreference s_quick_launch_double_click_select = {
+  .enabled = false,
+  .uuid = UUID_INVALID_INIT,
+};
+
+static QuickLaunchPreference s_quick_launch_double_click_back = {
+  .enabled = true,
+  .uuid = QUICK_LAUNCH_LAST_APP_UUID,
+};
+
+#define PREF_KEY_QUICK_LAUNCH_DOUBLE_BACK_IN_APPS "qlDoubleBackInApps"
+static bool s_quick_launch_double_back_in_apps = false;
+
 #define PREF_KEY_QUICK_LAUNCH_SETUP_OPENED "qlSetupOpened"
 static uint8_t s_quick_launch_setup_opened = 0;
 
@@ -295,6 +355,8 @@ static uint8_t s_activity_prefs_health_app_opened = 0;
 #define PREF_KEY_ACTIVITY_WORKOUT_APP_OPENED "activityWorkoutAppOpened"
 static uint8_t s_activity_prefs_workout_app_opened = 0;
 
+#define PREF_KEY_MORNING_SCREEN "morningScreen"
+static bool s_morning_screen = true;
 #define PREF_KEY_ACTIVITY_SLEEP_ALGORITHM "activitySleepAlgorithm"
 static uint8_t s_activity_sleep_algorithm = ActivitySleepAlgorithm_VanHees;
 
@@ -367,6 +429,32 @@ static GColor s_theme_highlight_color = GColorVividCerulean;
 #define PREF_KEY_DARK_MODE_SCHEDULE "darkModeSchedule"
 
 static uint8_t s_dark_mode = DarkModeOff;
+#define PREF_KEY_KEYBOARD_LAYOUT "keyboardLayout"
+static uint8_t s_keyboard_layout = KeyboardLayoutAlphabetical;
+#define PREF_KEY_KEYBOARD_LAYOUT_CHOSEN "keyboardLayoutChosen"
+static bool s_keyboard_layout_chosen = false;
+#define PREF_KEY_KEYBOARD_IN_APPS "keyboardInApps"
+static bool s_keyboard_in_apps = true;
+#define PREF_KEY_RECENT_APPS_COUNT "recentAppsCount"
+static uint8_t s_recent_apps_count = RECENT_APPS_COUNT_DEFAULT;
+
+#define PREF_KEY_SLEEP_AUTO_LOCK "sleepAutoLock"
+static uint8_t s_sleep_auto_lock = SleepAutoLockLessLikely;
+
+#define PREF_KEY_WATCHFACE_MENU_STYLE "watchfaceMenu"
+static uint8_t s_watchface_menu_style = WatchfaceMenuStyleSmall;
+
+#define PREF_KEY_AUTO_LOCK_MINS "autoLockMins"
+static uint8_t s_auto_lock_mins = AUTO_LOCK_MINS_DEFAULT;
+
+#define PREF_KEY_WRIST_FLICK "wristFlick"
+static bool s_wrist_flick = true;
+
+#define PREF_KEY_IDLE_WATCHFACE_S "idleFaceSecs"
+static uint8_t s_idle_watchface_s = IDLE_WATCHFACE_S_DEFAULT;
+
+#define PREF_KEY_ROUNDED_SEPARATOR "roundedSeparator"
+static bool s_rounded_separator = false;
 #define DEFAULT_DARK_MODE_SCHEDULE {.from_hour = 19, .from_minute = 0, .to_hour = 7, .to_minute = 0}
 static DarkModeSchedule s_dark_mode_schedule = DEFAULT_DARK_MODE_SCHEDULE;
 
@@ -452,6 +540,7 @@ static bool prv_set_s_units_temperature(uint8_t *new_unit) {
 
 static bool prv_set_s_backlight_enabled(bool *enabled) {
   s_backlight_enabled = *enabled;
+  light_update_wake_gesture();
   return true;
 }
 
@@ -469,8 +558,25 @@ static bool prv_set_s_backlight_timeout_ms(uint32_t *timeout_ms) {
   return false;
 }
 
+static bool prv_set_s_backlight_manual_timeout_ms(uint32_t *timeout_ms) {
+  if (*timeout_ms > 0) {
+    s_backlight_manual_timeout_ms = *timeout_ms;
+    return true;
+  }
+  s_backlight_manual_timeout_ms = DEFAULT_BACKLIGHT_MANUAL_TIMEOUT_MS;
+  return false;
+}
+
 static bool prv_backlight_intensity_is_valid(uint8_t intensity) {
   return intensity >= BACKLIGHT_INTENSITY_MIN && intensity <= BACKLIGHT_INTENSITY_MAX;
+}
+
+static bool prv_set_s_vibe_level(uint8_t *percent) {
+  const bool valid = (*percent <= 100);
+  s_vibe_level = valid ? *percent : 100;
+  vibe_pattern_set_level(device_mode_limit_vibration(s_vibe_level));
+  device_mode_changed();
+  return valid;
 }
 
 static bool prv_set_s_backlight_intensity(uint8_t *intensity) {
@@ -518,9 +624,48 @@ static bool prv_set_s_backlight_color_sunset_minute(uint16_t *minute) {
 }
 #endif
 
+static bool prv_set_s_backlight_wake_gesture(uint8_t *gesture) {
+  const bool valid = (*gesture < BacklightWakeGestureCount);
+  s_backlight_wake_gesture = valid ? *gesture : BacklightWakeGestureRaise;
+  light_update_wake_gesture();
+  return valid;
+}
+
+static bool prv_set_s_backlight_raise_tuning(RaiseTuning *tuning) {
+  const bool valid = tuning->tilt_min <= 90 && tuning->side_max <= 90 && tuning->trigger >= 1 &&
+                     tuning->trigger <= RAISE_TRIGGER_MAX;
+  s_backlight_raise_tuning = valid ? *tuning : RAISE_TUNING_DEFAULT;
+  light_update_wake_gesture();
+  return valid;
+}
+
 static bool prv_set_s_backlight_motion_enabled(bool *enabled) {
   s_backlight_motion_enabled = *enabled;
   accel_manager_set_motion_backlight_enabled(*enabled);
+  device_mode_changed();
+  return true;
+}
+
+static bool prv_set_s_backlight_fine_levels(bool *enabled) {
+  s_backlight_fine_levels = *enabled;
+  light_set_fine_levels(*enabled);
+  return true;
+}
+
+static bool prv_set_s_backlight_max_scales(bool *enabled) {
+  s_backlight_max_scales = *enabled;
+  return true;
+}
+
+static bool prv_set_s_backlight_low_levels(bool *enabled) {
+  s_backlight_low_levels = *enabled;
+  light_set_low_levels(*enabled);
+  return true;
+}
+
+static bool prv_set_s_backlight_smooth(bool *enabled) {
+  s_backlight_smooth = *enabled;
+  light_set_smooth(*enabled);
   return true;
 }
 
@@ -540,32 +685,42 @@ static bool prv_set_s_backlight_touch_wake(uint8_t *wake) {
 // "Touch Navigation" sub-pref. The enable/disable transaction (twin
 // subscriptions + permanent sensor hold) keys on the conjunction. Third-party
 // apps that explicitly opted in follow the master pref alone.
+static bool s_touch_active;
+
 static bool prv_touch_navigation_effective(void) {
-  return s_touch_enabled && s_touch_navigation_menu_enabled;
+  return s_touch_active && s_touch_navigation_menu_enabled;
 }
 #endif
 
-static bool prv_set_s_touch_enabled(bool *enabled) {
+void touch_set_active(bool active) {
 #ifdef CONFIG_TOUCH
   const bool was_effective = prv_touch_navigation_effective();
-  const bool was_on = s_touch_enabled;
-#endif
-  s_touch_enabled = *enabled;
-#ifdef CONFIG_TOUCH
-  touch_service_set_globally_enabled(*enabled);
+  const bool was_active = s_touch_active;
+  s_touch_active = active;
+  touch_service_set_globally_enabled(active);
   if (prv_touch_navigation_effective() != was_effective) {
     touch_nav_set_enabled(prv_touch_navigation_effective());
-  } else if (was_on != *enabled) {
+  } else if (was_active != active) {
     // Effective system nav unchanged (sub-pref off), but an opted-in running app follows the
     // master "Touch" pref alone: re-evaluate its twin.
     touch_nav_master_changed();
   }
 #endif
+}
+
+static bool prv_set_s_touch_enabled(bool *enabled) {
+  s_touch_enabled = *enabled;
+  device_mode_changed();
   return true;
 }
 
 static bool prv_set_s_touch_haptics_enabled(bool *enabled) {
   s_touch_haptics_enabled = *enabled;
+  return true;
+}
+
+static bool prv_set_s_cover_to_watchface(bool *enabled) {
+  s_cover_to_watchface = *enabled;
   return true;
 }
 
@@ -579,6 +734,11 @@ static bool prv_set_s_touch_navigation_menu_enabled(bool *enabled) {
     touch_nav_set_enabled(prv_touch_navigation_effective());
   }
 #endif
+  return true;
+}
+
+static bool prv_set_s_touch_navigation_notifications_enabled(bool *enabled) {
+  s_touch_navigation_notifications_enabled = *enabled;
   return true;
 }
 
@@ -744,6 +904,35 @@ static bool prv_set_s_quick_launch_combo_up_down(QuickLaunchPreference *pref) {
   return true;
 }
 
+static bool prv_set_s_quick_launch_double_click_up(QuickLaunchPreference *pref) {
+  prv_normalize_quick_launch_pref(pref);
+  s_quick_launch_double_click_up = *pref;
+  return true;
+}
+
+static bool prv_set_s_quick_launch_double_click_down(QuickLaunchPreference *pref) {
+  prv_normalize_quick_launch_pref(pref);
+  s_quick_launch_double_click_down = *pref;
+  return true;
+}
+
+static bool prv_set_s_quick_launch_double_click_select(QuickLaunchPreference *pref) {
+  prv_normalize_quick_launch_pref(pref);
+  s_quick_launch_double_click_select = *pref;
+  return true;
+}
+
+static bool prv_set_s_quick_launch_double_click_back(QuickLaunchPreference *pref) {
+  prv_normalize_quick_launch_pref(pref);
+  s_quick_launch_double_click_back = *pref;
+  return true;
+}
+
+static bool prv_set_s_quick_launch_double_back_in_apps(bool *enabled) {
+  s_quick_launch_double_back_in_apps = *enabled;
+  return true;
+}
+
 static bool prv_set_s_quick_launch_setup_opened(uint8_t *version) {
   s_quick_launch_setup_opened = *version;
   return true;
@@ -822,6 +1011,11 @@ static bool prv_set_s_activity_prefs_health_app_opened(uint8_t *version) {
 
 static bool prv_set_s_activity_prefs_workout_app_opened(uint8_t *version) {
   s_activity_prefs_workout_app_opened = *version;
+  return true;
+}
+
+static bool prv_set_s_morning_screen(bool *enabled) {
+  s_morning_screen = *enabled;
   return true;
 }
 
@@ -1041,6 +1235,62 @@ static bool prv_set_s_music_show_progress_bar(bool *enabled) {
 
 static bool prv_set_s_music_show_album_art(bool *enabled) {
   s_music_show_album_art = *enabled;
+  return true;
+}
+
+static bool prv_set_s_keyboard_layout(uint8_t *layout) {
+  const bool valid = (*layout < KeyboardLayoutCount);
+  s_keyboard_layout = valid ? *layout : KeyboardLayoutAlphabetical;
+  return valid;
+}
+
+static bool prv_set_s_keyboard_layout_chosen(bool *chosen) {
+  s_keyboard_layout_chosen = *chosen;
+  return true;
+}
+
+static bool prv_set_s_keyboard_in_apps(bool *enabled) {
+  s_keyboard_in_apps = *enabled;
+  return true;
+}
+
+static bool prv_set_s_recent_apps_count(uint8_t *count) {
+  const bool valid = (*count <= RECENT_APPS_COUNT_MAX);
+  s_recent_apps_count = valid ? *count : RECENT_APPS_COUNT_DEFAULT;
+  return valid;
+}
+
+static bool prv_set_s_sleep_auto_lock(uint8_t *choice) {
+  const bool valid = (*choice < SleepAutoLockCount);
+  s_sleep_auto_lock = valid ? *choice : SleepAutoLockLessLikely;
+  return valid;
+}
+
+static bool prv_set_s_watchface_menu_style(uint8_t *style) {
+  const bool valid = (*style < WatchfaceMenuStyleCount);
+  s_watchface_menu_style = valid ? *style : WatchfaceMenuStyleSmall;
+  return valid;
+}
+
+static bool prv_set_s_auto_lock_mins(uint8_t *mins) {
+  const bool valid = (*mins <= AUTO_LOCK_MINS_MAX);
+  s_auto_lock_mins = valid ? *mins : AUTO_LOCK_MINS_DEFAULT;
+  return valid;
+}
+
+static bool prv_set_s_wrist_flick(bool *enabled) {
+  s_wrist_flick = *enabled;
+  return true;
+}
+
+static bool prv_set_s_idle_watchface_s(uint8_t *seconds) {
+  const bool valid = (*seconds != 0 && 60 % *seconds == 0);
+  s_idle_watchface_s = valid ? *seconds : IDLE_WATCHFACE_S_DEFAULT;
+  return valid;
+}
+
+static bool prv_set_s_rounded_separator(bool *rounded) {
+  s_rounded_separator = *rounded;
   return true;
 }
 
@@ -1322,6 +1572,9 @@ void shell_prefs_init(void) {
 #endif
 
   light_set_dark_threshold(s_backlight_ambient_threshold);
+  light_set_fine_levels(s_backlight_fine_levels);
+  light_set_low_levels(s_backlight_low_levels);
+  light_set_smooth(s_backlight_smooth);
 
   // Initialize prefs sync (must be after prefs are loaded)
   prefs_sync_init();
@@ -1337,7 +1590,8 @@ void shell_prefs_init(void) {
   // Enable touch sensor for touch backlight only if the setting is not Off
 #ifdef CONFIG_TOUCH
   touch_set_backlight_enabled(s_backlight_touch_wake != BacklightTouchWake_Off);
-  touch_service_set_globally_enabled(s_touch_enabled);
+  s_touch_active = s_touch_enabled;
+  touch_service_set_globally_enabled(s_touch_active);
   touch_nav_set_enabled(prv_touch_navigation_effective());
 #endif
 
@@ -1642,6 +1896,14 @@ uint32_t backlight_get_timeout_ms(void) {
   return s_backlight_timeout_ms;
 }
 
+uint32_t backlight_get_manual_timeout_ms(void) {
+  return s_backlight_manual_timeout_ms;
+}
+
+void backlight_set_manual_timeout_ms(uint32_t timeout_ms) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_MANUAL_TIMEOUT_MS, &timeout_ms, sizeof(timeout_ms));
+}
+
 void backlight_set_timeout_ms(uint32_t timeout_ms) {
   prv_pref_set(PREF_KEY_BACKLIGHT_TIMEOUT_MS, &timeout_ms, sizeof(timeout_ms));
 }
@@ -1700,12 +1962,69 @@ void backlight_set_sunset_minute(uint16_t minute) {
 }
 #endif
 
+uint8_t shell_prefs_get_vibe_level(void) {
+  return s_vibe_level;
+}
+
+void shell_prefs_set_vibe_level(uint8_t percent) {
+  prv_pref_set(PREF_KEY_VIBE_LEVEL, &percent, sizeof(percent));
+}
+
+BacklightWakeGesture backlight_get_wake_gesture(void) {
+  return (BacklightWakeGesture)s_backlight_wake_gesture;
+}
+
+RaiseTuning backlight_get_raise_tuning(void) {
+  return s_backlight_raise_tuning;
+}
+
+void backlight_set_raise_tuning(RaiseTuning tuning) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_RAISE_TUNING, &tuning, sizeof(tuning));
+}
+
+void backlight_set_wake_gesture(BacklightWakeGesture gesture) {
+  const uint8_t value = (uint8_t)gesture;
+  prv_pref_set(PREF_KEY_BACKLIGHT_WAKE_GESTURE, &value, sizeof(value));
+}
+
 bool backlight_is_motion_enabled(void) {
   return s_backlight_motion_enabled;
 }
 
 void backlight_set_motion_enabled(bool enable) {
   prv_pref_set(PREF_KEY_BACKLIGHT_MOTION, &enable, sizeof(enable));
+}
+
+bool backlight_has_fine_levels(void) {
+  return s_backlight_fine_levels;
+}
+
+void backlight_set_fine_levels(bool enable) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_FINE_LEVELS, &enable, sizeof(enable));
+}
+
+bool backlight_max_scales(void) {
+  return s_backlight_max_scales;
+}
+
+void backlight_set_max_scales(bool enable) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_MAX_SCALES, &enable, sizeof(enable));
+}
+
+bool backlight_has_low_levels(void) {
+  return s_backlight_low_levels;
+}
+
+void backlight_set_low_levels(bool enable) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_LOW_LEVELS, &enable, sizeof(enable));
+}
+
+bool backlight_is_smooth(void) {
+  return s_backlight_smooth;
+}
+
+void backlight_set_smooth(bool enable) {
+  prv_pref_set(PREF_KEY_BACKLIGHT_SMOOTH, &enable, sizeof(enable));
 }
 
 BacklightTouchWake backlight_get_touch_wake(void) {
@@ -1733,12 +2052,28 @@ void touch_set_navigation_menu_enabled(bool enable) {
   prv_pref_set(PREF_KEY_TOUCH_NAVIGATION_MENU, &enable, sizeof(enable));
 }
 
+bool touch_navigation_notifications_is_enabled(void) {
+  return s_touch_navigation_notifications_enabled;
+}
+
+void touch_set_navigation_notifications_enabled(bool enable) {
+  prv_pref_set(PREF_KEY_TOUCH_NAVIGATION_NOTIFICATIONS, &enable, sizeof(enable));
+}
+
 bool touch_haptics_is_enabled(void) {
   return s_touch_haptics_enabled;
 }
 
 void touch_set_haptics_enabled(bool enable) {
   prv_pref_set(PREF_KEY_TOUCH_HAPTICS, &enable, sizeof(enable));
+}
+
+bool shell_prefs_get_cover_to_watchface(void) {
+  return s_cover_to_watchface;
+}
+
+void shell_prefs_set_cover_to_watchface(bool enable) {
+  prv_pref_set(PREF_KEY_COVER_TO_WATCHFACE, &enable, sizeof(enable));
 }
 
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
@@ -1755,7 +2090,7 @@ void backlight_set_dynamic_mode(BacklightDynamicMode mode) {
 }
 
 bool backlight_is_dynamic_intensity_enabled(void) {
-  return s_backlight_dynamic_mode != BacklightDynamicMode_Off;
+  return device_mode_get_curve_choice(DeviceModeNormal) != ModeCurveOff;
 }
 #endif
 
@@ -1772,6 +2107,7 @@ BacklightPreset backlight_get_preset(void) {
       (s_backlight_ambient_sensor_enabled != settings->ambient_sensor_enabled) ||
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
       (s_backlight_dynamic_mode != settings->dynamic_mode) ||
+      (device_mode_get_curve_choice(DeviceModeNormal) == ModeCurveCustom) ||
 #endif
       (s_backlight_intensity != settings->intensity) ||
       (s_backlight_timeout_ms != settings->timeout_ms) ||
@@ -1799,7 +2135,8 @@ void backlight_set_preset(BacklightPreset preset) {
   const BacklightPresetSettings *settings = &s_backlight_preset_settings[preset];
   backlight_set_ambient_sensor_enabled(settings->ambient_sensor_enabled);
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
-  backlight_set_dynamic_mode(settings->dynamic_mode);
+  // Also ends a custom curve
+  device_mode_set_curve_choice(DeviceModeNormal, (ModeCurve)settings->dynamic_mode);
 #endif
   backlight_set_intensity(settings->intensity);
   backlight_set_timeout_ms(settings->timeout_ms);
@@ -2041,6 +2378,56 @@ void quick_launch_single_click_set_enabled(ButtonId button, bool enabled) {
   prv_pref_set(key, &pref, sizeof(pref));
 }
 
+//! @param key Filled with the key of the preference, unless NULL
+static const QuickLaunchPreference *prv_get_double_click(ButtonId button, const char **key) {
+  static const struct {
+    const char *key;
+    const QuickLaunchPreference *pref;
+  } s_prefs[NUM_BUTTONS] = {
+    [BUTTON_ID_BACK] = {PREF_KEY_QUICK_LAUNCH_DOUBLE_CLICK_BACK, &s_quick_launch_double_click_back},
+    [BUTTON_ID_UP] = {PREF_KEY_QUICK_LAUNCH_DOUBLE_CLICK_UP, &s_quick_launch_double_click_up},
+    [BUTTON_ID_SELECT] =
+        {PREF_KEY_QUICK_LAUNCH_DOUBLE_CLICK_SELECT, &s_quick_launch_double_click_select},
+    [BUTTON_ID_DOWN] = {PREF_KEY_QUICK_LAUNCH_DOUBLE_CLICK_DOWN, &s_quick_launch_double_click_down},
+  };
+  PBL_ASSERTN(button < NUM_BUTTONS);
+  if (key) {
+    *key = s_prefs[button].key;
+  }
+  return s_prefs[button].pref;
+}
+
+bool quick_launch_double_click_is_enabled(ButtonId button) {
+  return prv_get_double_click(button, nullptr)->enabled;
+}
+
+AppInstallId quick_launch_double_click_get_app(ButtonId button) {
+  return app_install_get_id_for_uuid(&prv_get_double_click(button, nullptr)->uuid);
+}
+
+void quick_launch_double_click_set_app(ButtonId button, AppInstallId app_id) {
+  QuickLaunchPreference pref = {.enabled = true};
+  app_install_get_uuid_for_install_id(app_id, &pref.uuid);
+  const char *key;
+  prv_get_double_click(button, &key);
+  prv_pref_set(key, &pref, sizeof(pref));
+}
+
+void quick_launch_double_click_set_enabled(ButtonId button, bool enabled) {
+  const char *key;
+  QuickLaunchPreference pref = *prv_get_double_click(button, &key);
+  pref.enabled = enabled;
+  prv_pref_set(key, &pref, sizeof(pref));
+}
+
+bool quick_launch_double_back_in_apps_is_enabled(void) {
+  return s_quick_launch_double_back_in_apps;
+}
+
+void quick_launch_double_back_in_apps_set_enabled(bool enabled) {
+  prv_pref_set(PREF_KEY_QUICK_LAUNCH_DOUBLE_BACK_IN_APPS, &enabled, sizeof(enabled));
+}
+
 bool quick_launch_combo_back_up_is_enabled(void) {
   return s_quick_launch_combo_back_up.enabled;
 }
@@ -2057,10 +2444,48 @@ AppInstallId quick_launch_combo_up_down_get_app(void) {
   return app_install_get_id_for_uuid(&s_quick_launch_combo_up_down.uuid);
 }
 
-void watchface_set_default_install_id(AppInstallId app_id) {
+static void prv_set_normal_watchface(AppInstallId app_id) {
   Uuid uuid;
   app_install_get_uuid_for_install_id(app_id, &uuid);
   prv_pref_set(PREF_KEY_DEFAULT_WATCHFACE, &uuid, sizeof(uuid));
+}
+
+//! @return INSTALL_ID_INVALID if it is not an installed watchface
+static AppInstallId prv_find_watchface(const Uuid *uuid) {
+  const AppInstallId app_id = app_install_get_id_for_uuid(uuid);
+  AppInstallEntry entry;
+  const bool found = app_id != INSTALL_ID_INVALID &&
+                     app_install_get_entry_for_install_id(app_id, &entry) &&
+                     app_install_entry_is_watchface(&entry);
+  return found ? app_id : INSTALL_ID_INVALID;
+}
+
+//! The watchface that the current mode shows does not work
+static void prv_drop_current_watchface(void) {
+  Uuid broken;
+  if (watchface_get_for_mode(device_mode_get()) == INSTALL_ID_INVALID ||
+      !device_mode_get_watchface(device_mode_get(), &broken)) {
+    broken = s_default_watchface;
+  }
+  for (DeviceMode mode = DeviceModeNormal + 1; mode < DeviceModeCount; mode++) {
+    Uuid uuid;
+    if (device_mode_get_watchface(mode, &uuid) && uuid_equal(&uuid, &broken)) {
+      device_mode_set_watchface(mode, nullptr);
+    }
+  }
+  if (uuid_equal(&s_default_watchface, &broken)) {
+    prv_set_normal_watchface(INSTALL_ID_INVALID);
+  }
+}
+
+void watchface_set_default_install_id(AppInstallId app_id) {
+  if (app_id == INSTALL_ID_INVALID) {
+    prv_drop_current_watchface();
+    return;
+  }
+  const DeviceMode mode = device_mode_get();
+  const bool follows = (watchface_get_for_mode(mode) == INSTALL_ID_INVALID);
+  watchface_set_for_mode(follows ? DeviceModeNormal : mode, app_id);
 }
 
 static bool prv_set_default_any_watchface_enumerate_callback(AppInstallEntry *entry, void *data) {
@@ -2068,19 +2493,37 @@ static bool prv_set_default_any_watchface_enumerate_callback(AppInstallEntry *en
     return true; // continue search
   }
 
-  watchface_set_default_install_id(entry->install_id);
+  prv_set_normal_watchface(entry->install_id);
   return false;
 }
 
-AppInstallId watchface_get_default_install_id(void) {
-  AppInstallId app_id = app_install_get_id_for_uuid(&s_default_watchface);
-  AppInstallEntry entry;
-  if (app_id == INSTALL_ID_INVALID || !app_install_get_entry_for_install_id(app_id, &entry) ||
-      !app_install_entry_is_watchface(&entry)) {
+AppInstallId watchface_get_for_mode(DeviceMode mode) {
+  if (mode != DeviceModeNormal) {
+    Uuid uuid;
+    return device_mode_get_watchface(mode, &uuid) ? prv_find_watchface(&uuid) : INSTALL_ID_INVALID;
+  }
+  AppInstallId app_id = prv_find_watchface(&s_default_watchface);
+  if (app_id == INSTALL_ID_INVALID) {
     app_install_enumerate_entries(prv_set_default_any_watchface_enumerate_callback, nullptr);
     app_id = app_install_get_id_for_uuid(&s_default_watchface);
   }
   return app_id;
+}
+
+void watchface_set_for_mode(DeviceMode mode, AppInstallId app_id) {
+  if (mode == DeviceModeNormal) {
+    prv_set_normal_watchface(app_id);
+    return;
+  }
+  Uuid uuid;
+  const bool found =
+      app_id != INSTALL_ID_INVALID && app_install_get_uuid_for_install_id(app_id, &uuid);
+  device_mode_set_watchface(mode, found ? &uuid : nullptr);
+}
+
+AppInstallId watchface_get_default_install_id(void) {
+  const AppInstallId app_id = watchface_get_for_mode(device_mode_get());
+  return (app_id != INSTALL_ID_INVALID) ? app_id : watchface_get_for_mode(DeviceModeNormal);
 }
 
 void system_theme_set_content_size(PreferredContentSize content_size) {
@@ -2205,6 +2648,14 @@ void activity_prefs_sleep_insights_set_enabled(bool enable) {
 
 bool activity_prefs_tracking_is_enabled(void) {
   return s_activity_preferences.tracking_enabled;
+}
+
+bool activity_prefs_morning_screen_is_enabled(void) {
+  return s_morning_screen;
+}
+
+void activity_prefs_morning_screen_set_enabled(bool enable) {
+  prv_pref_set(PREF_KEY_MORNING_SCREEN, &enable, sizeof(enable));
 }
 
 ActivitySleepAlgorithm activity_prefs_get_sleep_algorithm(void) {
@@ -2521,6 +2972,90 @@ bool shell_prefs_get_music_show_progress_bar(void) {
 
 bool shell_prefs_get_music_show_album_art(void) {
   return s_music_show_album_art;
+}
+
+KeyboardLayout shell_prefs_get_keyboard_layout(void) {
+  return (KeyboardLayout)s_keyboard_layout;
+}
+
+void shell_prefs_set_keyboard_layout(KeyboardLayout layout) {
+  const uint8_t value = (uint8_t)layout;
+  prv_pref_set(PREF_KEY_KEYBOARD_LAYOUT, &value, sizeof(value));
+  const bool chosen = true;
+  prv_pref_set(PREF_KEY_KEYBOARD_LAYOUT_CHOSEN, &chosen, sizeof(chosen));
+}
+
+bool shell_prefs_is_keyboard_layout_chosen(void) {
+  return s_keyboard_layout_chosen;
+}
+
+bool shell_prefs_get_keyboard_in_apps(void) {
+  return s_keyboard_in_apps;
+}
+
+void shell_prefs_set_keyboard_in_apps(bool enabled) {
+  prv_pref_set(PREF_KEY_KEYBOARD_IN_APPS, &enabled, sizeof(enabled));
+}
+
+uint8_t shell_prefs_get_recent_apps_count(void) {
+  return s_recent_apps_count;
+}
+
+void shell_prefs_set_recent_apps_count(uint8_t count) {
+  prv_pref_set(PREF_KEY_RECENT_APPS_COUNT, &count, sizeof(count));
+}
+
+SleepAutoLock shell_prefs_get_sleep_auto_lock(void) {
+  return (SleepAutoLock)s_sleep_auto_lock;
+}
+
+void shell_prefs_set_sleep_auto_lock(SleepAutoLock choice) {
+  const uint8_t value = choice;
+  prv_pref_set(PREF_KEY_SLEEP_AUTO_LOCK, &value, sizeof(value));
+}
+
+WatchfaceMenuStyle shell_prefs_get_watchface_menu_style(void) {
+  return (WatchfaceMenuStyle)s_watchface_menu_style;
+}
+
+void shell_prefs_set_watchface_menu_style(WatchfaceMenuStyle style) {
+  const uint8_t value = style;
+  if (value != s_watchface_menu_style) {
+    prv_pref_set(PREF_KEY_WATCHFACE_MENU_STYLE, &value, sizeof(value));
+    watchface_previews_style_changed();
+  }
+}
+
+uint8_t shell_prefs_get_auto_lock_mins(void) {
+  return s_auto_lock_mins;
+}
+
+void shell_prefs_set_auto_lock_mins(uint8_t mins) {
+  prv_pref_set(PREF_KEY_AUTO_LOCK_MINS, &mins, sizeof(mins));
+}
+
+bool shell_prefs_get_wrist_flick(void) {
+  return s_wrist_flick;
+}
+
+void shell_prefs_set_wrist_flick(bool enabled) {
+  prv_pref_set(PREF_KEY_WRIST_FLICK, &enabled, sizeof(enabled));
+}
+
+uint8_t shell_prefs_get_idle_watchface_s(void) {
+  return s_idle_watchface_s;
+}
+
+void shell_prefs_set_idle_watchface_s(uint8_t seconds) {
+  prv_pref_set(PREF_KEY_IDLE_WATCHFACE_S, &seconds, sizeof(seconds));
+}
+
+bool shell_prefs_get_rounded_separator(void) {
+  return s_rounded_separator;
+}
+
+void shell_prefs_set_rounded_separator(bool rounded) {
+  prv_pref_set(PREF_KEY_ROUNDED_SEPARATOR, &rounded, sizeof(rounded));
 }
 
 DarkMode shell_prefs_get_dark_mode(void) {

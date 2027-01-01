@@ -6,11 +6,14 @@
 #include <pebble/apps/core/panic_window.h>
 #include <pebble/apps/system/battery_critical.h>
 #include <pebble/apps/system/launcher/launcher.h>
+#include <pebble/apps/system/lock_app.h>
 #include <pebble/apps/system_app_ids.h>
 #include <pebble/apps/watch/low_power/face.h>
 #include <pebble/core/low_power.h>
 #include <pebble/process_management/app_manager.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/services/battery/battery_monitor.h>
+#include <pebble/services/lock.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/system_app_state_machine.h>
 #include <pebble/system/panic.h>
@@ -64,6 +67,15 @@ const PebbleProcessMd *system_app_state_machine_system_start(void) {
     return battery_critical_get_app_info();
   }
 
+  if (lock_service_is_locked()) {
+    // Locked: boot to the watchface; touching it asks for the passcode.
+    const PebbleProcessMd *watchface_md =
+        app_install_get_md(watchface_get_default_install_id(), false);
+    if (watchface_md) {
+      return watchface_md;
+    }
+    return lock_app_get_app_info();
+  }
   if (low_power_is_active()) {
     return low_power_face_get_app_info();
   }
@@ -84,7 +96,8 @@ AppInstallId system_app_state_machine_get_last_registered_app(void) {
   // If we're rooted in the watchface but we're not the watchface itself, or the launcher
   // is closing, we should launch the watchface.
   if ((s_rooted_in_watchface && !prv_current_app_is_watchface()) ||
-      (app_manager_get_current_app_md() == launcher_menu_app_get_app_info())) {
+      (app_manager_get_current_app_md() == launcher_menu_app_get_app_info()) ||
+      (app_manager_get_current_app_md() == lock_app_get_app_info())) {
     return watchface_get_default_install_id();
   }
 
@@ -98,7 +111,7 @@ const PebbleProcessMd *system_app_state_machine_get_default_app(void) {
 void system_app_state_machine_register_app_launch(AppInstallId app_id) {
   if (app_id == APP_ID_LAUNCHER_MENU) {
     s_rooted_in_watchface = false;
-  } else if (app_install_is_watchface(app_id)) {
+  } else if (app_install_is_watchface(app_id) && !watchface_previews_is_generating()) {
     s_rooted_in_watchface = true;
   }
 

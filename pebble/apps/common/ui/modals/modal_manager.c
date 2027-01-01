@@ -67,6 +67,9 @@ static TouchNavState s_modal_touch_nav_state;
 
 static ModalPriority s_modal_min_priority = ModalPriorityMin;
 
+//! A bit per priority whose windows are hidden for now
+static uint32_t s_hidden_priorities;
+
 // Used to help us keep track various modal properties in aggregate, such as existence.
 // Initialize the default to being equivalent to having no modals.
 static ModalProperty s_current_modal_properties = ModalPropertyDefault;
@@ -76,15 +79,23 @@ static ModalPriority s_last_highest_modal_priority = ModalPriorityInvalid;
 
 // Private API
 ////////////////////
+static bool prv_is_hidden(const ModalContext *context) {
+  return s_hidden_priorities & (1u << (context - s_modal_window_stacks));
+}
+
 static bool prv_has_visible_window(ModalContext *context, void *unused) {
   const bool empty = (context->window_stack.list_head == nullptr);
   const bool filtered_out = (context < &s_modal_window_stacks[s_modal_min_priority]);
-  return (!empty && !filtered_out);
+  return (!empty && !filtered_out && !prv_is_hidden(context));
+}
+
+static bool prv_has_transitions(ModalPriority priority) {
+  return priority > ModalPriorityDiscreet && priority != ModalPriorityOverlay;
 }
 
 static bool prv_has_transition_window(ModalContext *context) {
   Window *window = window_stack_get_top_window(&context->window_stack);
-  return (window && (context > &s_modal_window_stacks[ModalPriorityDiscreet]));
+  return window && prv_has_transitions((ModalPriority)(context - s_modal_window_stacks));
 }
 
 static bool prv_has_opaque_window(ModalContext *context) {
@@ -95,6 +106,11 @@ static bool prv_has_opaque_window(ModalContext *context) {
 static bool prv_has_focusable_window(ModalContext *context) {
   Window *window = window_stack_get_top_window(&context->window_stack);
   return (window && !window->is_unfocusable);
+}
+
+static bool prv_has_visible_window_below_overlay(ModalContext *context, void *unused) {
+  return (context != &s_modal_window_stacks[ModalPriorityOverlay]) &&
+         prv_has_visible_window(context, nullptr);
 }
 
 static bool prv_has_visible_focusable_window(ModalContext *context, void *unused) {
@@ -243,6 +259,27 @@ void modal_manager_set_min_priority(ModalPriority priority) {
   }
 }
 
+void modal_manager_set_hidden(ModalPriority priority, bool hidden) {
+  const uint32_t bit = 1u << priority;
+  if (!hidden) {
+    // The next upkeep puts the window back on screen
+    s_hidden_priorities &= ~bit;
+    return;
+  }
+  s_hidden_priorities |= bit;
+  Window *window = window_stack_get_top_window(&s_modal_window_stacks[priority].window_stack);
+  if (!window) {
+    return;
+  }
+  if (window->is_click_configured) {
+    window->is_click_configured = false;
+#ifdef CONFIG_TOUCH
+    prv_modal_recognizer_focus(nullptr);
+#endif
+  }
+  window_set_on_screen(window, false /* new on screen */, true /* call handlers */);
+}
+
 bool modal_manager_get_enabled(void) {
   return s_modal_min_priority < ModalPriorityMax;
 }
@@ -276,15 +313,18 @@ void modal_manager_mark_dirty(void) {
 }
 
 Window *modal_manager_get_top_window(void) {
-  WindowStack *stack = prv_find_window_stack(prv_has_visible_window, nullptr);
+  WindowStack *stack = prv_find_window_stack(prv_has_visible_window_below_overlay, nullptr);
   return window_stack_get_top_window(stack);
 }
 
 static void prv_pop_stacks_in_range(ModalPriority low, ModalPriority high) {
-  // Discreet modals are transparent and unfocusable, they are not meant to be popped when
-  // requesting opaque focusable modals to pop.
+  // Discreet and overlay modals are transparent and unfocusable, they are not meant to be popped
+  // when requesting opaque focusable modals to pop.
   for (ModalPriority priority = PBL_MAX(low, ModalPriorityDiscreet + 1); priority <= high;
        priority++) {
+    if (priority == ModalPriorityOverlay) {
+      continue;
+    }
     ModalContext *m_context = &s_modal_window_stacks[priority];
     window_stack_pop_all(&m_context->window_stack, true /* animated */);
   }
@@ -456,7 +496,7 @@ static void prv_each_modal_stack(ModalContextIterCallback callback, void *data) 
       WindowStack *stack = &modal->window_stack;
       iter.current_idx = idx;
       iter.current_top_window = window_stack_get_top_window(stack);
-      if (!iter.current_top_window) {
+      if (!iter.current_top_window || prv_is_hidden(modal)) {
         continue;
       }
       const bool should_continue = callback(modal, &iter, data);
@@ -510,7 +550,7 @@ static bool prv_update_modal_stack_callback(ModalContext *modal, IterContext *it
   // If this callback was called, there exists a modal
   ctx->properties |= ModalProperty_Exists;
 
-  if (iter->current_idx > ModalPriorityDiscreet) {
+  if (prv_has_transitions(iter->current_idx)) {
     // There is a modal window that has a compositor transition
     ctx->properties |= ModalProperty_CompositorTransitions;
   }
@@ -646,6 +686,7 @@ void modal_manager_reset(void) {
   }
 
   s_modal_min_priority = ModalPriorityDiscreet;
+  s_hidden_priorities = 0;
 
   modal_manager_init();
 }

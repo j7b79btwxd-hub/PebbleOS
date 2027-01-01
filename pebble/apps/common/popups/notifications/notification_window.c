@@ -21,23 +21,29 @@
 #include <pbl/util/units.h>
 
 #include <pebble/applib/applib_malloc.h>
+#include <pebble/applib/ui/vibes_private.h>
+#include <pebble/apps/system/lock_app.h>
 #include <pebble/apps/system/timeline/peek_layer.h>
 #include <pebble/core/event_loop.h>
 #include <pebble/graphics/ui/action_menu_window.h>
 #include <pebble/graphics/ui/window.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/graphics/ui/window_stack.h>
+#include <pebble/popups/info_popup.h>
 #include <pebble/popups/notifications/notification_window.h>
 #include <pebble/popups/notifications/notifications_presented_list.h>
+#include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/process_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/app_session.h>
 #include <pebble/services/blob_db/ios_notif_pref_db.h>
 #include <pebble/services/blob_db/pin_db.h>
 #include <pebble/services/blob_db/reminder_db.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/evented_timer.h>
 #include <pebble/services/imaging.h>
 #include <pebble/services/light.h>
+#include <pebble/services/lock.h>
 #include <pebble/services/notifications/alerts.h>
 #include <pebble/services/notifications/alerts_preferences.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
@@ -48,6 +54,7 @@
 #include <pebble/services/notifications/notification_storage.h>
 #include <pebble/services/notifications/notification_types.h>
 #include <pebble/services/notifications/notifications.h>
+#include <pebble/services/speaker/alert_sound.h>
 #include <pebble/services/time.h>
 #include <pebble/services/timeline/actions_endpoint.h>
 #include <pebble/services/timeline/attribute.h>
@@ -58,6 +65,8 @@
 #include <pebble/services/timeline/timeline_resources.h>
 #include <pebble/services/vibes/vibe_client.h>
 #include <pebble/services/vibes/vibe_score.h>
+#include <pebble/services/wrist_flick.h>
+#include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/action_button.h>
 #include <pebble/ui/app_window_stack.h>
@@ -442,7 +451,7 @@ static void prv_trigger_pending_vibe_and_backlight(NotificationWindowData *data,
       data->color_preempted = true;
       light_system_color_request();
     }
-    light_enable_interaction();
+    light_enable_alert();
   }
 }
 
@@ -766,6 +775,35 @@ static void prv_layout_removed_handler(SwapLayer *swap_layer, LayoutLayer *layou
   layout_destroy(layout);
 }
 
+//! Locked: replace text with the app name and a hint. Icons and times are kept.
+static void prv_redact_locked_item(TimelineItem *item) {
+  static const char s_hidden_body[] = "Unlock to display notification";
+  const char *app_name = attribute_get_string(&item->attr_list, AttributeIdAppName, "");
+  const char *title = app_name[0] == '\0' ? "Notification" : app_name;
+  for (uint8_t i = 0; i < item->attr_list.num_attributes; i++) {
+    Attribute *attr = &item->attr_list.attributes[i];
+    switch (attr->id) {
+      case AttributeIdTitle:
+        attr->cstring = (char *)title;
+        break;
+      case AttributeIdBody:
+        attr->cstring = (char *)s_hidden_body;
+        break;
+      case AttributeIdSubtitle:
+      case AttributeIdSender:
+      case AttributeIdShortTitle:
+      case AttributeIdShortSubtitle:
+      case AttributeIdSubtitleTemplateString:
+      case AttributeIdLocationName:
+      case AttributeIdAddress:
+        attr->cstring = (char *)"";
+        break;
+      default:
+        break;
+    }
+  }
+}
+
 PBL_T_STATIC LayoutLayer *prv_get_layout_handler(SwapLayer *swap_layer, int8_t rel_position,
                                                  void *context) {
   NotificationWindowData *data = context;
@@ -793,6 +831,10 @@ PBL_T_STATIC LayoutLayer *prv_get_layout_handler(SwapLayer *swap_layer, int8_t r
       PBL_LOG_ERR("Failed to read reminder");
       goto cleanup;
     }
+  }
+
+  if (lock_service_is_locked()) {
+    prv_redact_locked_item(item);
   }
 
   // Determine if the icon isn't a system resource (meaning we have to load its associated app id)
@@ -832,9 +874,8 @@ cleanup:
 
 static bool prv_should_pop_due_to_inactivity(void) {
   // If not a modal, then we are in the notification history app and the pop timer makes no sense
-  // If in DND mode we keep notifications on screen unless the user opted into auto-dismiss
   return s_in_use && s_notification_window_data.is_modal &&
-         (!do_not_disturb_is_active() || alerts_preferences_dnd_get_auto_dismiss());
+         device_mode_get_current_setting(ModeSettingAutoDismiss);
 }
 
 static void prv_pop_timer_callback(void *data) {
@@ -855,7 +896,7 @@ static void prv_refresh_pop_timer_with_timeout(NotificationWindowData *data, uin
     return;
   }
 
-  if (data->action_menu == nullptr) {
+  if (data->action_menu == nullptr && !data->unlocking) {
     // If the user has an action menu open, then we don't want to refresh the pop timeout,
     // as they are still interacting with the Notification stack
     data->pop_timer_is_final = final;
@@ -963,6 +1004,10 @@ static bool prv_should_show_action_in_action_menu(NotificationWindowData *data,
 
 static bool prv_should_provide_action_menu_for_item(NotificationWindowData *data,
                                                     const TimelineItem *item) {
+  if (lock_service_is_locked()) {
+    // No replies or other actions on a notification that can't be read
+    return false;
+  }
   for (int i = 0; i < item->action_group.num_actions; i++) {
     TimelineItemAction *action = &item->action_group.actions[i];
     if (prv_should_show_action_in_action_menu(data, item, action)) {
@@ -1260,8 +1305,31 @@ static void prv_action_menu_did_close(ActionMenu *action_menu, const ActionMenuI
   data->action_menu = nullptr;
 }
 
+//! Ask for the passcode. The window hides until the lock screen closes, see app_manager.c
+static void prv_unlock(NotificationWindowData *data) {
+  if (!data->is_modal || data->unlocking) {
+    return;
+  }
+  data->unlocking = true;
+  if (app_manager_get_current_app_md() != lock_app_get_app_info()) {
+    app_manager_put_launch_system_app(lock_app_get_app_info());
+  }
+  modal_manager_set_hidden(NOTIFICATION_PRIORITY, true);
+}
+
+static void prv_tap_handler(SwapLayer *swap_layer, void *context) {
+  if (lock_service_is_locked()) {
+    prv_unlock(context);
+  }
+}
+
 static void prv_select_single_click_handler(ClickRecognizerRef recognizer, void *data) {
   NotificationWindowData *window_data = data;
+
+  if (lock_service_is_locked()) {
+    prv_unlock(window_data);
+    return;
+  }
 
   TimelineItem *item = prv_get_current_notification(window_data);
   if (!prv_should_provide_action_menu_for_item(window_data, item)) {
@@ -1302,6 +1370,18 @@ static void prv_back_button_single_click_handler(ClickRecognizerRef recognizer, 
   prv_pop_notification_window(window_data);
 }
 
+//! Like Back
+static void prv_wrist_flick_handler(void) {
+  if (s_notification_window_data.window_frozen || !s_in_use) {
+    return;
+  }
+  const bool several = notifications_presented_list_count() > 1;
+  prv_pop_notification_window(&s_notification_window_data);
+  info_popup_show(several ? "Notifications closed" : "Notification closed", "by wrist flick");
+  // The pop stopped the vibration of the notification
+  vibes_play_effect(VibeEffect_Click);
+}
+
 static void prv_click_config_provider(void *data) {
   NotificationWindowData *window_data = data;
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_select_single_click_handler);
@@ -1330,6 +1410,11 @@ static void prv_click_config_provider(void *data) {
 static void prv_window_appear(Window *window) {
   // check if we still have any notifications to display. If not, pop!
   NotificationWindowData *data = window_get_user_data(window);
+  if (data->unlocking) {
+    // Back from the lock screen: load what was hidden
+    data->unlocking = false;
+    data->notifications_modified = true;
+  }
   if (notifications_presented_list_current_idx() < 0) {
     prv_pop_notification_window_after_delay(data, 0);
     return;
@@ -1352,10 +1437,16 @@ static void prv_window_appear(Window *window) {
     data->notifications_modified = false;
     prv_reload_swap_layer(data);
   }
+  if (data->is_modal) {
+    wrist_flick_start(prv_wrist_flick_handler);
+  }
 }
 
 static void prv_window_disappear(Window *window) {
   NotificationWindowData *data = window_get_user_data(window);
+  if (data->is_modal) {
+    wrist_flick_stop(prv_wrist_flick_handler);
+  }
   prv_cleanup_timer(&data->pop_timer_id);
   LayoutLayer *layout = swap_layer_get_current_layout(&data->swap_layer);
   if (layout) {
@@ -1578,6 +1669,7 @@ static void prv_init_notification_window(bool is_modal, bool allow_dismiss_all) 
     .fallback_id = TIMELINE_RESOURCE_INVALID
   };
   data->action_menu = nullptr;
+  data->unlocking = false;
   data->dnd_icon_visible = false;
   if (data->pending_vibe) {
     prv_log_notification_vibe("dropped on init", &data->pending_vibe_id);
@@ -1621,6 +1713,11 @@ static void prv_init_notification_window(bool is_modal, bool allow_dismiss_all) 
 
   SwapLayer *swap_layer = &data->swap_layer;
   swap_layer_init(swap_layer, &swap_frame);
+#ifdef CONFIG_TOUCH
+  // The preference is about popups, the Notifications app always responds to touch.
+  swap_layer_set_touch_enabled(swap_layer,
+                               !is_modal || touch_navigation_notifications_is_enabled());
+#endif
   swap_layer_set_callbacks(swap_layer, data,
                            (SwapLayerCallbacks){
                              .get_layout_handler = prv_get_layout_handler,
@@ -1631,6 +1728,7 @@ static void prv_init_notification_window(bool is_modal, bool allow_dismiss_all) 
 #endif
                              .interaction_handler = prv_interaction_handler,
                              .click_config_provider = prv_click_config_provider,
+                             .tap_handler = prv_tap_handler,
                            });
   swap_layer_set_click_config_onto_window(swap_layer, window);
   layer_add_child(root_layer, swap_layer_get_layer(swap_layer));
@@ -1844,6 +1942,21 @@ static bool prv_notification_is_phone_silent(Uuid *id) {
   return is_phone_silent;
 }
 
+//! The mode hides notifications, which may still vibrate and light the display
+static void prv_alert_without_window(AlertType type) {
+  if (alerts_should_vibrate_for_type(type)) {
+    VibeScore *score = vibe_client_get_score(VibeClient_Notifications);
+    if (score) {
+      vibe_score_do_vibe(score);
+      vibe_score_destroy(score);
+      alerts_set_notification_vibe_timestamp();
+    }
+  }
+  if (alerts_should_enable_backlight_for_type(type)) {
+    light_enable_alert();
+  }
+}
+
 static void prv_handle_notification_added_common(Uuid *id, NotificationType type) {
   NotificationWindowData *data = &s_notification_window_data;
   prv_log_notification_vibe("received", id);
@@ -1854,15 +1967,21 @@ static void prv_handle_notification_added_common(Uuid *id, NotificationType type
 
   alerts_incoming_alert_analytics();
 
-  if (do_not_disturb_is_active() &&
-      alerts_preferences_dnd_get_show_notifications() == DndNotificationModeHide) {
-    prv_log_notification_vibe("skipped: hidden by DND", id);
-    return;
-  }
-
   if (type == NotificationMobile && alerts_preferences_get_notification_respect_phone_silence() &&
       prv_notification_is_phone_silent(id)) {
     prv_log_notification_vibe("skipped: silenced on the phone", id);
+    return;
+  }
+
+  const AlertType alert_type = prv_alert_type_for_notification_type(type);
+#ifdef CONFIG_SPEAKER
+  if (alerts_should_sound_for_type(alert_type)) {
+    alert_sound_play_notification();
+  }
+#endif
+
+  if (!device_mode_get_current_setting(ModeSettingShowNotifications)) {
+    prv_alert_without_window(alert_type);
     return;
   }
 
@@ -1904,7 +2023,7 @@ static void prv_handle_notification_added_common(Uuid *id, NotificationType type
     }
   }
 
-  if (alerts_should_vibrate_for_type(prv_alert_type_for_notification_type(type))) {
+  if (alerts_should_vibrate_for_type(alert_type)) {
     // Check if we should delay the vibration until the animation completes
     if (alerts_preferences_get_notification_vibe_delay() && data->peek_layer) {
       // Delay vibration until peek animation finishes
@@ -1920,7 +2039,7 @@ static void prv_handle_notification_added_common(Uuid *id, NotificationType type
     }
   }
 
-  if (alerts_should_enable_backlight_for_type(prv_alert_type_for_notification_type(type))) {
+  if (alerts_should_enable_backlight_for_type(alert_type)) {
     // Check if we should delay the backlight until the animation completes (same as vibe delay)
     if (alerts_preferences_get_notification_vibe_delay() && data->peek_layer) {
       data->pending_backlight = true;
@@ -1929,7 +2048,7 @@ static void prv_handle_notification_added_common(Uuid *id, NotificationType type
         data->color_preempted = true;
         light_system_color_request();
       }
-      light_enable_interaction();
+      light_enable_alert();
     }
   }
 

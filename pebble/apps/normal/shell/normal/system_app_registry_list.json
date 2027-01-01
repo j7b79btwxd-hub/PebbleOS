@@ -689,6 +689,16 @@
       "ifdefs": [
         "CONFIG_TOUCH"
       ]
+    },
+    {
+      "id": -103,
+      "enum": "CONTROL_CENTER",
+      "md_fn": "control_center_app_get_info"
+    },
+    {
+      "id": -104,
+      "enum": "QUICK_LAUNCH_LAST_APP",
+      "md_fn": "quick_launch_last_app_get_app_info"
     }
   ]
 }

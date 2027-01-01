@@ -54,6 +54,8 @@ void launcher_app_glance_draw(GContext *ctx, const GRect *frame, LauncherAppGlan
 
   glance->size = frame->size;
   glance->is_highlighted = is_highlighted;
+  // The menu sets it for the row
+  glance->text_color = ctx->draw_state.text_color;
   kino_reel_draw(glance->reel, ctx, frame->origin);
 }
 

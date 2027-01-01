@@ -26,6 +26,7 @@
 #include <pebble/graphics/fonts/fonts.h>
 #include <pebble/graphics/ui/menu_cell_layer.h>
 #include <pebble/popups/notifications/notification_window.h>
+#include <pebble/process_management/process_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/blob_db/pin_db.h>
 #include <pebble/services/clock.h>
@@ -33,6 +34,7 @@
 #include <pebble/services/notifications/notification_storage.h>
 #include <pebble/services/time.h>
 #include <pebble/services/timeline/notification_layout.h>
+#include <pebble/services/touch/edge_swipe.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/app_window_stack.h>
@@ -987,9 +989,15 @@ static void prv_window_appear(Window *window) {
   NotificationsData *data = window_get_user_data(window);
 
   prv_update_text_layer_visibility(data);
+
+  // Slid down over the last screen, so it slides back up
+  const bool by_swipe = process_manager_get_current_process_launch_reason() == APP_LAUNCH_USER &&
+                        process_manager_get_current_process_args() == EDGE_SWIPE_LAUNCH_ARGS;
+  edge_swipe_set_app_edges(by_swipe ? EdgeSwipeEdge_Bottom : EdgeSwipeEdge_None);
 }
 
 static void prv_window_disappear(Window *window) {
+  edge_swipe_set_app_edges(EdgeSwipeEdge_None);
   NotificationsData *data = window_get_user_data(window);
   prv_loaded_notification_list_deinit(data->loaded_notification_list);
   data->loaded_notification_list = nullptr;

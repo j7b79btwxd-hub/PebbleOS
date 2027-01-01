@@ -256,6 +256,37 @@ void compositor_freeze(CompositorFrozenCallback callback, void *data);
  */
 void compositor_unfreeze(void);
 
+//! @return True while something reads the framebuffer, e.g. a screenshot
+bool compositor_is_frozen(void);
+
+/** @brief Called on Main with the frame in the system framebuffer. */
+typedef void (*CompositorHeldFrameCallback)(void);
+
+/**
+ * @brief Keep the frames of the app from the display, to take a picture of one of them.
+ *
+ * Main only. The app goes on drawing, while the display keeps the last frame. A transition ends the
+ * hold, and calls watchface_previews_hold_lost() before it uses the framebuffer.
+ *
+ * An opaque modal may cover the app. It stays on the display, and does not change until the
+ * release.
+ *
+ * @return False during a transition, or while the framebuffer is in use.
+ */
+bool compositor_hold_app(void);
+
+/**
+ * @brief Composite the next frame of the held app as for the display, without sending it there.
+ *
+ * Main only. The system framebuffer keeps this frame for as long as the app is held.
+ *
+ * @return False if the app is not held anymore.
+ */
+bool compositor_compose_held_app(CompositorHeldFrameCallback callback);
+
+/** @brief Show the app again, undoing compositor_hold_app(). Main only. */
+void compositor_release_app(void);
+
 /**
  * @brief Copy part of the app framebuffer into the system framebuffer.
  *

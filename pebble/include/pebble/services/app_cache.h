@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include <pbl/wire/wire.h>
@@ -79,6 +80,15 @@ bool app_cache_entry_exists(AppInstallId app_id);
  * @return Negative errno from the settings file on failure.
  */
 int app_cache_app_launched(AppInstallId app_id);
+
+/**
+ * @brief Get when apps were last launched or installed, whichever is later.
+ *
+ * @param app_ids Apps to look up.
+ * @param times Filled with one time per app, 0 if it is not known.
+ * @param count Number of apps.
+ */
+void app_cache_get_last_used(const AppInstallId *app_ids, uint32_t *times, size_t count);
 
 /**
  * @brief Evict apps until at least @p bytes_needed bytes of binaries are freed.

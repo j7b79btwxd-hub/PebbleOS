@@ -256,6 +256,18 @@ void pbl_kraepelin_activities_update(struct pbl_kraepelin *state, time_t utc_now
                                      pbl_kraepelin_session_cb_t sessions_cb, void *context);
 
 /**
+ * @brief End the sleep in progress, if any, at the last minute scored.
+ *
+ * As when shutting down, but the other activities go on and a new sleep can start.
+ *
+ * @param state State passed to pbl_kraepelin_init().
+ * @param sessions_cb Called for every session found.
+ * @param context Passed to @p sessions_cb.
+ */
+void pbl_kraepelin_end_sleep(struct pbl_kraepelin *state, pbl_kraepelin_session_cb_t sessions_cb,
+                             void *context);
+
+/**
  * @brief Give the verdict of an external sleep classifier for the next minute scored.
  *
  * The next pbl_kraepelin_activities_update() then takes @p asleep, not the sleep score, to tell

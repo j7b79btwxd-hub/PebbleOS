@@ -17,6 +17,7 @@
 #include <pebble/popups/timeline/peek.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/pebble_process_md.h>
+#include <pebble/process_management/recent_apps.h>
 #include <pebble/services/compositor/compositor_transitions.h>
 #include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/shell/normal/watchface.h>
@@ -176,10 +177,33 @@ static void prv_launch_timeline_app(AppInstallId app_id, ButtonId button, AppLau
   });
 }
 
+bool watchface_launch_last_app(const Uuid *except) {
+  RecentAppInfo app;
+  for (size_t i = 0; recent_apps_get(i, &app); i++) {
+    const AppInstallId app_id = app_install_get_id_for_uuid(&app.uuid);
+    if (app_id == INSTALL_ID_INVALID || (except && uuid_equal(&app.uuid, except))) {
+      continue;
+    }
+    // The same launch as from its card in the launcher
+    app_manager_put_launch_app_event(&(AppLaunchEventConfig){
+      .id = app_id,
+      .common.reason = APP_LAUNCH_USER,
+      .common.args = (const void *)(uintptr_t)app.place,
+      .common.button = BUTTON_ID_SELECT,
+    });
+    return true;
+  }
+  return false;
+}
+
 static void prv_launch_quick_launch_app(AppInstallId app_id, ButtonId button,
                                         AppLaunchReason timeline_reason,
                                         AppQuickLaunchAction action) {
   if ((app_id == INSTALL_ID_INVALID) || (app_id == APP_ID_QUICK_LAUNCH_NOTHING)) {
+    return;
+  }
+  if (app_id == APP_ID_QUICK_LAUNCH_LAST_APP) {
+    watchface_launch_last_app(nullptr);
     return;
   }
 
@@ -195,6 +219,17 @@ static void prv_launch_quick_launch_app(AppInstallId app_id, ButtonId button,
       .common.args = (void *)(uintptr_t)action,
     });
   }
+}
+
+bool watchface_quick_launch(AppInstallId app_id, ButtonId button) {
+  if (app_id == APP_ID_QUICK_LAUNCH_LAST_APP) {
+    return watchface_launch_last_app(nullptr);
+  }
+  if (app_id == INSTALL_ID_INVALID || app_id == APP_ID_QUICK_LAUNCH_NOTHING) {
+    return false;
+  }
+  prv_launch_quick_launch_app(app_id, button, APP_LAUNCH_QUICK_LAUNCH, APP_QUICK_LAUNCH_ACTION_TAP);
+  return true;
 }
 
 static void prv_quick_launch_handler(ClickRecognizerRef recognizer, void *data) {
@@ -246,18 +281,25 @@ static void prv_launch_launcher_app(ClickRecognizerRef recognizer, void *data) {
       recognizer);
 }
 
-static void prv_dismiss_timeline_peek(ClickRecognizerRef recognizer, void *data) {
+//! Back dismisses the timeline peek if there is one, and opens the launcher otherwise
+static void prv_back_click(ClickRecognizerRef recognizer, void *data) {
   if (prv_is_any_combo_active()) {
     return;
   }
-  timeline_peek_dismiss();
+  TimelineItemId peek_id;
+  timeline_peek_get_item_id(&peek_id);
+  if (!uuid_is_invalid(&peek_id)) {
+    timeline_peek_dismiss();
+    return;
+  }
+  prv_launch_launcher_app(recognizer, data);
 }
 
 static void prv_watchface_configure_click_handlers(void) {
   prv_configure_click_handler(BUTTON_ID_UP, prv_launch_up_down);
   prv_configure_click_handler(BUTTON_ID_DOWN, prv_launch_up_down);
   prv_configure_click_handler(BUTTON_ID_SELECT, prv_launch_launcher_app);
-  prv_configure_click_handler(BUTTON_ID_BACK, prv_dismiss_timeline_peek);
+  prv_configure_click_handler(BUTTON_ID_BACK, prv_back_click);
 }
 
 void watchface_init(void) {

@@ -65,6 +65,7 @@ void sys_pbl_log(LogBinaryMessage *log_message, uint32_t flags);
 
 [[noreturn]] void sys_app_fault(uint32_t stashed_lr);
 
+uint32_t sys_resource_get_num_entries(ResAppNum app_num);
 bool sys_resource_is_valid(ResAppNum app_num, uint32_t resource_id);
 size_t sys_resource_size(ResAppNum app_num, uint32_t handle);
 size_t sys_resource_load_range(ResAppNum app_num, uint32_t h, uint32_t start_bytes, uint8_t *buffer,
@@ -451,6 +452,36 @@ size_t sys_voice_get_transcription(char *buffer, size_t buffer_size);
  * @return The timestamp, or 0 when there is none for the calling task.
  */
 uint32_t sys_voice_get_timestamp(void);
+
+/** @brief Whether the calling app gets the keyboard when it asks for dictation. */
+bool sys_app_keyboard_is_offered(void);
+
+/**
+ * @brief Open the keyboard over the calling app.
+ *
+ * @ref app_keyboard_chan is notified with the id once the keyboard is gone.
+ *
+ * @param size Largest size of the text, including its end.
+ * @return Id, or 0 if the keyboard is not offered or the app is not on the screen.
+ */
+uint32_t sys_app_keyboard_open(size_t size);
+
+/**
+ * @brief Close the keyboard without a notification, and drop its text.
+ *
+ * @param id Id from sys_app_keyboard_open(); ignored unless it is the last one.
+ */
+void sys_app_keyboard_close(uint32_t id);
+
+/**
+ * @brief Read the text of the last keyboard opened by the calling app.
+ *
+ * @param buffer Buffer for the text, truncated to fit and terminated, or nullptr.
+ * @param size Size of @p buffer, or 0.
+ * @return Length of the text copied, or the full length when @p buffer is nullptr; 0 when
+ *         the user typed none.
+ */
+size_t sys_app_keyboard_get_text(char *buffer, size_t size);
 
 /**
  * @brief Read an event of a subscription of the calling task.

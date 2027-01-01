@@ -85,6 +85,14 @@ typedef void (*SwapLayerUpdateColorsHandler)(struct SwapLayer *swap_layer, GColo
 typedef void (*SwapLayerInteractionHandler)(struct SwapLayer *swap_layer, void *context);
 
 /**
+ * @brief Called for a tap on the layer.
+ *
+ * @param swap_layer Swap layer.
+ * @param context Callback context.
+ */
+typedef void (*SwapLayerTapHandler)(struct SwapLayer *swap_layer, void *context);
+
+/**
  * @brief Callbacks of a SwapLayer.
  *
  * @note The context set with swap_layer_set_callbacks() is passed to all of them.
@@ -104,6 +112,8 @@ typedef struct {
   SwapLayerInteractionHandler interaction_handler;
   /** Adds click handlers on top of the swap layer's own, may be NULL. */
   ClickConfigProvider click_config_provider;
+  /** Handles a tap, may be NULL. */
+  SwapLayerTapHandler tap_handler;
 } SwapLayerCallbacks;
 
 /** @brief Layer drawing the arrow hinting at more content. */
@@ -165,6 +175,8 @@ typedef struct SwapLayer {
    * makes the init/focus re-registration idempotent).
    */
   bool touch_registered;
+  /* The owner turned touch off: registration is refused until it is turned back on. */
+  bool touch_disabled;
   /** @endcond */
 #endif
 } SwapLayer;
@@ -243,6 +255,17 @@ void swap_layer_set_click_config_onto_window(SwapLayer *swap_layer, struct Windo
 bool swap_layer_attempt_layer_swap(SwapLayer *swap_layer, ScrollDirection direction);
 
 #ifdef CONFIG_TOUCH
+/**
+ * @brief Set whether the swap layer responds to touch.
+ *
+ * Enabled by default. While disabled, the swap layer stays out of the touch-navigation registry,
+ * including when its window regains focus. Buttons are not affected.
+ *
+ * @param swap_layer Swap layer.
+ * @param enabled true to respond to touch.
+ */
+void swap_layer_set_touch_enabled(SwapLayer *swap_layer, bool enabled);
+
 /**
  * @brief Scroll the current layout by a pixel delta without animation.
  *

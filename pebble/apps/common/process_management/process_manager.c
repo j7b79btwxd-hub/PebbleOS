@@ -29,6 +29,7 @@
 #include <pebble/process_management/pebble_process_md.h>
 #include <pebble/process_management/process_manager.h>
 #include <pebble/process_management/process_regions.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/process_management/worker_manager.h>
 #include <pebble/process_state/process_state.h>
 #include <pebble/services/animation_service.h>
@@ -44,6 +45,7 @@
 #include <pebble/services/voice/voice.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/syscalls.h>
+#include <pebble/ui/app_keyboard.h>
 #include <pebble/ui/dialogs/dialog.h>
 #include <pebble/ui/dialogs/expandable_dialog.h>
 #include <pebble/ui/modals/modal_manager.h>
@@ -221,6 +223,7 @@ void process_manager_init_context(ProcessContext *context, const PebbleProcessMd
   context->closing_state = ProcessRunState_Running;
   context->kill_requested = false;
   context->exited = false;
+  context->back_deletes = false;
   context->generation = ++s_last_generation;
   context->args = args;
   context->user_data = 0;
@@ -368,6 +371,15 @@ void process_manager_launch_process(const ProcessLaunchConfig *config) {
   }
 
 #ifdef CONFIG_APP_INSTALL
+  if (!is_worker && watchface_previews_is_generating() &&
+      (md->is_rocky_app || !process_metadata_has_required_features(md, platform_get_features()) ||
+       !app_manager_is_app_supported(md))) {
+    // No dialog, and no change of the default watchface
+    app_install_release_md(md);
+    watchface_previews_start_refused();
+    return;
+  }
+
   // What installed it should not have offered a binary that requires a feature this watch lacks
   if (!process_metadata_has_required_features(md, platform_get_features())) {
     PBL_LOG_WRN("Tried to launch an app that requires features this watch does not have.");
@@ -676,6 +688,9 @@ void process_manager_process_cleanup(PebbleTask task) {
 
 #ifdef CONFIG_SERVICE_VOICE
   voice_kill_app_session(task);
+#endif
+#if defined(CONFIG_MIC) && defined(CONFIG_APP_INSTALL)
+  app_keyboard_process_cleanup(task);
 #endif
 #ifdef CONFIG_SERVICE_DATA_LOGGING
   dls_inactivate_sessions(task);

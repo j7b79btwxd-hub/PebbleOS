@@ -12,6 +12,8 @@
 #include <pebble/applib/app_malloc.h>
 #include <pebble/graphics/ui/content_indicator.h>
 #include <pebble/graphics/ui/content_indicator_private.h>
+#include <pebble/graphics/ui/inverter_layer.h>
+#include <pebble/process_management/recent_apps.h>
 #include <pebble/services/activity/activity_private.h>
 #include <pebble/services/timeline/health_layout.h>
 #include <pebble/shell/system_theme.h>
@@ -39,6 +41,7 @@ typedef struct HealthCardView {
   Layer select_indicator_layer;
   Layer down_arrow_layer;
   Layer up_arrow_layer;
+  InverterLayer dark_mode_inverter;
   ContentIndicator down_indicator;
   ContentIndicator up_indicator;
   GColor select_indicator_color;
@@ -367,10 +370,14 @@ HealthCardView *health_card_view_create(HealthData *health_data) {
   }
 
   // set starting card based on launch args
-  HealthLaunchArgs launch_args = {.args = app_launch_get_args()};
-
-  health_card_view->current_card_index =
-      (launch_args.card_type == HealthCardType_Sleep) ? Card_SleepSummary : Card_ActivitySummary;
+  const uint32_t place = recent_apps_get_launch_place();
+  if (place > 0 && place <= CardCount) {
+    health_card_view->current_card_index = (Card)(place - 1);
+  } else {
+    HealthLaunchArgs launch_args = {.args = app_launch_get_args()};
+    health_card_view->current_card_index =
+        (launch_args.card_type == HealthCardType_Sleep) ? Card_SleepSummary : Card_ActivitySummary;
+  }
 
   // set window background
   prv_set_window_background_color(health_card_view);
@@ -399,6 +406,9 @@ HealthCardView *health_card_view_create(HealthData *health_data) {
   layer_add_child(window_root, &health_card_view->up_arrow_layer);
   content_indicator_init(&health_card_view->up_indicator);
 
+  inverter_layer_init_bw_dark_mode(&health_card_view->dark_mode_inverter, &window_root->frame);
+  layer_add_child(window_root, &health_card_view->dark_mode_inverter.layer);
+
   prv_refresh_select_indicator(health_card_view);
   prv_refresh_content_indicators(health_card_view);
 
@@ -414,6 +424,7 @@ HealthCardView *health_card_view_create(HealthData *health_data) {
 
 void health_card_view_destroy(HealthCardView *health_card_view) {
   pbl_wire_unsubscribe(&health_card_view->dark_mode_subscriber);
+  recent_apps_set_place((uint32_t)health_card_view->current_card_index + 1);
   // destroy cards
   health_activity_summary_card_destroy(health_card_view->card_layers[Card_ActivitySummary]);
 #ifdef CONFIG_SERVICE_HRM

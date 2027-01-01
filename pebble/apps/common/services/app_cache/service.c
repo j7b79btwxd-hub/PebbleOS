@@ -20,6 +20,7 @@
 
 #include <pebble/core/pebble_tasks.h>
 #include <pebble/process_management/app_manager.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/process_management/worker_manager.h>
 #include <pebble/services/app_cache.h>
 #include <pebble/services/process_management/app_file.h>
@@ -63,8 +64,8 @@ PBL_LOG_MODULE_DEFINE(service_app_cache, CONFIG_SERVICE_APP_CACHE_LOG_LEVEL);
 #define LAUNCH_BONUS_PER_LAUNCH_S (24 * 60 * 60)
 #define LAUNCH_BONUS_MAX_LAUNCHES (30)
 
-// 8 quick launch apps, 1 default watchface, 1 default worker
-#define DO_NOT_EVICT_LIST_SIZE (10)
+// 12 quick launch apps, 4 watchfaces of the modes, 1 current watchface, 1 default worker
+#define DO_NOT_EVICT_LIST_SIZE (18)
 
 // the running app, running worker, and an optional newly added entry
 #define NEVER_EVICT_LIST_SIZE (3)
@@ -98,6 +99,10 @@ typedef struct {
   const AppInstallId never_evict[NEVER_EVICT_LIST_SIZE];
 } EachEvictData;
 
+static uint32_t prv_last_used(const AppCacheEntry *entry) {
+  return (uint32_t)PBL_MAX(entry->last_launch, entry->install_date);
+}
+
 //! Takes the information given in entry and calculates a new priority for the app.
 //!
 //! Policy rules:
@@ -105,7 +110,7 @@ typedef struct {
 //! 2. Each launch earns the app a day of grace, up to LAUNCH_BONUS_MAX_LAUNCHES, so an app used
 //!    regularly outlives one installed more recently but never opened.
 static uint32_t prv_calculate_priority(AppCacheEntry *entry) {
-  const uint32_t last_used = (uint32_t)PBL_MAX(entry->last_launch, entry->install_date);
+  const uint32_t last_used = prv_last_used(entry);
   const uint32_t launches = PBL_MIN(entry->launch_count, LAUNCH_BONUS_MAX_LAUNCHES);
   return last_used + (launches * LAUNCH_BONUS_PER_LAUNCH_S);
 }
@@ -329,12 +334,36 @@ unlock:
   return rv;
 }
 
+void app_cache_get_last_used(const AppInstallId *app_ids, uint32_t *times, size_t count) {
+  memset(times, 0, count * sizeof(*times));
+  pbl_mutex_lock(&s_app_cache_mutex, PBL_FOREVER);
+  struct pbl_settings_file file;
+  if (pbl_settings_open(&file, APP_CACHE_FILE_NAME, APP_CACHE_MAX_SIZE) >= 0) {
+    for (size_t i = 0; i < count; i++) {
+      AppCacheEntry entry;
+      if (pbl_settings_get(&file, (const uint8_t *)&app_ids[i], sizeof(app_ids[i]),
+                           (uint8_t *)&entry, sizeof(entry)) == 0) {
+        times[i] = prv_last_used(&entry);
+      }
+    }
+    pbl_settings_close(&file);
+  }
+  pbl_mutex_unlock(&s_app_cache_mutex);
+}
+
 //! Asks the app cache to remove 'bytes_needed' bytes of application binaries to free up space
 //! for other things, while protecting @p protect_id from eviction.
 static int prv_free_up_space(uint32_t bytes_needed, AppInstallId protect_id) {
   if (bytes_needed == 0) {
     return -EINVAL;
   }
+
+  // The watch can take these again without the phone
+  const uint32_t freed = watchface_previews_free_up_space(bytes_needed);
+  if (freed >= bytes_needed) {
+    return 0;
+  }
+  bytes_needed -= freed;
 
   int rv;
   pbl_mutex_lock(&s_app_cache_mutex, PBL_FOREVER);
@@ -357,8 +386,16 @@ static int prv_free_up_space(uint32_t bytes_needed, AppInstallId protect_id) {
             quick_launch_get_app(BUTTON_ID_BACK),
             quick_launch_single_click_get_app(BUTTON_ID_UP),
             quick_launch_single_click_get_app(BUTTON_ID_DOWN),
+            quick_launch_double_click_get_app(BUTTON_ID_UP),
+            quick_launch_double_click_get_app(BUTTON_ID_SELECT),
+            quick_launch_double_click_get_app(BUTTON_ID_DOWN),
+            quick_launch_double_click_get_app(BUTTON_ID_BACK),
             quick_launch_combo_back_up_get_app(),
             quick_launch_combo_up_down_get_app(),
+            watchface_get_for_mode(DeviceModeNormal),
+            watchface_get_for_mode(DeviceModeQuiet),
+            watchface_get_for_mode(DeviceModeTheater),
+            watchface_get_for_mode(DeviceModeSleep),
 #endif
             watchface_get_default_install_id(),
             worker_preferences_get_default_worker(),

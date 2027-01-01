@@ -124,6 +124,10 @@ void watchface_set_default_install_id(AppInstallId app_id) {
   pbl_mutex_unlock(&s_mutex);
 }
 
+void watchface_handle_picked(AppInstallId app_id) {
+  watchface_set_default_install_id(app_id);
+}
+
 static bool prv_set_default_any_watchface_enumerate_callback(AppInstallEntry *entry, void *data) {
   if (!app_install_entry_is_watchface(entry) || app_install_entry_is_hidden(entry)) {
     return true; // continue search
@@ -158,6 +162,10 @@ void system_theme_set_content_size(PreferredContentSize content_size) {
 PreferredContentSize system_theme_get_content_size(void) {
   return system_theme_convert_host_content_size_to_runtime_platform(
       (PreferredContentSize)s_content_size);
+}
+
+bool activity_prefs_morning_screen_is_enabled(void) {
+  return false;
 }
 
 bool activity_prefs_tracking_is_enabled(void) {

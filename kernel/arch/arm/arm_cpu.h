@@ -27,12 +27,16 @@
 #define ARM_SCB_CCR_IC               (1UL << 17)
 #define ARM_SCB_SHPR(exc)            (0xE000ED18UL + (exc) - 4U)
 #define ARM_SCB_SHCSR                0xE000ED24UL
+#define ARM_SCB_SHCSR_USGFAULTPENDED (1UL << 12)
+#define ARM_SCB_SHCSR_BUSFAULTPENDED (1UL << 14)
+#define ARM_SCB_SHCSR_SVCALLPENDED   (1UL << 15)
 #define ARM_SCB_SHCSR_MEMFAULTENA    (1UL << 16)
 #define ARM_SCB_SHCSR_BUSFAULTENA    (1UL << 17)
 #define ARM_SCB_SHCSR_USGFAULTENA    (1UL << 18)
 #define ARM_SCB_CFSR                 0xE000ED28UL
 #define ARM_SCB_CFSR_MSTKERR         (1UL << 4)
 #define ARM_SCB_CFSR_MMARVALID       (1UL << 7)
+#define ARM_SCB_CFSR_STKERR          (1UL << 12)
 #define ARM_SCB_CFSR_BFARVALID       (1UL << 15)
 #define ARM_SCB_CFSR_STKOF           (1UL << 20)
 #define ARM_SCB_HFSR                 0xE000ED2CUL
@@ -63,12 +67,13 @@
 #define ARM_DCCISW           0xE000EF74UL
 
 // Floating point extension
-#define ARM_FPU_FPCCR       0xE000EF34UL
-#define ARM_FPU_FPCCR_LSPEN (1UL << 30)
-#define ARM_FPU_FPCCR_ASPEN (1UL << 31)
-#define ARM_CONTROL_NPRIV   (1UL << 0)
-#define ARM_CONTROL_FPCA    (1UL << 2)
-#define ARM_PRIMASK_PM      (1UL << 0)
+#define ARM_FPU_FPCCR        0xE000EF34UL
+#define ARM_FPU_FPCCR_LSPACT (1UL << 0)
+#define ARM_FPU_FPCCR_LSPEN  (1UL << 30)
+#define ARM_FPU_FPCCR_ASPEN  (1UL << 31)
+#define ARM_CONTROL_NPRIV    (1UL << 0)
+#define ARM_CONTROL_FPCA     (1UL << 2)
+#define ARM_PRIMASK_PM       (1UL << 0)
 
 // Debug
 #define ARM_DHCSR           0xE000EDF0UL

@@ -3,11 +3,13 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <pbl/wire/wire.h>
 
 #include <pebble/core/pebble_tasks.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/shell/prefs.h>
 
 /**
@@ -103,6 +105,14 @@ void light_touch_moved(void);
 void light_touch_up(void);
 
 /**
+ * @ingroup services_light
+ * @brief Turn the backlight off as a hand covers the display.
+ *
+ * Touches and movements can't turn it back on for a moment, as the hand causes both.
+ */
+void light_handle_cover(void);
+
+/**
  * @brief Turn the watch's backlight on or put it back into automatic control.
  *
  * Developers should take care when calling this function, keeping Pebble's backlight on for long
@@ -133,7 +143,108 @@ void light_enable_respect_settings(bool enable);
  * held or the backlight was forced on with light_enable(), and the light only turns on if the
  * user's settings and the ambient light allow it.
  */
-void light_enable_interaction(void);
+//! Light the backlight for an interaction.
+//! @param user_initiated True when the user pressed a button or touched the screen. False for
+//!        automatic lighting (apps, connection events), which
+//!        ModeSettingAppLight can block.
+void light_enable_interaction(bool user_initiated);
+
+//! The watch was shaken. Lights the screen, for as long as the watch is held to be read.
+void light_handle_motion(void);
+
+//! The watch moved, more gently. Lights the screen if the watch ends up held to be read.
+void light_handle_movement(void);
+
+//! The wake gesture, or whether it lights the screen, may have changed.
+void light_update_wake_gesture(void);
+
+//! What the raise detection did since boot, for the motion test
+typedef struct {
+  uint32_t movements; //!< gentle movements that started a check
+  uint32_t raises;
+  uint32_t shakes;
+  bool enabled;       //!< raising may light the display
+  bool holding;       //!< the light is on for a raise
+  bool in_view;       //!< raised already: it has to be lowered first
+  bool light_blocked; //!< the last raise did not light the display, e.g. in a bright room
+} RaiseInfo;
+
+RaiseInfo light_get_raise_info(void);
+
+//! Light the display because the watch moved. The caller checks that the mode allows it.
+void light_motion_wake(void);
+
+//! Light the display for an alert that alerts_should_enable_backlight_for_type() allows
+void light_enable_alert(void);
+
+//! Let the running app light the display, at the minimum brightness, in modes that keep it dark
+//! or with the backlight disabled.
+//! Ends with the app.
+void light_set_lit_in_dark_modes(bool lit);
+
+//! Show an intensity while the user chooses one, whatever the mode, the settings and the ambient
+//! light are. Ends with the app.
+//! @param intensity 1 to 100 percent, LIGHT_PREVIEW_OFF, or 0 to go back to the normal brightness
+#define LIGHT_PREVIEW_OFF 255
+void light_set_preview(uint8_t intensity);
+
+//! @return The intensity that Auto uses in a mode for an ambient light
+uint8_t light_get_auto_intensity(DeviceMode mode, uint32_t lux);
+
+//! Keep reading the ambient light while the display is lit, for the user to choose a brightness.
+//! Starts with light_measure_live_ambient(). Ends with the app.
+void light_set_live_ambient(bool on);
+
+//! Turn the light off for a moment, for a reading without it. Changes of the ambient light are
+//! seen without this, but errors add up.
+void light_measure_live_ambient(void);
+
+//! Read the sensor. Call it a few times per second.
+//! @param[out] lux Ambient light, corrected for what the display shows
+//! @return False before the first reading, and while the light is off for one
+bool light_get_live_ambient(uint32_t *lux);
+
+//! At most this many levels are listed, unless they are fine ones
+#define LIGHT_MAX_COARSE_LEVELS 20
+//! Fine levels of an AW9364E with a ceiling of 25%
+#define LIGHT_MAX_FINE_LEVELS 33
+
+//! Get the intensities that look different on this backlight, from the dimmest to the brightest.
+//! @param levels Set to the intensities, in percent
+//! @param max_levels Size of levels. They are spread evenly if the backlight has more.
+//! @return How many there are, at least 1
+uint8_t light_get_levels(uint8_t *levels, uint8_t max_levels);
+
+//! Same as light_get_levels(), but only the levels that the backlight has by itself
+uint8_t light_get_hardware_levels(uint8_t *levels, uint8_t max_levels);
+
+//! @return The lowest intensity that surely can be read, for when the user did not choose one
+uint8_t light_get_readable_intensity(void);
+
+//! @return The light that an intensity gives, in percent of the brightest one
+uint8_t light_get_output_percent(uint8_t intensity);
+
+//! @return True if the backlight can show levels between and below the ones it has
+bool light_can_set_fine_levels(void);
+
+//! Show levels between and below the ones of the backlight, by switching quickly between two of
+//! them. It may flicker, and uses more battery.
+void light_set_fine_levels(bool enable);
+
+//! Show the darkest fine levels, below 7%, on by default. They blink slowly enough to show in
+//! movement.
+void light_set_low_levels(bool enable);
+
+//! Turn the light on quickly, off slowly, and go from a level to another, instead of at once. The
+//! steps use the fine levels even if they are disabled. Low power mode ignores it, and apps that
+//! turn the light off still do it at once. Turning off starts earlier, by half of its duration.
+void light_set_smooth(bool enable);
+
+//! @internal
+//! Light the screen as the watch is held up, and keep it on until it is lowered. Lowering it turns
+//! the light off, unless a button or touch lit the screen: then that runs out first.
+//! @return True if the light is on
+bool light_set_raised(bool raised);
 
 /**
  * @ingroup services_light
@@ -200,18 +311,6 @@ void light_toggle_enabled(void);
  */
 void light_toggle_ambient_sensor_enabled(void);
 
-#ifdef CONFIG_DYNAMIC_BACKLIGHT
-/**
- * @ingroup services_light
- * @brief Set the dynamic backlight mode.
- *
- * Briefly turns the light on so the user sees the effect.
- *
- * @param mode New mode.
- */
-void light_set_dynamic_mode(BacklightDynamicMode mode);
-#endif
-
 /**
  * @ingroup services_light
  * @brief Allow or disallow the backlight, e.g. in low power mode.
@@ -226,7 +325,8 @@ void light_allow(bool allowed);
  * @ingroup services_light
  * @brief Get the current backlight brightness.
  *
- * May differ from the configured brightness when dynamic backlight is enabled.
+ * May differ from the configured brightness when dynamic backlight is enabled. While it changes
+ * gradually, this is the brightness it will reach.
  *
  * @return Brightness in percent, 0-100.
  */

@@ -563,6 +563,9 @@ PBL_TEST(window_stack, modal_priority) {
 
   do {
     ++idx;
+    if (idx == ModalPriorityOverlay) {
+      continue; // never opaque, see modal_overlay
+    }
     window_stack_push(window_stacks[idx], windows[idx], false);
 
     pbl_test_assert_eq(window_stack_count(window_stacks[idx]), 1);
@@ -575,6 +578,9 @@ PBL_TEST(window_stack, modal_priority) {
       sub_idx--;
       if (sub_idx == ModalPriorityInvalid) {
         break;
+      }
+      if (sub_idx == ModalPriorityOverlay) {
+        continue;
       }
       pbl_test_assert_eq(window_stack_count(window_stacks[sub_idx]), 1);
       pbl_test_assert_eq(windows[sub_idx]->on_screen, false);
@@ -842,6 +848,67 @@ PBL_TEST(window_stack, modal_properties_enable_disable) {
   modal_manager_event_loop_upkeep();
   pbl_test_assert_eq(modal_manager_get_properties(),
                      ModalProperty_Exists | ModalProperty_CompositorTransitions);
+}
+
+// A hidden priority keeps its window, off screen, and gets it back.
+PBL_TEST(window_stack, modal_hidden_priority) {
+  Window *window = window_create();
+  modal_window_push(window, ModalPriorityNotification, false);
+  modal_manager_event_loop_upkeep();
+  pbl_test_assert(window->on_screen);
+
+  modal_manager_set_hidden(ModalPriorityNotification, true);
+  modal_manager_event_loop_upkeep();
+  pbl_test_assert(!window->on_screen);
+  pbl_test_assert(!modal_manager_is_window_visible(window));
+  pbl_test_assert_eq(modal_manager_get_properties(),
+                     ModalProperty_Transparent | ModalProperty_Unfocused);
+
+  // Other priorities still show
+  Window *other = window_create();
+  modal_window_push(other, ModalPriorityGeneric, false);
+  modal_manager_event_loop_upkeep();
+  pbl_test_assert(other->on_screen);
+  pbl_test_assert(!window->on_screen);
+
+  modal_manager_set_hidden(ModalPriorityNotification, false);
+  modal_manager_event_loop_upkeep();
+  pbl_test_assert(window->on_screen);
+  pbl_test_assert(modal_manager_is_window_visible(window));
+
+  // The properties outlive a test
+  modal_manager_pop_all();
+  modal_manager_event_loop_upkeep();
+}
+
+// An overlay stays over the windows that come and go below it, which behave as without it.
+PBL_TEST(window_stack, modal_overlay) {
+  Window *overlay = window_create();
+  window_set_transparent(overlay, true);
+  window_set_focusable(overlay, false);
+  modal_window_push(overlay, ModalPriorityOverlay, false);
+  modal_manager_event_loop_upkeep();
+  pbl_test_assert(overlay->on_screen);
+  pbl_test_assert(modal_manager_get_top_window() == nullptr);
+  pbl_test_assert_eq(modal_manager_get_properties() & ~ModalProperty_RenderRequested,
+                     ModalProperty_Exists | ModalProperty_Transparent | ModalProperty_Unfocused);
+
+  Window *window = window_create();
+  modal_window_push(window, ModalPriorityNotification, false);
+  modal_manager_event_loop_upkeep();
+  pbl_test_assert(window->on_screen);
+  pbl_test_assert(window->is_click_configured);
+  pbl_test_assert(modal_manager_is_window_visible(overlay));
+  pbl_test_assert_ptr_eq(modal_manager_get_top_window(), window);
+  pbl_test_assert(modal_manager_get_properties() & ModalProperty_CompositorTransitions);
+
+  modal_manager_pop_all();
+  modal_manager_event_loop_upkeep();
+  pbl_test_assert(modal_manager_is_window_visible(overlay));
+  pbl_test_assert(!(modal_manager_get_properties() & ModalProperty_CompositorTransitions));
+
+  window_stack_remove(overlay, false);
+  modal_manager_event_loop_upkeep();
 }
 
 // Description:
@@ -1203,6 +1270,9 @@ PBL_TEST(window_stack, pop_all_modals) {
   WindowStack *window_stacks[NumModalPriorities];
 
   for (ModalPriority idx = ModalPriorityMin; idx < NumModalPriorities; idx++) {
+    if (idx == ModalPriorityOverlay) {
+      continue; // never opaque, see modal_overlay
+    }
     window_stacks[idx] = modal_manager_get_window_stack(idx);
     windows[idx] = window_create();
     window_stack_push(window_stacks[idx], windows[idx], true);
@@ -1213,6 +1283,9 @@ PBL_TEST(window_stack, pop_all_modals) {
   // Only the top modal is visible
   modal_manager_event_loop_upkeep();
   for (ModalPriority idx = ModalPriorityMin; idx < NumModalPriorities; idx++) {
+    if (idx == ModalPriorityOverlay) {
+      continue; // never opaque, see modal_overlay
+    }
     pbl_test_assert_eq((bool)(windows[idx]->on_screen), (bool)((idx == NumModalPriorities - 1)));
   }
 
@@ -1227,6 +1300,9 @@ PBL_TEST(window_stack, pop_all_modals) {
 
   // All other modals should be popped
   for (ModalPriority idx = ModalPriorityDiscreet + 1; idx < NumModalPriorities; idx++) {
+    if (idx == ModalPriorityOverlay) {
+      continue; // never opaque, see modal_overlay
+    }
     pbl_test_assert(!windows[idx]->on_screen);
   }
 }

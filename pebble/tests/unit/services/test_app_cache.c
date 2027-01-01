@@ -18,6 +18,7 @@
 #include <pebble/process_management/app_install_types.h>
 #include <pebble/resource/resource_storage.h>
 #include <pebble/services/app_cache.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/process_management/app_file.h>
 #include <pebble/services/process_management/app_storage.h>
 #include <pebble/shell/normal/quick_launch.h>
@@ -44,6 +45,7 @@ bool app_storage_app_exists(AppInstallId id) {
 AppInstallId s_test_id_ql_up;
 AppInstallId s_test_id_ql_down;
 AppInstallId s_test_id_watchface;
+AppInstallId s_test_id_sleep_watchface;
 AppInstallId s_test_id_worker;
 
 AppInstallId quick_launch_get_app(ButtonId button) {
@@ -72,6 +74,10 @@ AppInstallId quick_launch_combo_up_down_get_app(void) {
 
 AppInstallId watchface_get_default_install_id(void) {
   return s_test_id_watchface;
+}
+
+AppInstallId watchface_get_for_mode(DeviceMode mode) {
+  return (mode == DeviceModeSleep) ? s_test_id_sleep_watchface : INSTALL_ID_INVALID;
 }
 
 AppInstallId worker_preferences_get_default_worker(void) {
@@ -140,6 +146,7 @@ PBL_TEST_TEARDOWN(app_cache) {
   s_test_id_ql_up = 0;
   s_test_id_ql_down = 0;
   s_test_id_watchface = 0;
+  s_test_id_sleep_watchface = 0;
   s_test_id_worker = 0;
   s_test_id_running_app = 0;
   s_test_id_running_worker = 0;
@@ -275,6 +282,20 @@ PBL_TEST(app_cache, frequent_app_outlives_newer_idle_app) {
   pbl_test_assert_eq(0, app_cache_add_entry(app3.id, app3.size));
   pbl_test_assert_eq(0, app_cache_remove_entry(app2.id));
   pbl_test_assert_eq(app1.id, app_cache_get_next_eviction());
+}
+
+PBL_TEST(app_cache, last_used_is_the_later_of_launch_and_install) {
+  pbl_realtime_set(100);
+  pbl_test_assert_eq(app_cache_add_entry(1, 10), 0);
+  pbl_realtime_set(200);
+  pbl_test_assert_eq(app_cache_add_entry(2, 10), 0);
+  pbl_realtime_set(300);
+  pbl_test_assert_eq(app_cache_app_launched(1), 0);
+  uint32_t times[3];
+  app_cache_get_last_used((const AppInstallId[]){1, 2, -5}, times, 3);
+  pbl_test_assert_eq(times[0], 300);
+  pbl_test_assert_eq(times[1], 200);
+  pbl_test_assert_eq(times[2], 0);
 }
 
 PBL_TEST(app_cache, clear) {
@@ -551,12 +572,14 @@ PBL_TEST(app_cache, free_up_space_save_defaults) {
   uint32_t before_size;
   uint32_t after_size;
 
-  // lets save ids 17, 25, 42, and 47 because they are my favorite numbers
-  uint32_t after_free = t_data[16].size + t_data[24].size + t_data[41].size + t_data[46].size;
+  // lets save ids 17, 25, 33, 42, and 47 because they are my favorite numbers
+  uint32_t after_free =
+      t_data[16].size + t_data[24].size + t_data[32].size + t_data[41].size + t_data[46].size;
 
   s_test_id_ql_up = 17;
   s_test_id_ql_down = 25;
   s_test_id_watchface = 42;
+  s_test_id_sleep_watchface = 33;
   s_test_id_worker = 47;
 
   // test removing all and more bytes

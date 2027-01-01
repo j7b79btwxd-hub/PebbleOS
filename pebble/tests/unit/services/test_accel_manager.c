@@ -41,6 +41,8 @@ extern void test_accel_manager_reset(void);
 static int s_shake_count;
 static void *s_last_shake;
 static int s_motion_backlight_count;
+static int s_movement_count;
+static void *s_last_movement;
 
 void pbl_wire_publish(struct pbl_wire_channel *subscribers, void *data) {
   if (subscribers == &accel_shake_chan) {
@@ -48,6 +50,9 @@ void pbl_wire_publish(struct pbl_wire_channel *subscribers, void *data) {
     s_last_shake = data;
   } else if (subscribers == &accel_motion_backlight_chan) {
     s_motion_backlight_count++;
+  } else if (subscribers == &accel_movement_chan) {
+    s_movement_count++;
+    s_last_movement = data;
   }
 }
 
@@ -111,6 +116,10 @@ uint64_t pbl_realtime_ms(void) {
 
 uint64_t pbl_uptime_ms(void) {
   return s_uptime_ms;
+}
+
+uint64_t pbl_uptime_us(void) {
+  return s_uptime_ms * 1000U;
 }
 
 static int prv_read(const struct pbl_sensor *sensor, enum pbl_sensor_type type,
@@ -718,11 +727,14 @@ PBL_TEST(accel_manager, rotation_inverts_batched_samples) {
   pbl_test_assert_eq(buffer[0].z, 9);
 }
 
+static uint64_t s_shake_time_us;
+
 static void prv_report_shake(enum pbl_sensor_mod mod, int8_t direction) {
   const struct pbl_sensor_event event = {
     .type = PBL_SENSOR_EVENT_SHAKE,
     .mod = mod,
     .direction = direction,
+    .timestamp_us = s_shake_time_us,
   };
 
   pbl_sensor_report_event(ACCEL, &event);
@@ -757,6 +769,120 @@ PBL_TEST(accel_manager, rotation_inverts_shakes_on_x_and_y) {
 
   prv_report_shake(PBL_SENSOR_MOD_Z, -1);
   prv_assert_last_shake(AXIS_Z, -1);
+}
+
+PBL_TEST(accel_manager, movement_is_published_once_then_shakes) {
+  s_shake_count = 0;
+  s_motion_backlight_count = 0;
+  s_movement_count = 0;
+  s_uptime_ms = 5000;
+  s_shake_time_us = 4999000;
+  accel_manager_update_sensitivity(25);
+  const int32_t shake_threshold = s_shake_threshold;
+
+  // Only while movements may light the display
+  accel_manager_watch_movement(AccelMovementWatcher_Light, true);
+  pbl_test_assert_eq(s_shake_threshold, shake_threshold);
+  accel_manager_set_motion_backlight_enabled(true);
+  pbl_test_assert_eq(s_shake_threshold, CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD);
+
+  // Apps do not see it as a shake
+  prv_report_shake(PBL_SENSOR_MOD_X, 1);
+  pbl_test_assert_eq(s_movement_count, 1);
+  pbl_test_assert_eq(s_shake_count, 0);
+  pbl_test_assert_eq(s_shake_threshold, shake_threshold);
+
+  // Nor what was detected before the threshold went back up
+  prv_report_shake(PBL_SENSOR_MOD_X, 1);
+  pbl_test_assert_eq(s_shake_count, 0);
+
+  s_shake_time_us = 5001000;
+  prv_report_shake(PBL_SENSOR_MOD_X, 1);
+  pbl_test_assert_eq(s_movement_count, 1);
+  pbl_test_assert_eq(s_shake_count, 1);
+  pbl_test_assert_eq(s_motion_backlight_count, 1);
+}
+
+PBL_TEST(accel_manager, movement_gives_back_the_drivers_threshold) {
+  s_shake_threshold = 4321;
+  accel_manager_set_motion_backlight_enabled(true);
+  accel_manager_watch_movement(AccelMovementWatcher_Light, true);
+  pbl_test_assert_eq(s_shake_threshold, CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD);
+  accel_manager_watch_movement(AccelMovementWatcher_Light, false);
+  pbl_test_assert_eq(s_shake_threshold, 4321);
+}
+
+PBL_TEST(accel_manager, lock_watches_movements_without_the_light) {
+  s_shake_count = 0;
+  s_movement_count = 0;
+  s_uptime_ms = 5000;
+  s_shake_time_us = 4999000;
+  accel_manager_update_sensitivity(25);
+  const int32_t shake_threshold = s_shake_threshold;
+
+  accel_manager_watch_movement(AccelMovementWatcher_Lock, true);
+  pbl_test_assert(pbl_sensor_get_event(ACCEL, PBL_SENSOR_EVENT_SHAKE));
+  pbl_test_assert_eq(s_shake_threshold, CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD);
+  prv_report_shake(PBL_SENSOR_MOD_X, 1);
+  pbl_test_assert_eq(s_movement_count, 1);
+  pbl_test_assert_eq(s_shake_count, 0);
+  pbl_test_assert_eq(s_shake_threshold, shake_threshold);
+
+  // Shakes of the light keep their sensitivity
+  accel_manager_watch_movement(AccelMovementWatcher_Lock, true);
+  accel_manager_set_motion_backlight_enabled(true);
+  pbl_test_assert_eq(s_shake_threshold, shake_threshold);
+  accel_manager_set_motion_backlight_enabled(false);
+  pbl_test_assert_eq(s_shake_threshold, CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD);
+
+  accel_manager_watch_movement(AccelMovementWatcher_Lock, false);
+  pbl_test_assert_eq(s_shake_threshold, shake_threshold);
+  pbl_test_assert(!pbl_sensor_get_event(ACCEL, PBL_SENSOR_EVENT_SHAKE));
+}
+
+PBL_TEST(accel_manager, flick_watches_movements_along_with_the_light) {
+  s_shake_count = 0;
+  s_movement_count = 0;
+  s_uptime_ms = 5000;
+  s_shake_time_us = 4999000;
+  accel_manager_update_sensitivity(25);
+  const int32_t shake_threshold = s_shake_threshold;
+
+  // Even while the light needs a stronger movement
+  accel_manager_set_motion_backlight_enabled(true);
+  accel_manager_set_movement_threshold(2000);
+  accel_manager_watch_movement(AccelMovementWatcher_Light, true);
+  pbl_test_assert_eq(s_shake_threshold, 2000);
+  accel_manager_watch_movement(AccelMovementWatcher_Flick, true);
+  pbl_test_assert_eq(s_shake_threshold, CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD);
+
+  // One movement is for both
+  prv_report_shake(PBL_SENSOR_MOD_X, 1);
+  pbl_test_assert_eq(s_movement_count, 1);
+  pbl_test_assert_eq(s_shake_count, 0);
+  pbl_test_assert_eq(s_shake_threshold, shake_threshold);
+
+  // Detection stays on between movements, until the flick stops
+  accel_manager_set_motion_backlight_enabled(false);
+  pbl_test_assert(pbl_sensor_get_event(ACCEL, PBL_SENSOR_EVENT_SHAKE));
+  accel_manager_watch_movement(AccelMovementWatcher_Flick, false);
+  pbl_test_assert(!pbl_sensor_get_event(ACCEL, PBL_SENSOR_EVENT_SHAKE));
+}
+
+PBL_TEST(accel_manager, movement_after_a_reading_is_marked) {
+  AccelData data;
+  s_uptime_ms = 5000;
+  accel_manager_peek(&data);
+
+  s_shake_time_us = 5100000;
+  accel_manager_watch_movement(AccelMovementWatcher_Lock, true);
+  prv_report_shake(PBL_SENSOR_MOD_X, 1);
+  pbl_test_assert(s_last_movement != nullptr);
+
+  s_shake_time_us = 5400000;
+  accel_manager_watch_movement(AccelMovementWatcher_Lock, true);
+  prv_report_shake(PBL_SENSOR_MOD_X, 1);
+  pbl_test_assert(s_last_movement == nullptr);
 }
 
 PBL_TEST(accel_manager, subscribers_enable_detection) {

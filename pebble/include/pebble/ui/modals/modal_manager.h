@@ -50,6 +50,10 @@ typedef enum ModalPriority {
   //! on things that may affect the user's watch experience.  However, these should never
   //! prevent an alarm from displaying.
   ModalPriorityCritical,
+  //! Priority for a message that floats over the rest for a moment. Like Discreet, it has no
+  //! compositor transition: the windows below it keep theirs. Push only transparent windows that
+  //! take no focus. They do not count as the top window.
+  ModalPriorityOverlay,
   //! Priority used for displaying wake up events such as alarms.
   ModalPriorityAlarm,
   //! Max priority, all modals are below this priority
@@ -83,6 +87,10 @@ void modal_manager_init(void);
 //! Note that this is usable before modal_manager_init is called and modal_manager_init will not
 //! reset this state.
 void modal_manager_set_min_priority(ModalPriority priority);
+
+//! Hides the windows of one priority without popping them, or shows them again.
+//! Windows pushed meanwhile stay hidden too.
+void modal_manager_set_hidden(ModalPriority priority, bool hidden);
 
 //! Gets whether modal windows are enabled.
 // @returns boolean indicating if modals are enabled

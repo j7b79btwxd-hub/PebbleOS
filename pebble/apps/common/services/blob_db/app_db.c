@@ -15,6 +15,9 @@
 #include <pbl/util/uuid.h>
 
 #include <pebble/process_management/app_install_manager_private.h>
+#include <pebble/process_management/launch_history.h>
+#include <pebble/process_management/pebble_process_info.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/services/app_fetch_endpoint.h>
 #include <pebble/services/blob_db/app_db.h>
 #include <pebble/services/blob_db/util.h>
@@ -337,6 +340,12 @@ int app_db_insert(const uint8_t *key, int key_len, const uint8_t *val, int val_l
   memcpy(&incoming, val, val_len);
   if (!uuid_equal((const Uuid *)key, &incoming.uuid))
     return -EINVAL;
+  // The system's own UUID and those of the apps built into the firmware are never installed:
+  // the system keys what it owns on them, and so would an app taking one.
+  if (uuid_is_system(&incoming.uuid) || uuid_is_invalid(&incoming.uuid) ||
+      (app_get_install_id_for_uuid_from_registry(&incoming.uuid) != INSTALL_ID_INVALID)) {
+    return -EINVAL;
+  }
 
   int rv = prv_lock_mutex_and_open_file();
   if (rv != 0)
@@ -379,6 +388,12 @@ int app_db_insert(const uint8_t *key, int key_len, const uint8_t *val, int val_l
     }
     // Permission-only updates must not terminate or invalidate the cached app.
     if (!permissions_only) {
+      if (!new_install) {
+        watchface_previews_forget(&incoming.uuid);
+      }
+      if (new_install && !(incoming.info_flags & PROCESS_INFO_WATCH_FACE)) {
+        launch_history_record_install(&incoming.uuid);
+      }
       app_install_do_callbacks(new_install ? APP_AVAILABLE : APP_UPGRADED, app_id, nullptr, nullptr,
                                nullptr);
     }
@@ -451,6 +466,8 @@ int app_db_delete(const uint8_t *key, int key_len) {
 
   if (rv == 0) {
     prv_permissions_changed((const Uuid *)key, 0);
+    launch_history_forget((const Uuid *)key);
+    watchface_previews_forget((const Uuid *)key);
     // uuid will be free'd by app_install_manager
     Uuid *uuid_copy = pbl_malloc_check(sizeof(Uuid));
     memcpy(uuid_copy, key, sizeof(Uuid));

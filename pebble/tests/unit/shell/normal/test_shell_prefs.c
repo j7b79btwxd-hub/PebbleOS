@@ -21,6 +21,7 @@
 #include <pebble/services/activity/activity.h>
 #include <pebble/services/activity/activity_insights.h>
 #include <pebble/services/alarms/alarm.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/shell/normal/quick_launch.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
@@ -79,8 +80,11 @@ static bool prv_get_entry(AppInstallId id, AppInstallEntry *entry) {
   return id != 99;
 }
 
+#define MODE_FACE_ID 10
+
 static bool prv_entry_is_watchface(const AppInstallEntry *entry) {
-  return entry->install_id == WATCHFACE_ID || entry->install_id == HIDDEN_FACE_ID;
+  return entry->install_id == WATCHFACE_ID || entry->install_id == MODE_FACE_ID ||
+         entry->install_id == HIDDEN_FACE_ID;
 }
 
 static bool prv_entry_is_hidden(const AppInstallEntry *entry) {
@@ -190,6 +194,19 @@ static uint8_t prv_read_u8(const char *key) {
   uint8_t value;
   prv_read(key, &value, sizeof(value));
   return value;
+}
+
+static bool s_custom_curve;
+
+ModeCurve device_mode_get_curve_choice(DeviceMode mode) {
+  return s_custom_curve ? ModeCurveCustom : (ModeCurve)backlight_get_dynamic_mode();
+}
+
+void device_mode_set_curve_choice(DeviceMode mode, ModeCurve curve) {
+  s_custom_curve = (curve == ModeCurveCustom);
+  if (!s_custom_curve) {
+    backlight_set_dynamic_mode((BacklightDynamicMode)curve);
+  }
 }
 
 PBL_TEST_SETUP(shell_prefs) {
@@ -396,6 +413,12 @@ PBL_TEST(shell_prefs, backlight_presets) {
   pbl_test_assert_eq(backlight_get_intensity(), CONFIG_BACKLIGHT_BATTERY_SAVER_INTENSITY);
   pbl_test_assert_eq(backlight_get_dynamic_mode(), BacklightDynamicMode_Dim);
 
+  // a custom curve is not part of any preset
+  device_mode_set_curve_choice(DeviceModeNormal, ModeCurveCustom);
+  pbl_test_assert_eq(backlight_get_preset(), BacklightPreset_Advanced);
+  backlight_set_preset(BacklightPreset_BatterySaver);
+  pbl_test_assert_eq(backlight_get_preset(), BacklightPreset_BatterySaver);
+
   // drifting from the preset makes it Advanced
   backlight_set_intensity(26);
   pbl_test_assert_eq(backlight_get_preset(), BacklightPreset_Advanced);
@@ -464,6 +487,11 @@ PBL_TEST(shell_prefs, motion_sensitivity) {
 // Touch
 ///////////////////////////////////////////////////////////
 
+// As in Normal, which uses the pref
+void device_mode_changed(void) {
+  touch_set_active(touch_is_globally_enabled());
+}
+
 PBL_TEST(shell_prefs, touch_navigation_needs_both_prefs) {
   touch_set_globally_enabled(true);
   touch_set_navigation_menu_enabled(true);
@@ -498,6 +526,58 @@ PBL_TEST(shell_prefs, touch_navigation_needs_both_prefs) {
 // Other prefs
 ///////////////////////////////////////////////////////////
 
+PBL_TEST(shell_prefs, morning_screen) {
+  pbl_test_assert(activity_prefs_morning_screen_is_enabled());
+  activity_prefs_morning_screen_set_enabled(false);
+  pbl_test_assert(!activity_prefs_morning_screen_is_enabled());
+}
+
+PBL_TEST(shell_prefs, wrist_flick) {
+  pbl_test_assert(shell_prefs_get_wrist_flick());
+  shell_prefs_set_wrist_flick(false);
+  pbl_test_assert(!shell_prefs_get_wrist_flick());
+}
+
+PBL_TEST(shell_prefs, smooth_brightness) {
+  pbl_test_assert(backlight_is_smooth());
+  backlight_set_smooth(false);
+  pbl_test_assert(!backlight_is_smooth());
+}
+
+PBL_TEST(shell_prefs, idle_watchface_s) {
+  pbl_test_assert_eq(shell_prefs_get_idle_watchface_s(), IDLE_WATCHFACE_S_DEFAULT);
+  static const uint8_t s_valid[] = {1, 2, 5, 10, 15, 20, 30};
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_valid); i++) {
+    shell_prefs_set_idle_watchface_s(s_valid[i]);
+    pbl_test_assert_eq(shell_prefs_get_idle_watchface_s(), s_valid[i]);
+  }
+  // Minutes would not change on time
+  shell_prefs_set_idle_watchface_s(7);
+  pbl_test_assert_eq(shell_prefs_get_idle_watchface_s(), IDLE_WATCHFACE_S_DEFAULT);
+}
+
+PBL_TEST(shell_prefs, sleep_auto_lock) {
+  pbl_test_assert_eq(shell_prefs_get_sleep_auto_lock(), SleepAutoLockLessLikely);
+  shell_prefs_set_sleep_auto_lock(SleepAutoLockNever);
+  pbl_test_assert_eq(shell_prefs_get_sleep_auto_lock(), SleepAutoLockNever);
+}
+
+PBL_TEST(shell_prefs, watchface_menu_style) {
+  pbl_test_assert_eq(shell_prefs_get_watchface_menu_style(), WatchfaceMenuStyleSmall);
+  shell_prefs_set_watchface_menu_style(WatchfaceMenuStyleList);
+  pbl_test_assert_eq(shell_prefs_get_watchface_menu_style(), WatchfaceMenuStyleList);
+  shell_prefs_set_watchface_menu_style(WatchfaceMenuStyleCount);
+  pbl_test_assert_eq(shell_prefs_get_watchface_menu_style(), WatchfaceMenuStyleSmall);
+}
+
+PBL_TEST(shell_prefs, auto_lock_mins) {
+  pbl_test_assert_eq(shell_prefs_get_auto_lock_mins(), AUTO_LOCK_MINS_DEFAULT);
+  shell_prefs_set_auto_lock_mins(30);
+  pbl_test_assert_eq(shell_prefs_get_auto_lock_mins(), 30);
+  shell_prefs_set_auto_lock_mins(0);
+  pbl_test_assert_eq(shell_prefs_get_auto_lock_mins(), 0);
+}
+
 PBL_TEST(shell_prefs, simple_flags) {
   display_orientation_set_left(true);
   pbl_test_assert(display_orientation_is_left());
@@ -517,6 +597,21 @@ PBL_TEST(shell_prefs, simple_flags) {
   pbl_test_assert(!shell_prefs_get_vibe_log_info_enabled());
   shell_prefs_set_settings_dbs_compacted_v1(true);
   pbl_test_assert(shell_prefs_get_settings_dbs_compacted_v1());
+
+  pbl_test_assert(!shell_prefs_is_keyboard_layout_chosen());
+  shell_prefs_set_keyboard_layout(KeyboardLayoutAzerty);
+  pbl_test_assert(shell_prefs_is_keyboard_layout_chosen());
+  pbl_test_assert_eq(shell_prefs_get_keyboard_layout(), KeyboardLayoutAzerty);
+
+  pbl_test_assert(shell_prefs_get_keyboard_in_apps());
+  shell_prefs_set_keyboard_in_apps(false);
+  pbl_test_assert(!shell_prefs_get_keyboard_in_apps());
+
+  pbl_test_assert_eq(shell_prefs_get_recent_apps_count(), RECENT_APPS_COUNT_DEFAULT);
+  shell_prefs_set_recent_apps_count(0);
+  pbl_test_assert_eq(shell_prefs_get_recent_apps_count(), 0);
+  shell_prefs_set_recent_apps_count(RECENT_APPS_COUNT_MAX);
+  pbl_test_assert_eq(shell_prefs_get_recent_apps_count(), RECENT_APPS_COUNT_MAX);
 
   shell_prefs_set_menu_scroll_wrap_around_enable(true);
   pbl_test_assert(shell_prefs_get_menu_scroll_wrap_around_enable());
@@ -677,6 +772,30 @@ PBL_TEST(shell_prefs, quick_launch_single_clicks_and_combos) {
   pbl_test_assert_eq(quick_launch_combo_up_down_get_app(), INSTALL_ID_INVALID);
 }
 
+PBL_TEST(shell_prefs, quick_launch_double_clicks) {
+  // Only Back has an action until the owner sets one
+  pbl_test_assert(quick_launch_double_click_is_enabled(BUTTON_ID_BACK));
+  static const ButtonId buttons[] = {
+    BUTTON_ID_UP, BUTTON_ID_DOWN, BUTTON_ID_SELECT, BUTTON_ID_BACK
+  };
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(buttons); i++) {
+    if (buttons[i] != BUTTON_ID_BACK) {
+      pbl_test_assert(!quick_launch_double_click_is_enabled(buttons[i]));
+    }
+    quick_launch_double_click_set_app(buttons[i], 10 + i);
+    pbl_test_assert(quick_launch_double_click_is_enabled(buttons[i]));
+  }
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(buttons); i++) {
+    pbl_test_assert_eq(quick_launch_double_click_get_app(buttons[i]), 10 + i);
+  }
+  pbl_test_assert(!quick_launch_double_back_in_apps_is_enabled());
+  quick_launch_double_back_in_apps_set_enabled(true);
+  pbl_test_assert(quick_launch_double_back_in_apps_is_enabled());
+
+  quick_launch_double_click_set_app(BUTTON_ID_BACK, INSTALL_ID_INVALID);
+  pbl_test_assert(!quick_launch_double_click_is_enabled(BUTTON_ID_BACK));
+}
+
 PBL_TEST(shell_prefs, default_worker_and_watchface) {
   worker_preferences_set_default_worker(5);
   pbl_test_assert_eq(worker_preferences_get_default_worker(), 5);
@@ -693,6 +812,75 @@ PBL_TEST(shell_prefs, default_worker_and_watchface) {
   // uninstalled
   watchface_set_default_install_id(99);
   pbl_test_assert_eq(watchface_get_default_install_id(), WATCHFACE_ID);
+}
+
+// Watchfaces of the modes, kept by the device mode service
+static DeviceMode s_mode;
+static Uuid s_mode_faces[DeviceModeCount];
+static bool s_mode_has_face[DeviceModeCount];
+
+DeviceMode device_mode_get(void) {
+  return s_mode;
+}
+
+bool device_mode_get_watchface(DeviceMode mode, Uuid *uuid) {
+  *uuid = s_mode_faces[mode];
+  return s_mode_has_face[mode];
+}
+
+void device_mode_set_watchface(DeviceMode mode, const Uuid *uuid) {
+  s_mode_has_face[mode] = (uuid != nullptr);
+  s_mode_faces[mode] = uuid ? *uuid : UUID_INVALID;
+}
+
+static void prv_reset_modes(void) {
+  s_mode = DeviceModeNormal;
+  memset(s_mode_has_face, 0, sizeof(s_mode_has_face));
+}
+
+PBL_TEST(shell_prefs, watchface_of_a_mode) {
+  prv_reset_modes();
+  watchface_set_for_mode(DeviceModeNormal, WATCHFACE_ID);
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeSleep), INSTALL_ID_INVALID);
+  s_mode = DeviceModeSleep;
+  pbl_test_assert_eq(watchface_get_default_install_id(), WATCHFACE_ID);
+
+  watchface_set_for_mode(DeviceModeSleep, MODE_FACE_ID);
+  pbl_test_assert_eq(watchface_get_default_install_id(), MODE_FACE_ID);
+  s_mode = DeviceModeNormal;
+  pbl_test_assert_eq(watchface_get_default_install_id(), WATCHFACE_ID);
+
+  // uninstalled: as Normal
+  watchface_set_for_mode(DeviceModeSleep, 99);
+  s_mode = DeviceModeSleep;
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeSleep), INSTALL_ID_INVALID);
+  pbl_test_assert_eq(watchface_get_default_install_id(), WATCHFACE_ID);
+  prv_reset_modes();
+}
+
+PBL_TEST(shell_prefs, broken_watchface_of_a_mode) {
+  prv_reset_modes();
+  watchface_set_for_mode(DeviceModeNormal, WATCHFACE_ID);
+  watchface_set_for_mode(DeviceModeSleep, MODE_FACE_ID);
+  watchface_set_for_mode(DeviceModeTheater, MODE_FACE_ID);
+  watchface_set_for_mode(DeviceModeQuiet, WATCHFACE_ID);
+
+  s_mode = DeviceModeSleep;
+  watchface_set_default_install_id(INSTALL_ID_INVALID);
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeSleep), INSTALL_ID_INVALID);
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeTheater), INSTALL_ID_INVALID);
+  // The others are fine
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeQuiet), WATCHFACE_ID);
+  pbl_test_assert_eq(app_install_enumerate_entries_fake.call_count, 0);
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeNormal), WATCHFACE_ID);
+  pbl_test_assert_eq(app_install_enumerate_entries_fake.call_count, 0);
+
+  // Now the mode shows the one of Normal
+  watchface_set_default_install_id(INSTALL_ID_INVALID);
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeQuiet), INSTALL_ID_INVALID);
+  watchface_get_for_mode(DeviceModeNormal);
+  pbl_test_assert_eq(app_install_enumerate_entries_fake.call_count, 1);
+  prv_reset_modes();
 }
 
 // Activity

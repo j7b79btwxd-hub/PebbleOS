@@ -330,6 +330,8 @@ typedef struct {
   ActivityScalarStore enter_at_minute;
   /** Time the user woke up, in minutes after midnight. */
   ActivityScalarStore exit_at_minute;
+  /** Minutes from going to bed to falling asleep, 0 if unknown. */
+  ActivityScalarStore latency_minutes;
   /** Current @ref ActivitySleepState. */
   ActivityScalarStore cur_state;
   /** Minutes in the current sleep state. */
@@ -562,6 +564,18 @@ typedef struct {
   ActivityStepData step_data;
   /** Today's sleep metrics. */
   ActivitySleepData sleep_data;
+  /** UTC time the user went to bed, 0 if unknown. */
+  time_t bedtime_utc;
+  /** UTC time the user told that they got up, 0 if unknown. */
+  time_t sleep_ended_utc;
+  /** End of the last sleep shown to the user. */
+  time_t shown_sleep_end_utc;
+  /** Steps of the day when the user told that they were still in bed. */
+  ActivityScalarStore in_bed_steps;
+  /** The user is still in bed, but not asleep. */
+  bool in_bed;
+  /** Asleep or in bed, as of the last minute. */
+  bool asleep;
 
   // Accumulated in fine units to minimize rounding errors, since they are incremented on every
   // rate update from the algorithm (every 5 seconds).
@@ -787,6 +801,13 @@ void activity_sessions_prv_delete_activity_session(ActivitySession *session);
  * @param utc_sec Current UTC time.
  */
 void activity_sessions_prv_minute_handler(time_t utc_sec);
+
+/**
+ * @brief Tell Sleep mode if the user is asleep, and show the sleep that ended.
+ *
+ * @param utc_sec Current UTC time.
+ */
+void activity_sessions_prv_report_sleep(time_t utc_sec);
 
 /**
  * @brief Send a session to data logging.

@@ -87,6 +87,8 @@ pebble_unit_test(test_tick_timer
   SOURCES
     pebble/apps/common/services/tick_timer/service.c
   FUZZ
+  DEFINES
+    CONFIG_SERVICE_TICK_TIMER_IDLE
 )
 
 pebble_unit_test(test_cron
@@ -165,6 +167,7 @@ pebble_unit_test(test_compass_cal
 
 pebble_unit_test(test_light
   SOURCES
+    pebble/apps/common/services/light/light_curve.c
     pebble/apps/common/services/light/service.c
     subsys/cron/cron.c
     tests/unit/support/fakes/fake_rtc.c
@@ -172,11 +175,28 @@ pebble_unit_test(test_light
   MODULES time
   DEFINES
     CONFIG_BACKLIGHT_HAS_COLOR
+    CONFIG_DYNAMIC_BACKLIGHT
     CONFIG_ALS_SCREEN_COMPENSATION
     CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT=25
     CONFIG_SERVICE_LIGHT_DARK_THRESHOLD=0
     CONFIG_SERVICE_LIGHT_DARK_THRESHOLD_DELTA=0
   FUZZ
+)
+
+pebble_unit_test(test_device_mode
+  MODULES time
+  SOURCES
+    pebble/apps/common/services/light/device_mode.c
+    pebble/apps/common/services/light/device_mode_schedule.c
+    pebble/apps/common/services/notifications/schedule_slot.c
+    subsys/cron/cron.c
+    tests/unit/support/fakes/fake_rtc.c
+    pebble/tests/unit/support/fakes/fake_tz_storage.c
+  DEFINES CONFIG_DYNAMIC_BACKLIGHT CONFIG_SERVICE_ACTIVITY CONFIG_TOUCH
+)
+
+pebble_unit_test(test_light_curve
+  SOURCES pebble/apps/common/services/light/light_curve.c
 )
 
 pebble_unit_test(test_als_screen_compensation
@@ -311,6 +331,15 @@ pebble_unit_test(test_speech_end_fvad
   SOURCES pebble/apps/common/services/voice/speech_end.c
   INCLUDES pebble/apps/common/services/voice third_party/libfvad/libfvad/include
   LIBS fvad
+)
+
+pebble_unit_test(test_app_keyboard
+  SOURCES
+    pebble/apps/common/applib/voice/dictation_session.c
+    pebble/apps/common/ui/app_keyboard.c
+    pebble/tests/unit/support/fakes/fake_wire.c
+  DEFINES CONFIG_MIC
+  PLATFORMS gabbro
 )
 
 pebble_unit_test(test_voice
@@ -448,6 +477,7 @@ pebble_unit_test(test_accel_manager
     CONFIG_SENSING_LOG_LEVEL=0
     CONFIG_SENSING_SENSORS=2
     CONFIG_SENSING_BUFFER_FRAMES=200
+    CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD=613
     CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MIN=1000
     CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MAX=9000
   FUZZ
@@ -468,6 +498,7 @@ pebble_unit_test(test_accel_manager_getafix
     CONFIG_SENSING_LOG_LEVEL=0
     CONFIG_SENSING_SENSORS=2
     CONFIG_SENSING_BUFFER_FRAMES=200
+    CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD=613
     CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MIN=613
     CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MAX=17162
     TEST_WK_THS_CODE_MAX=28
@@ -488,6 +519,7 @@ pebble_unit_test(test_accel_manager_obelix
     CONFIG_SENSING_LOG_LEVEL=0
     CONFIG_SENSING_SENSORS=2
     CONFIG_SENSING_BUFFER_FRAMES=200
+    CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD=613
     CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MIN=613
     CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MAX=24517
     TEST_WK_THS_CODE_MAX=40
@@ -503,6 +535,7 @@ pebble_unit_test(test_do_not_disturb
   SOURCES
     pebble/apps/common/services/notifications/alerts_preferences.c
     pebble/apps/common/services/notifications/do_not_disturb.c
+    pebble/apps/common/services/notifications/schedule_slot.c
     subsys/cron/cron.c
     tests/unit/support/fakes/fake_rtc.c
     pebble/tests/unit/support/fakes/fake_tz_storage.c
@@ -548,6 +581,12 @@ pebble_unit_test(test_touch
   SOURCES
     pebble/apps/common/services/touch/touch.c
   FUZZ
+)
+
+pebble_unit_test(test_edge_swipe
+  SOURCES
+    pebble/apps/common/services/touch/edge_swipe.c
+  DEFINES CONFIG_TOUCH_EDGE_SWIPES
 )
 
 pebble_unit_test(test_touch_session
@@ -839,4 +878,48 @@ pebble_unit_test(test_mfg_serials
     pebble/apps/common/services/mfg_info/mfg_serials.c
   DEFINES CONFIG_FLASH_OTP=1
   PLATFORMS emery
+)
+
+pebble_unit_test(test_raise
+  SOURCES
+    pebble/apps/common/services/light/raise_core.c
+)
+
+pebble_unit_test(test_auto_lock
+  SOURCES
+    pebble/apps/common/services/lock/auto_lock.c
+)
+
+pebble_unit_test(test_wrist_flick
+  SOURCES
+    lib/util/math.c
+    pebble/apps/common/services/wrist_flick/flick_core.c
+)
+
+pebble_unit_test(test_pin_entry
+  SOURCES
+    pebble/apps/common/services/lock/lock_core.c
+    pebble/apps/common/services/lock/lock_state.c
+  DEFINES CONFIG_SERVICE_LOCK
+)
+
+pebble_unit_test(test_recent_apps
+  MODULES graphics png pfs rand
+  SOURCES
+    pebble/apps/common/process_management/recent_apps.c
+    tests/unit/support/fakes/fake_pfs.c
+)
+
+pebble_unit_test(test_watchface_preview_store
+  MODULES graphics png pfs rand
+  SOURCES
+    pebble/apps/common/process_management/watchface_preview_store.c
+    tests/unit/support/fakes/fake_pfs.c
+)
+
+pebble_unit_test(test_launch_history
+  MODULES graphics png pfs rand
+  SOURCES
+    pebble/apps/common/process_management/launch_history.c
+    tests/unit/support/fakes/fake_pfs.c
 )

@@ -1,7 +1,6 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include "reel_gbitmap.h"
 #include "reel_gbitmap_sequence.h"
 #include "reel_pdcs.h"
 
@@ -12,6 +11,7 @@
 #include <pebble/resource/resource.h>
 #include <pebble/syscalls.h>
 #include <pebble/ui/kino/reel.h>
+#include <pebble/ui/kino/reel_gbitmap.h>
 #include <pebble/ui/kino/reel_pdci.h>
 #include <resource/resource_ids.auto.h>
 

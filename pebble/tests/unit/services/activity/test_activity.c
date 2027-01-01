@@ -7,6 +7,7 @@
 #include <pbl/fs/fs.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/compiler.h>
+#include <pbl/kernel/malloc.h>
 #include <pbl/kernel/time.h>
 #include <pbl/kernel/types.h>
 #include <pbl/logging/logging.h>
@@ -20,6 +21,7 @@
 #include <pebble/applib/data_logging.h>
 #include <pebble/applib/health_service.h>
 #include <pebble/applib/health_service_private.h>
+#include <pebble/popups/morning_ui.h>
 #include <pebble/services/activity/activity.h>
 #include <pebble/services/activity/activity_algorithm.h>
 #include <pebble/services/activity/activity_private.h>
@@ -440,6 +442,15 @@ static void prv_activity_algorithm_erase_minute_data(void) {
 void activity_algorithm_early_deinit(void) {
 }
 
+void activity_algorithm_end_sleep(void) {
+  for (uint32_t i = 0; i < s_test_alg_state.minute_data.num_sessions_created; i++) {
+    s_test_alg_state.minute_data.sessions[i].ongoing = false;
+    activity_sessions_prv_add_activity_session(&s_test_alg_state.minute_data.sessions[i]);
+  }
+  s_test_alg_state.minute_data.num_sessions_created = 0;
+  s_test_alg_state.minute_data.sleep_current_container_idx = -1;
+}
+
 bool activity_algorithm_deinit(void) {
   return true;
 }
@@ -655,8 +666,8 @@ bool activity_algorithm_get_minute_history(HealthMinuteData *minute_data, uint32
   // Return the data now
   uint32_t num_records_requested = *num_records;
 
-  // Start on next minute boundary
-  *utc_start = PBL_DIV_ROUND_UP(*utc_start, PBL_SEC_PER_MIN) * PBL_SEC_PER_MIN;
+  // Start on the minute containing the requested time
+  *utc_start -= *utc_start % PBL_SEC_PER_MIN;
 
   int num_records_returned;
   time_t record_start_time = *utc_start;
@@ -1198,6 +1209,30 @@ PBL_TEST(activity, settings) {
 }
 
 // ---------------------------------------------------------------------------------------
+PBL_TEST(activity, paused) {
+  // Paused before the time is known, as at boot in low power
+  activity_set_paused(true);
+  prv_activity_init_and_set_enabled(true);
+  activity_start_tracking(false /* test_mode */);
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(!activity_tracking_on());
+
+  activity_set_paused(false);
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(activity_tracking_on());
+
+  // The run level does not resume it
+  activity_set_paused(true);
+  activity_set_enabled(true);
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(!activity_tracking_on());
+
+  activity_set_paused(false);
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(activity_tracking_on());
+}
+
+// ---------------------------------------------------------------------------------------
 // Test that our periodic minute callback correctly detects the midnight rollover
 PBL_TEST(activity, day_rollover) {
   // Start activity tracking. This method assumes it can be called from any task, so we must
@@ -1500,6 +1535,133 @@ PBL_TEST(activity, sleep_derived_metrics) {
 }
 
 // ---------------------------------------------------------------------------------------
+static bool s_reported_asleep;
+
+void device_mode_handle_sleep(bool asleep) {
+  s_reported_asleep = asleep;
+}
+
+static int32_t prv_get_latency(int day) {
+  int32_t values[2];
+  activity_get_metric(ActivityMetricSleepLatencySeconds, 2, values);
+  return values[day];
+}
+
+// The time to fall asleep needs the user to tell when they go to bed
+PBL_TEST(activity, sleep_latency) {
+  activity_start_tracking(false /*test_mode*/);
+  fake_sys_work_callbacks_invoke_pending();
+
+  // In bed at 10pm, asleep at 10:30pm
+  prv_feed_canned_accel_data(5 * PBL_SEC_PER_HOUR, 50, ActivitySleepStateAwake);
+  activity_set_bedtime(pbl_realtime());
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 5, ActivitySleepStateAwake);
+  pbl_test_assert(!s_reported_asleep);
+  pbl_test_assert_eq(prv_get_latency(0), 0);
+  prv_feed_canned_accel_data(80 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
+  pbl_test_assert(s_reported_asleep);
+
+  // After midnight, it is part of the new day. Getting up does not clear it.
+  prv_feed_canned_accel_data(120 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
+  pbl_test_assert_eq(prv_get_latency(0), 30 * PBL_SEC_PER_MIN);
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 50, ActivitySleepStateAwake);
+  pbl_test_assert(!s_reported_asleep);
+  activity_set_bedtime(0);
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 50, ActivitySleepStateAwake);
+  pbl_test_assert_eq(prv_get_latency(0), 30 * PBL_SEC_PER_MIN);
+
+  // The next night has none if the user got up again before the sleep
+  prv_feed_canned_accel_data(20 * PBL_SEC_PER_HOUR, 50, ActivitySleepStateAwake);
+  activity_set_bedtime(pbl_realtime());
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 50, ActivitySleepStateAwake);
+  activity_set_bedtime(0);
+  prv_feed_canned_accel_data(4 * PBL_SEC_PER_HOUR, 0, ActivitySleepStateLightSleep);
+  pbl_test_assert_eq(prv_get_latency(0), 0);
+  pbl_test_assert_eq(prv_get_latency(1), 30 * PBL_SEC_PER_MIN);
+
+  // The end of the sleep is not seen once the tracking stops
+  pbl_test_assert(s_reported_asleep);
+  activity_stop_tracking();
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(!s_reported_asleep);
+}
+
+// ---------------------------------------------------------------------------------------
+static int s_num_shown;
+static int s_num_hidden;
+static SleepSummary s_shown;
+
+void morning_ui_show(SleepSummary *summary) {
+  s_num_shown++;
+  s_shown = *summary;
+  pbl_free(summary);
+}
+
+void morning_ui_hide(void) {
+  s_num_hidden++;
+}
+
+// Every end of a sleep is shown, unless the user is still in bed
+PBL_TEST(activity, morning_screen) {
+  s_num_shown = 0;
+  s_num_hidden = 0;
+  activity_start_tracking(false /*test_mode*/);
+  fake_sys_work_callbacks_invoke_pending();
+  prv_feed_canned_accel_data(PBL_SEC_PER_HOUR, 50, ActivitySleepStateAwake);
+
+  // The user gets up
+  const time_t start = pbl_realtime();
+  prv_feed_canned_accel_data(90 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 0, ActivitySleepStateRestfulSleep);
+  pbl_test_assert(s_reported_asleep);
+  pbl_test_assert_eq(s_num_shown, 0);
+  prv_feed_canned_accel_data(10 * PBL_SEC_PER_MIN, 0, ActivitySleepStateAwake);
+  pbl_test_assert(!s_reported_asleep);
+  pbl_test_assert_eq(s_num_shown, 1);
+  pbl_test_assert_eq(s_shown.num_sessions, 2);
+  pbl_test_assert(PBL_ABS(s_shown.start_utc - start) <= 2 * PBL_SEC_PER_MIN);
+  pbl_test_assert(PBL_ABS((int)s_shown.total_min - 120) <= 2);
+  pbl_test_assert(!s_shown.is_nap);
+
+  // Still in bed, until they walk
+  activity_resume_sleep();
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(s_reported_asleep);
+  pbl_test_assert_eq(s_num_hidden, 2);
+  prv_feed_canned_accel_data(20 * PBL_SEC_PER_MIN, 1, ActivitySleepStateAwake);
+  pbl_test_assert(s_reported_asleep);
+  prv_feed_canned_accel_data(5 * PBL_SEC_PER_MIN, 50, ActivitySleepStateAwake);
+  pbl_test_assert(!s_reported_asleep);
+  pbl_test_assert_eq(s_num_shown, 2);
+
+  // The end can come from the user
+  prv_feed_canned_accel_data(70 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
+  pbl_test_assert(s_reported_asleep);
+  activity_end_sleep();
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(!s_reported_asleep);
+  pbl_test_assert_eq(s_num_shown, 3);
+  pbl_test_assert(PBL_ABS((int)s_shown.total_min - 190) <= 3);
+  int32_t state;
+  activity_get_metric(ActivityMetricSleepState, 1, &state);
+  pbl_test_assert_eq(state, ActivitySleepStateAwake);
+
+  // Nothing to end while awake
+  prv_feed_canned_accel_data(10 * PBL_SEC_PER_MIN, 0, ActivitySleepStateAwake);
+  activity_end_sleep();
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert_eq(s_num_shown, 3);
+
+  // Turned off
+  activity_prefs_morning_screen_set_enabled(false);
+  prv_feed_canned_accel_data(70 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
+  prv_feed_canned_accel_data(10 * PBL_SEC_PER_MIN, 0, ActivitySleepStateAwake);
+  pbl_test_assert(!s_reported_asleep);
+  pbl_test_assert_eq(s_num_shown, 3);
+  activity_prefs_morning_screen_set_enabled(true);
+}
+
+// ---------------------------------------------------------------------------------------
 // A sleep state restored without its sleep session (lost across a reboot) must not stick
 PBL_TEST(activity, sleep_state_without_session) {
   int32_t value;
@@ -1772,6 +1934,40 @@ PBL_TEST(activity, get_minute_history) {
 
     // Advance another minute.
     pbl_realtime_set(utc_sec + (i * PBL_SEC_PER_MIN));
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+PBL_TEST(activity, get_minute_history_pagination) {
+  activity_start_tracking(false /*test_mode*/);
+  fake_sys_work_callbacks_invoke_pending();
+  stub_pebble_tasks_set_current(PebbleTask_App);
+
+  HealthMinuteData page[61];
+  time_t base = pbl_realtime() - (64 + 2 * ALG_MINUTES_PER_FILE_RECORD) * PBL_SEC_PER_MIN;
+  base -= base % PBL_SEC_PER_MIN;
+  const int offsets[] = {0, 1, 59};
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(offsets); i++) {
+    time_t start = base + offsets[i];
+    const time_t limit = base + 63 * PBL_SEC_PER_MIN + offsets[i];
+    time_t end = limit;
+    uint32_t count = health_service_get_minute_history(page, PBL_ARRAY_SIZE(page), &start, &end);
+    pbl_test_assert_eq(count, 61);
+    pbl_test_assert_eq(start, base);
+    pbl_test_assert_eq(end, base + 61 * PBL_SEC_PER_MIN);
+    for (uint32_t j = 0; j < count; j++) {
+      pbl_test_assert_eq(page[j].steps, (base + j * PBL_SEC_PER_MIN) % 255);
+    }
+
+    start = end;
+    end = limit;
+    count = health_service_get_minute_history(page, PBL_ARRAY_SIZE(page), &start, &end);
+    pbl_test_assert_eq(count, offsets[i] ? 3 : 2);
+    pbl_test_assert_eq(start, base + 61 * PBL_SEC_PER_MIN);
+    pbl_test_assert_eq(end, base + (61 + count) * PBL_SEC_PER_MIN);
+    for (uint32_t j = 0; j < count; j++) {
+      pbl_test_assert_eq(page[j].steps, (base + (61 + j) * PBL_SEC_PER_MIN) % 255);
+    }
   }
 }
 
@@ -2115,6 +2311,60 @@ PBL_TEST(activity, migrate_settings_v2) {
   pbl_test_assert_eq(loaded_sessions[0].type, ActivitySessionType_Walk);
   pbl_test_assert_eq(loaded_sessions[0].step_data.steps, 4200);
   pbl_test_assert_eq(loaded_sessions[0].step_data.distance_meters, 3000);
+}
+
+PBL_TEST(activity, load_unknown_session_type) {
+  typedef struct PBL_PACKED {
+    uint32_t start_utc;
+    uint16_t length_min;
+    uint8_t type;
+    uint8_t flags;
+    ActivitySessionDataStepping step_data;
+  } ActivitySessionV1;
+
+  pbl_fs_unlink(ACTIVITY_SETTINGS_FILE_NAME);
+  struct pbl_settings_file file;
+  pbl_test_assert_eq(
+      pbl_settings_open(&file, ACTIVITY_SETTINGS_FILE_NAME, ACTIVITY_SETTINGS_FILE_LEN), 0);
+  ActivitySettingsKey key = ActivitySettingsKeyVersion;
+  const uint16_t version = ACTIVITY_SETTINGS_CURRENT_VERSION;
+  pbl_test_assert_eq(pbl_settings_set(&file, &key, sizeof(key), &version, sizeof(version)), 0);
+
+  // A later firmware stored a session of a type this one doesn't have, between two it does
+  const uint32_t now = pbl_realtime();
+  ActivitySessionV1 sessions[ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT] = {};
+  sessions[0] = (ActivitySessionV1){
+    .start_utc = now - 60 * PBL_SEC_PER_MIN,
+    .length_min = 15,
+    .type = ActivitySessionType_Walk,
+    .step_data = {.steps = 3000},
+  };
+  sessions[1] = (ActivitySessionV1){
+    .start_utc = now - 40 * PBL_SEC_PER_MIN,
+    .length_min = 15,
+    .type = ActivitySessionTypeCount,
+    .step_data = {.steps = 100},
+  };
+  sessions[2] = (ActivitySessionV1){
+    .start_utc = now - 20 * PBL_SEC_PER_MIN,
+    .length_min = 15,
+    .type = ActivitySessionType_Run,
+    .step_data = {.steps = 5000},
+  };
+  key = ActivitySettingsKeyStoredActivities;
+  pbl_test_assert_eq(pbl_settings_set(&file, &key, sizeof(key), sessions, sizeof(sessions)), 0);
+  pbl_settings_close(&file);
+
+  // It is left out, the others are kept
+  prv_activity_init_and_set_enabled(true);
+  uint32_t session_entries = ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT;
+  ActivitySession loaded_sessions[ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT];
+  pbl_test_assert(activity_get_sessions(&session_entries, loaded_sessions));
+  pbl_test_assert_eq(session_entries, 2);
+  pbl_test_assert_eq(loaded_sessions[0].type, ActivitySessionType_Walk);
+  pbl_test_assert_eq(loaded_sessions[0].step_data.steps, 3000);
+  pbl_test_assert_eq(loaded_sessions[1].type, ActivitySessionType_Run);
+  pbl_test_assert_eq(loaded_sessions[1].step_data.steps, 5000);
 }
 
 PBL_TEST(activity, load_32_bit_times) {

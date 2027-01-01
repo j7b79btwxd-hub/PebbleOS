@@ -18,6 +18,7 @@
 #include <pbl/util/units.h>
 
 #include <pebble/process_management/app_install_manager.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/services/persist.h>
 
 PBL_LOG_MODULE_DEFINE(service_persist, CONFIG_SERVICE_PERSIST_LOG_LEVEL);
@@ -272,13 +273,30 @@ int persist_service_read(const Uuid *uuid, uint32_t key, void *buf, size_t size)
   return len;
 }
 
+static bool prv_is_new_value(struct pbl_settings_file *file, uint32_t key, const void *val,
+                             size_t len) {
+  if (pbl_settings_get_len(file, &key, sizeof(key)) != len) {
+    return true;
+  }
+  void *current = pbl_malloc(len);
+  const bool is_same = current && pbl_settings_get(file, &key, sizeof(key), current, len) == 0 &&
+                       memcmp(current, val, len) == 0;
+  pbl_free(current);
+  return !is_same;
+}
+
 int persist_service_set(const Uuid *uuid, uint32_t key, const void *val, size_t len) {
   struct pbl_settings_file *file = persist_service_lock_and_get_store(uuid);
   if (file == nullptr) {
     return -EIO;
   }
+  const bool outdates_preview =
+      watchface_previews_watches_data() && prv_is_new_value(file, key, val, len);
   int ret = pbl_settings_set(file, &key, sizeof(key), val, len);
   persist_service_unlock_store(file);
+  if (outdates_preview && ret == 0) {
+    watchface_previews_data_changed(uuid);
+  }
   return ret;
 }
 
@@ -292,6 +310,9 @@ int persist_service_delete(const Uuid *uuid, uint32_t key) {
     ret = pbl_settings_delete(file, &key, sizeof(key));
   }
   persist_service_unlock_store(file);
+  if (ret == 0 && watchface_previews_watches_data()) {
+    watchface_previews_data_changed(uuid);
+  }
   return ret;
 }
 

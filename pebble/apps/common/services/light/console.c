@@ -83,7 +83,7 @@ static int prv_cmd_backlight_test(const struct pbl_shell *sh, size_t argc, char 
   (void)pbl_als_read(ALS, &level);
   pbl_shell_print(sh, "als: %" PRIu32, level);
 #endif
-  light_enable_interaction();
+  light_enable_interaction(true);
   pbl_shell_print(sh, "brightness: %" PRIu8 "%%", light_get_current_brightness_percent());
   return 0;
 }

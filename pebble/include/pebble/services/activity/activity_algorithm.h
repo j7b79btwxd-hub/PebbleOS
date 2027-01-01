@@ -209,6 +209,9 @@ typedef struct PBL_PACKED {
  */
 bool activity_algorithm_init(AccelSamplingRate *sampling_rate);
 
+/** @brief End the sleep in progress, as the user got up. */
+void activity_algorithm_end_sleep(void);
+
 /** @brief Start tearing down: end all ongoing sessions. */
 void activity_algorithm_early_deinit(void);
 

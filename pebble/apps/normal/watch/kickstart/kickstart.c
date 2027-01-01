@@ -24,6 +24,7 @@
 #include <pebble/services/activity/health_util.h>
 #include <pebble/services/clock.h>
 #include <pebble/services/time.h>
+#include <pebble/syscalls.h>
 #include <pebble/ui/app_window_stack.h>
 #include <pebble/ui/ui.h>
 #include <resource/resource_ids.auto.h>
@@ -318,7 +319,7 @@ static void prv_draw_time(GContext *ctx, GFont time_font, GFont am_pm_font, GRec
   char time_buffer[8];
   char am_pm_buffer[4];
 
-  const time_t now = pbl_realtime();
+  const time_t now = sys_get_time();
   /// Current time in 24 or 12 hour
   const char *time_fmt = clock_is_24h_style() ? "%R" : "%l:%M";
   pbl_strftime_r(time_buffer, sizeof(time_buffer), time_fmt, pbl_override_localtime(&now));

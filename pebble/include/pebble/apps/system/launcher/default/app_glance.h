@@ -30,8 +30,10 @@ struct LauncherAppGlance {
   GSize size;
   //! Whether or not the launcher app glance is currently highlighted
   bool is_highlighted;
-  //! Screen Y center position for arc effect calculation
-  int16_t screen_center_y;
+  //! Color of the text on the row, highlighted or not
+  GColor text_color;
+  //! How far the round edge is from the side of the frame
+  int16_t round_inset;
   //! Whether or not the launcher app glance should consider slices
   bool should_consider_slices;
   //! The current slice that should be drawn in the launcher app glance

@@ -101,13 +101,85 @@ void backlight_set_enabled(bool enabled);
 bool backlight_is_ambient_sensor_enabled(void);
 void backlight_set_ambient_sensor_enabled(bool enabled);
 
-#define DEFAULT_BACKLIGHT_TIMEOUT_MS 3000
+// Automatic lighting: notifications, motion and raising the watch. The phone app sets this one.
+#define DEFAULT_BACKLIGHT_TIMEOUT_MS 5000
 uint32_t backlight_get_timeout_ms(void);
 void backlight_set_timeout_ms(uint32_t timeout_ms);
+
+// Button and touch presses
+#define DEFAULT_BACKLIGHT_MANUAL_TIMEOUT_MS 10000
+uint32_t backlight_get_manual_timeout_ms(void);
+void backlight_set_manual_timeout_ms(uint32_t timeout_ms);
 
 uint8_t backlight_get_intensity(void);
 
 void backlight_set_intensity(uint8_t intensity);
+
+typedef enum KeyboardLayout {
+  KeyboardLayoutAlphabetical = 0,
+  KeyboardLayoutQwerty,
+  KeyboardLayoutAzerty,
+  KeyboardLayoutCount,
+} KeyboardLayout;
+
+KeyboardLayout shell_prefs_get_keyboard_layout(void);
+void shell_prefs_set_keyboard_layout(KeyboardLayout layout);
+//! The user picked a layout, so the keyboard does not ask for it
+bool shell_prefs_is_keyboard_layout_chosen(void);
+
+//! Offer the keyboard when an app asks for dictation
+bool shell_prefs_get_keyboard_in_apps(void);
+void shell_prefs_set_keyboard_in_apps(bool enabled);
+
+//! How many recent apps the launcher keeps, 0 for none
+#define RECENT_APPS_COUNT_MAX     8
+#define RECENT_APPS_COUNT_DEFAULT 5
+uint8_t shell_prefs_get_recent_apps_count(void);
+void shell_prefs_set_recent_apps_count(uint8_t count);
+
+//! How the watch locks by itself in Sleep mode. The charger always locks it.
+typedef enum {
+  SleepAutoLockNormal,     //!< as in the other modes
+  SleepAutoLockLessLikely, //!< smaller movements count, and the delay is longer
+  SleepAutoLockNever,
+  SleepAutoLockCount,
+} SleepAutoLock;
+SleepAutoLock shell_prefs_get_sleep_auto_lock(void);
+void shell_prefs_set_sleep_auto_lock(SleepAutoLock choice);
+
+//! How the menus that change the watchface show them
+typedef enum {
+  WatchfaceMenuStyleList,
+  WatchfaceMenuStyleSmall, //!< pictures at half the size, side by side
+  WatchfaceMenuStyleFullScreen,
+  WatchfaceMenuStyleCount,
+} WatchfaceMenuStyle;
+WatchfaceMenuStyle shell_prefs_get_watchface_menu_style(void);
+void shell_prefs_set_watchface_menu_style(WatchfaceMenuStyle style);
+
+//! Minutes without movement or use before the watch locks, once a passcode is set. 0 for never.
+#define AUTO_LOCK_MINS_MAX     60
+#define AUTO_LOCK_MINS_DEFAULT 5
+uint8_t shell_prefs_get_auto_lock_mins(void);
+void shell_prefs_set_auto_lock_mins(uint8_t mins);
+
+//! Whether a flick of the wrist closes a notification and silences a call
+bool shell_prefs_get_wrist_flick(void);
+void shell_prefs_set_wrist_flick(bool enabled);
+
+//! Seconds between refreshes of a watchface with seconds while the watch is probably not looked at,
+//! 1 to never slow down. Divides a minute, so that minutes change on time.
+#define IDLE_WATCHFACE_S_DEFAULT 15
+uint8_t shell_prefs_get_idle_watchface_s(void);
+void shell_prefs_set_idle_watchface_s(uint8_t seconds);
+
+// Shape of the edge under the header of the launcher and of popups.
+bool shell_prefs_get_rounded_separator(void);
+void shell_prefs_set_rounded_separator(bool rounded);
+
+// Scale of every vibration, 0 (off, except for alarms) to 100.
+uint8_t shell_prefs_get_vibe_level(void);
+void shell_prefs_set_vibe_level(uint8_t percent);
 
 #ifdef CONFIG_BACKLIGHT_HAS_COLOR
 // Packed 0x00RRGGBB. Matches the BACKLIGHT_COLOR_* constants in drivers/backlight.h.
@@ -128,6 +200,48 @@ void backlight_set_sunset_minute(uint16_t minute);
 #endif
 
 // The backlight motion enabled setting is used by the kernel event loop.
+// Which movement wakes the backlight, when motion wake is enabled.
+typedef enum BacklightWakeGesture {
+  BacklightWakeGestureShake = 0,
+  BacklightWakeGestureRaise,
+  BacklightWakeGestureCount,
+} BacklightWakeGesture;
+
+BacklightWakeGesture backlight_get_wake_gesture(void);
+void backlight_set_wake_gesture(BacklightWakeGesture gesture);
+
+//! Levels between the ones of the backlight, see light_set_fine_levels()
+bool backlight_has_fine_levels(void);
+void backlight_set_fine_levels(bool enable);
+
+//! What the maximum intensity does to the automatic brightness: scale all of it, or only cut what
+//! is above
+bool backlight_max_scales(void);
+void backlight_set_max_scales(bool enable);
+
+//! How a raise is detected
+typedef struct RaiseTuning {
+  uint8_t tilt_min; //!< least tilt towards the face, in degrees
+  uint8_t side_max; //!< most tilt to a side, in degrees
+  uint8_t trigger;  //!< movement that starts a check, in steps of the accelerometer
+} RaiseTuning;
+
+//! A step of the accelerometers at their 4 g range: a 16th of a g
+#define RAISE_TRIGGER_STEP_MM_S2 613
+#define RAISE_TRIGGER_MAX        8
+#define RAISE_TUNING_DEFAULT     ((RaiseTuning){.tilt_min = 12, .side_max = 30, .trigger = 1})
+
+RaiseTuning backlight_get_raise_tuning(void);
+void backlight_set_raise_tuning(RaiseTuning tuning);
+
+//! The darkest fine levels, see light_set_low_levels()
+bool backlight_has_low_levels(void);
+void backlight_set_low_levels(bool enable);
+
+//! Change the brightness gradually, see light_set_smooth()
+bool backlight_is_smooth(void);
+void backlight_set_smooth(bool enable);
+
 bool backlight_is_motion_enabled(void);
 void backlight_set_motion_enabled(bool enable);
 
@@ -148,6 +262,8 @@ void backlight_set_touch_wake(BacklightTouchWake wake);
 // touch_service_is_enabled() query returns false to apps.
 bool touch_is_globally_enabled(void);
 void touch_set_globally_enabled(bool enable);
+//! Apply the touch setting of the current mode. The preference above is the one of Normal.
+void touch_set_active(bool active);
 
 // Touch-navigation sub-pref, ANDed with the master "Touch" kill switch above
 // (touch_is_globally_enabled) for the SYSTEM experience: menus, notifications
@@ -162,11 +278,21 @@ void touch_set_globally_enabled(bool enable);
 bool touch_navigation_menu_is_enabled(void);
 void touch_set_navigation_menu_enabled(bool enable);
 
+// Whether notification popups respond to touch navigation. The Notifications app
+// always does. Only has an effect while touch navigation itself is on (see
+// above). Defaults to on.
+bool touch_navigation_notifications_is_enabled(void);
+void touch_set_navigation_notifications_enabled(bool enable);
+
 // Touch haptics: effects that answer touch gestures on menus (a tick as the
 // selection moves, a soft vibration while a list is pulled past its end).
 // Buttons never play them.
 bool touch_haptics_is_enabled(void);
 void touch_set_haptics_enabled(bool enable);
+
+//! Whether covering the display with a hand also goes back to the watchface
+bool shell_prefs_get_cover_to_watchface(void);
+void shell_prefs_set_cover_to_watchface(bool enable);
 
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
 // Dynamic backlight: how aggressively brightness ramps with ambient light.

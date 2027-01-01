@@ -1060,12 +1060,12 @@ static void prv_swap_ops_pan_cancel(void *w) {
 }
 
 static void prv_swap_ops_tap(void *w, GPoint point_on_screen) {
-  // A tap on the notification body intentionally does nothing: the action menu is only opened by
-  // the SELECT button, never by touch, so it cannot open by accident. The handler is
-  // kept in the vtable (rather than NULL) so the tap gesture is still consumed here instead of
-  // leaking to another handler.
-  (void)w;
-  (void)point_on_screen;
+  // Never opens the action menu, which would be too easy to do by accident: only SELECT does.
+  // Without a handler the tap is still consumed here, so it can't leak to another one.
+  SwapLayer *swap_layer = w;
+  if (swap_layer->current && swap_layer->callbacks.tap_handler) {
+    swap_layer->callbacks.tap_handler(swap_layer, swap_layer->context);
+  }
 }
 
 static void prv_swap_ops_swipe(void *w, SwipeDirection dir) {
@@ -1096,7 +1096,7 @@ static const TouchNavWidgetOps s_swap_touch_nav_ops = {
 // Registration lifecycle
 
 void swap_layer_touch_register(SwapLayer *swap_layer) {
-  if (!swap_layer || swap_layer->touch_registered) {
+  if (!swap_layer || swap_layer->touch_registered || swap_layer->touch_disabled) {
     return;
   }
   TouchNavState *state = touch_nav_get_current_state();
@@ -1143,6 +1143,15 @@ void swap_layer_touch_release(SwapLayer *swap_layer) {
   // the widget from the registry is what stops touch from routing into the now-hidden notification
   // body; the now-focused modal owns touch through the same system-slot bridge.
   swap_layer_touch_deregister(swap_layer);
+}
+
+void swap_layer_set_touch_enabled(SwapLayer *swap_layer, bool enabled) {
+  swap_layer->touch_disabled = !enabled;
+  if (enabled) {
+    swap_layer_touch_register(swap_layer);
+  } else {
+    swap_layer_touch_deregister(swap_layer);
+  }
 }
 #endif // CONFIG_TOUCH
 

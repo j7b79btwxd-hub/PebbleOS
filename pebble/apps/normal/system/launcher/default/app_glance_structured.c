@@ -18,6 +18,7 @@
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/kino/reel_custom.h>
+#include <pebble/ui/kino/reel_tint.h>
 #include <resource/resource_ids.auto.h>
 
 // Use display height to determine icon margins: larger displays use more margin
@@ -27,108 +28,16 @@
 #define LAUNCHER_APP_GLANCE_STRUCTURED_ICON_HORIZONTAL_MARGIN (5)
 #endif
 
-typedef struct GenericGlanceIconDrawCommandProcessor {
-  GDrawCommandProcessor draw_command_processor;
-  GColor8 *luminance_tint_lookup_table;
-} GenericGlanceIconDrawCommandProcessor;
-
-static void prv_structured_glance_icon_draw_command_processor_process_command(
-    GDrawCommandProcessor *processor, GDrawCommand *processed_command,
-    [[maybe_unused]] size_t processed_command_max_size,
-    [[maybe_unused]] const GDrawCommandList *list, [[maybe_unused]] const GDrawCommand *command) {
-  GenericGlanceIconDrawCommandProcessor *processor_with_data =
-      (GenericGlanceIconDrawCommandProcessor *)processor;
-  const GColor8 *luminance_tint_lookup_table = processor_with_data->luminance_tint_lookup_table;
-
-  // Luminance tint the fill color
-  const GColor fill_color = gdraw_command_get_fill_color(processed_command);
-  const GColor tinted_fill_color = gcolor_perform_lookup_using_color_luminance_and_multiply_alpha(
-      fill_color, luminance_tint_lookup_table);
-  gdraw_command_replace_color(processed_command, fill_color, tinted_fill_color);
-  gdraw_command_set_fill_color(processed_command, tinted_fill_color);
-
-  // Luminance tint the stroke color
-  const GColor stroke_color = gdraw_command_get_stroke_color(processed_command);
-  const GColor tinted_stroke_color = gcolor_perform_lookup_using_color_luminance_and_multiply_alpha(
-      stroke_color, luminance_tint_lookup_table);
-  gdraw_command_set_stroke_color(processed_command, tinted_stroke_color);
-}
-
-typedef struct GenericGlanceIconBitmapProcessor {
-  GBitmapProcessor bitmap_processor;
-  GCompOp saved_compositing_mode;
-  GColor saved_tint_color;
-  GColor desired_tint_color;
-} GenericGlanceIconBitmapProcessor;
-
-static void prv_structured_glance_icon_bitmap_processor_pre_func(
-    GBitmapProcessor *processor, GContext *ctx, [[maybe_unused]] const GBitmap **bitmap_to_use,
-    [[maybe_unused]] GRect *global_grect_to_use) {
-  GenericGlanceIconBitmapProcessor *processor_with_data =
-      (GenericGlanceIconBitmapProcessor *)processor;
-  // Save the current compositing mode and tint color
-  processor_with_data->saved_compositing_mode = ctx->draw_state.compositing_mode;
-  processor_with_data->saved_tint_color = ctx->draw_state.tint_color;
-  // Set the compositing mode so that we luminance tint the icon to the specified color
-  ctx->draw_state.compositing_mode = GCompOpTintLuminance;
-  ctx->draw_state.tint_color = processor_with_data->desired_tint_color;
-}
-
-static void prv_structured_glance_icon_bitmap_processor_post_func(
-    GBitmapProcessor *processor, GContext *ctx, [[maybe_unused]] const GBitmap *bitmap_used,
-    [[maybe_unused]] const GRect *global_clipped_grect_used) {
-  GenericGlanceIconBitmapProcessor *processor_with_data =
-      (GenericGlanceIconBitmapProcessor *)processor;
-  // Restore the saved compositing mode and tint color
-  ctx->draw_state.compositing_mode = processor_with_data->saved_compositing_mode;
-  ctx->draw_state.tint_color = processor_with_data->saved_tint_color;
-}
-
 GColor launcher_app_glance_structured_get_highlight_color(
     LauncherAppGlanceStructured *structured_glance) {
-  return structured_glance->glance.is_highlighted
-             ? gcolor_legible_over(shell_prefs_get_theme_highlight_color())
-             : system_theme_get_fg_color();
-}
-
-static GColor prv_get_icon_tint_color(LauncherAppGlanceStructured *structured_glance) {
-  // Highlighted icons match the highlighted title, which only depends on the accent color
-  if (structured_glance->glance.is_highlighted) {
-    return PBL_IF_COLOR_ELSE(gcolor_legible_over(shell_prefs_get_theme_highlight_color()),
-                             system_theme_get_bg_color());
-  }
-  return system_theme_get_fg_color();
+  return structured_glance->glance.text_color;
 }
 
 void launcher_app_glance_structured_draw_icon(LauncherAppGlanceStructured *structured_glance,
                                               GContext *ctx, KinoReel *icon, GPoint origin) {
-  const GColor desired_tint_color = prv_get_icon_tint_color(structured_glance);
-
-  GenericGlanceIconBitmapProcessor structured_glance_icon_bitmap_processor = {
-    .bitmap_processor =
-        {
-          .pre = prv_structured_glance_icon_bitmap_processor_pre_func,
-          .post = prv_structured_glance_icon_bitmap_processor_post_func,
-        },
-    .desired_tint_color = desired_tint_color,
-  };
-
-  GColor8 luminance_tint_lookup_table[GCOLOR8_COMPONENT_NUM_VALUES] = {};
-  gcolor_tint_luminance_lookup_table_init(desired_tint_color, luminance_tint_lookup_table);
-
-  GenericGlanceIconDrawCommandProcessor structured_glance_icon_draw_command_processor = {
-    .draw_command_processor.command =
-        prv_structured_glance_icon_draw_command_processor_process_command,
-    .luminance_tint_lookup_table = luminance_tint_lookup_table,
-  };
-
-  KinoReelProcessor structured_glance_icon_processor = {
-    .bitmap_processor = &structured_glance_icon_bitmap_processor.bitmap_processor,
-    .draw_command_processor = &structured_glance_icon_draw_command_processor.draw_command_processor,
-  };
-
-  // Draw the glance's icon, luminance tinting its colors according to the glance's highlight
-  kino_reel_draw_processed(icon, ctx, origin, &structured_glance_icon_processor);
+  // Tint the colors of the glance's icon according to its highlight
+  kino_reel_draw_tinted(icon, ctx, origin,
+                        launcher_app_glance_structured_get_highlight_color(structured_glance));
 }
 
 static void prv_structured_glance_icon_node_draw_cb(
@@ -441,6 +350,9 @@ static PBL_NOINLINE GTextNode *prv_create_structured_glance_node(
       prv_create_structured_glance_title_subtitle_node(structured_glance, glance_frame);
   graphics_text_node_container_add_child(&horizontal_node->container, title_subtitle_node);
 
+  // Without its height a row whose upper half is off the display is taken for hidden
+  horizontal_node->container.size.h = glance_frame->size.h;
+
   return &horizontal_node->container.node;
 }
 
@@ -453,25 +365,8 @@ static void prv_draw_processed(KinoReel *reel, GContext *ctx, GPoint offset,
 
   GRect glance_frame = (GRect){.origin = offset, .size = structured_glance->glance.size};
   const LauncherMenuLayerStyle *style = launcher_menu_layer_get_style();
-#if PBL_ROUND && PBL_DISPLAY_HEIGHT >= 200
-  // For a circle: x = R - sqrt(R^2 - (y - R)^2), where R = display_size / 2
-  const int16_t radius = PBL_DISPLAY_HEIGHT / 2;
-
-  // Use actual screen Y position for smooth arc during scroll animations
-  const int16_t y_offset_from_center = structured_glance->glance.screen_center_y - radius;
-
-  // Calculate how far the circle edge is from the display edge at this Y
-  // circle_x = R - sqrt(R^2 - y_offset^2)
-  const int32_t y_offset_sq = (int32_t)y_offset_from_center * y_offset_from_center;
-  const int32_t radius_sq = (int32_t)radius * radius;
-  // Clamp to avoid negative sqrt when row is outside the circle (during scroll animations)
-  const int32_t sqrt_arg = PBL_MAX(0, radius_sq - y_offset_sq);
-  const int16_t circle_inset = radius - integer_sqrt(sqrt_arg);
-  // The style's inset pads the glance from the actual circle edge
-  const int16_t horizontal_inset = style->glance_inset + circle_inset;
-#else
-  const int16_t horizontal_inset = style->glance_inset;
-#endif
+  // The style's inset pads the glance from the round edge
+  const int16_t horizontal_inset = style->glance_inset + structured_glance->glance.round_inset;
   glance_frame = grect_inset_internal(glance_frame, horizontal_inset, 0);
   // A row dragged to the display edge can be entirely outside the circle; grect_inset then
   // returns GRectZero (origin included), so drawing would misplace the icon at (0, 0)

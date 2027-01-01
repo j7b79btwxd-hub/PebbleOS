@@ -29,10 +29,12 @@
 #include <pebble/core/system_applib_state.h>
 #include <pebble/core/task_domains.h>
 #include <pebble/debug/qemu/serial.h>
+#include <pebble/popups/info_popup.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/app_run_state.h>
 #include <pebble/process_management/process_manager.h>
+#include <pebble/process_management/recent_apps.h>
 #include <pebble/process_management/worker_manager.h>
 #include <pebble/services/accel_manager.h>
 #include <pebble/services/battery/battery_charger.h>
@@ -41,6 +43,7 @@
 #include <pebble/services/clock.h>
 #include <pebble/services/compositor/compositor.h>
 #include <pebble/services/debounced_connection_service.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/ecompass.h>
 #include <pebble/services/firmware_update.h>
 #include <pebble/services/language_pack.h>
@@ -54,6 +57,7 @@
 #include <pebble/services/mic_stream.h>
 #endif
 #ifdef CONFIG_TOUCH
+#include <pebble/services/touch/edge_swipe.h>
 #include <pebble/services/touch/touch.h>
 #include <pebble/services/touch/touch_session.h>
 #endif
@@ -66,16 +70,17 @@
 
 #include <pebble/services/alarms/alarm.h>
 #include <pebble/services/app_fetch_endpoint.h>
-#include <pebble/services/notifications/alerts_preferences.h>
-#include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/services/runlevel.h>
 #include <pebble/services/stationary.h>
+#include <pebble/services/tick_timer.h>
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/services/wakeup.h>
 #include <pebble/shell/normal/app_idle_timeout.h>
+#include <pebble/shell/normal/double_press.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/shell_event_loop.h>
+#include <pebble/shell/system_shell.h>
 #include <pebble/system/die.h>
 
 static const uint32_t FORCE_QUIT_HOLD_MS = 1500;
@@ -142,6 +147,7 @@ static bool s_force_quit_was_cancelled = false;
 #ifdef CONFIG_TOUCH
 //! Whether the current contact moved or formed a gesture.
 static bool s_touch_contact_engaged;
+static bool s_touch_contact_down;
 
 static void prv_map_touch_to_app_framebuffer(TouchEvent *touch) {
   GSize app_size;
@@ -167,18 +173,45 @@ static void prv_map_touch_to_app_framebuffer(TouchEvent *touch) {
   touch->x = (int16_t)PBL_CLAMP(x, 0, app_size.w - 1);
   touch->y = (int16_t)PBL_CLAMP(y, 0, app_size.h - 1);
 }
+
+//! @return True if the touch belongs to a swipe from an edge, and not to the app
+static bool prv_handle_edge_swipe([[maybe_unused]] const TouchEvent *touch,
+                                  [[maybe_unused]] bool app_masked) {
+#ifdef CONFIG_TOUCH_EDGE_SWIPES
+  uint8_t edges = EdgeSwipeEdge_None;
+  if (!app_masked && !touch->non_navigational && touch_nav_enabled() && !low_power_is_active()) {
+    edges = app_manager_is_watchface_running()
+                ? (EdgeSwipeEdge_Top | EdgeSwipeEdge_Left | EdgeSwipeEdge_Bottom)
+                : edge_swipe_get_app_edges();
+  }
+  const EdgeSwipeResult result = edge_swipe_handle_touch(touch, edges);
+  if (result == EdgeSwipeResult_Pass) {
+    return false;
+  }
+  if (result != EdgeSwipeResult_Swallow) {
+    // A touchdown that does not navigate makes the app drop the gesture it follows
+    const TouchEvent cancel = {
+      .type = TouchEvent_Touchdown,
+      .non_navigational = true,
+      .x = touch->x,
+      .y = touch->y,
+    };
+    touch_deliver(&cancel, app_masked);
+  }
+  if (result == EdgeSwipeResult_Complete) {
+    shell_handle_edge_swipe(edge_swipe_get_edge());
+  }
+  return true;
+#else
+  return false;
+#endif
+}
 #endif
 
 static void prv_motion_backlight_shake(void *data, void *context) {
-  if (backlight_is_motion_enabled()) {
-#ifdef CONFIG_SERVICE_NOTIFICATIONS
-    const bool dnd_suppresses_backlight =
-        do_not_disturb_is_active() && !alerts_preferences_dnd_get_motion_backlight();
-    if (!dnd_suppresses_backlight)
-#endif
-    {
-      light_enable_interaction();
-    }
+  if (device_mode_wakes_on_motion()) {
+    tick_timer_set_in_view();
+    light_handle_motion();
   }
 }
 
@@ -187,7 +220,21 @@ static struct pbl_wire_subscriber s_motion_backlight_subscriber = {
   .fn = prv_motion_backlight_shake,
 };
 
+static void prv_movement(void *data, void *context) {
+  light_handle_movement();
+}
+
+static struct pbl_wire_subscriber s_movement_subscriber = {
+  .chan = &accel_movement_chan,
+  .fn = prv_movement,
+};
+
 #ifdef CONFIG_TOUCH
+//! A mode can stop touch from turning the light on, but not from keeping it on
+static bool prv_touch_drives_light(void) {
+  return light_is_on() || device_mode_get_current_setting(ModeSettingTouchLight);
+}
+
 static void prv_touch_raw(void *data, void *context) {
   TouchEvent touch = touch_event_unpack(data);
   // Raw touches only navigate (and hold the backlight) while the
@@ -207,33 +254,35 @@ static void prv_touch_raw(void *data, void *context) {
     const bool backlight_driven =
         (touch_nav_enabled() && (is_modal_focused || app_manager_is_watchface_running())) ||
         touch_app_nav_active() || touch_has_app_subscribers();
-    bool dnd_suppresses_backlight = false;
-#ifdef CONFIG_SERVICE_NOTIFICATIONS
-    dnd_suppresses_backlight =
-        do_not_disturb_is_active() && !alerts_preferences_dnd_get_touch_backlight();
-#endif
     // Also gate on the global touch switch: a Touchdown that raced past a
     // global-off toggle must not grab an unreleasable backlight hold once touch
     // is disabled. Both the toggle and this handler run on Main, so the switch
-    // is already settled. DnD only suppresses the light; an armed touch still
+    // is already settled. A mode only suppresses the light; an armed touch still
     // navigates.
-    if (armed && backlight_driven && !dnd_suppresses_backlight &&
+    if (armed && backlight_driven && prv_touch_drives_light() &&
         touch_service_is_globally_enabled()) {
       light_touch_down();
+    }
+    if (armed) {
+      tick_timer_set_in_view();
     }
     gate = (TouchWakeGateResult){.latch = !armed};
     if (!armed) {
       PBL_ANALYTICS_ADD(touch_gated_touchdown_count, 1);
     }
     s_touch_contact_engaged = false;
+    s_touch_contact_down = true;
     // A finger on the screen is ongoing interaction: halt the app idle timeout until liftoff.
     // A motionless hold emits no further touch events, so a timer refresh alone can't cover it.
     app_idle_timeout_touch_down();
   } else if (touch.type == TouchEvent_PositionUpdate) {
     s_touch_contact_engaged = true;
     touch_session_extend();
-    light_touch_moved();
+    if (prv_touch_drives_light()) {
+      light_touch_moved();
+    }
   } else if (touch.type == TouchEvent_Liftoff) {
+    s_touch_contact_down = false;
     light_touch_up();
     // A contact that neither moved nor formed a gesture is indistinguishable from a false
     // trigger; letting it extend the session would let a stream of them sustain itself.
@@ -249,6 +298,14 @@ static void prv_touch_raw(void *data, void *context) {
   const bool app_masked = compositor_is_animating() || is_modal_focused;
   // Stamp on every event so the whole gesture carries the Touchdown latch.
   touch_wake_gate_stamp(&touch, gate);
+#ifndef CONFIG_SHELL_RECOVERY
+  if (info_popup_handle_touch(&touch)) {
+    return;
+  }
+#endif
+  if (prv_handle_edge_swipe(&touch, app_masked)) {
+    return;
+  }
   if (!is_modal_focused && !app_manager_is_watchface_running()) {
     prv_map_touch_to_app_framebuffer(&touch);
   }
@@ -260,13 +317,35 @@ static struct pbl_wire_subscriber s_touch_raw_subscriber = {
   .fn = prv_touch_raw,
 };
 
+static void prv_handle_cover(const GestureEvent *gesture) {
+  const bool is_modal_focused =
+      (modal_manager_get_enabled() && !(modal_manager_get_properties() & ModalProperty_Unfocused));
+  PBL_LOG_DBG("Display covered");
+  light_handle_cover();
+  touch_session_reset();
+  s_touch_contact_engaged = false;
+  if (s_touch_contact_down) {
+    // The start of the hand must not count as a tap
+    const TouchEvent cancel = {
+      .type = TouchEvent_Touchdown,
+      .non_navigational = true,
+      .x = gesture->x,
+      .y = gesture->y,
+    };
+    touch_deliver(&cancel, compositor_is_animating() || is_modal_focused);
+  }
+#ifdef CONFIG_SHELL_NORMAL
+  if (!is_modal_focused && !low_power_is_active() && !factory_reset_ongoing() &&
+      !app_manager_is_watchface_running()) {
+    shell_handle_cover();
+  }
+#endif
+}
+
 static void prv_touch_gesture(void *data, void *context) {
   const GestureEvent gesture = gesture_event_unpack(data);
   if (gesture.type == GestureEvent_Palm) {
-    // palm gesture turns off the backlight
-    light_touch_up();
-    light_enable(false);
-    touch_session_reset();
+    prv_handle_cover(&gesture);
     return;
   }
   s_touch_contact_engaged = true;
@@ -286,15 +365,11 @@ static void prv_touch_gesture(void *data, void *context) {
   }
   if (wake_on_gesture) {
     // The wake gesture is the deliberate act that opens the touch session;
-    // arm even when DnD keeps the light off, so touch still works.
+    // arm even when the mode keeps the light off, so touch still works.
     touch_session_arm(TouchSessionArmSource_WakeGesture);
-#ifdef CONFIG_SERVICE_NOTIFICATIONS
-    const bool dnd_suppresses_backlight =
-        do_not_disturb_is_active() && !alerts_preferences_dnd_get_touch_backlight();
-    if (!dnd_suppresses_backlight)
-#endif
-    {
-      light_enable_interaction();
+    tick_timer_set_in_view();
+    if (prv_touch_drives_light()) {
+      light_enable_interaction(true);
     }
   }
 }
@@ -325,6 +400,7 @@ static void launcher_force_quit_app(void *data) {
   }
 
   PBL_LOG_DBG("Force killing app.");
+  recent_apps_restore_held_place();
   app_manager_force_quit_to_launcher();
 }
 
@@ -339,16 +415,21 @@ void launcher_handle_button(void *data) {
   struct button_event e = button_event_unpack(data);
   ButtonId button_id = e.id;
   const bool watchface_running = app_manager_is_watchface_running();
+  bool consumed = false;
+#ifdef CONFIG_SHELL_NORMAL
+  consumed = double_press_handle_button(button_id, e.down);
+#endif
 
   // trigger the backlight on any button down event
   if (e.down) {
     PBL_ANALYTICS_ADD(button_pressed_count, 1);
 
-    if (button_id == BUTTON_ID_BACK && !watchface_running &&
+    if (button_id == BUTTON_ID_BACK && !watchface_running && !consumed &&
         process_metadata_get_run_level(app_manager_get_current_app_md()) ==
             ProcessAppRunLevelNormal) {
       // Start timer for force-quitting app
       s_force_quit_was_cancelled = false;
+      recent_apps_hold_place();
       pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_back_hold_timer,
                                   PBL_MSEC(FORCE_QUIT_HOLD_MS));
     }
@@ -374,6 +455,7 @@ void launcher_handle_button(void *data) {
     // Deliberate interaction: open the touch session so touch may navigate.
     touch_session_arm(TouchSessionArmSource_Button);
 #endif
+    tick_timer_set_in_view();
     light_button_pressed();
   } else {
     if (button_id == BUTTON_ID_BACK) {
@@ -384,12 +466,21 @@ void launcher_handle_button(void *data) {
 
   app_idle_timeout_refresh();
 
+#ifndef CONFIG_SHELL_RECOVERY
+  if (info_popup_handle_button(button_id, e.down)) {
+    launcher_cancel_force_quit();
+    return;
+  }
+#endif
+
   const bool is_modal_focused =
       (modal_manager_get_enabled() && !(modal_manager_get_properties() & ModalProperty_Unfocused));
-  // A modal, the watchface or a compositor animation keeps the buttons from the app
+  // A modal, the watchface, a compositor animation or a double press keeps the buttons from the app
   const bool animating = compositor_is_animating();
-  const bool app_masked = animating || is_modal_focused || watchface_running;
-  if (!animating && is_modal_focused) {
+  const bool app_masked = animating || is_modal_focused || watchface_running || consumed;
+  if (consumed) {
+    // The second press already opened something
+  } else if (!animating && is_modal_focused) {
     modal_manager_handle_button(e.id, e.down);
   } else if (!animating && watchface_running) {
     watchface_handle_button(e.id, e.down);
@@ -408,8 +499,8 @@ static void event_loop_upkeep(void) {
 static void prv_battery_connection_changed(void *data, void *context) {
   const bool is_connected = battery_is_usb_connected();
   battery_state_handle_connection_event(is_connected);
-  if (is_connected) {
-    light_enable_interaction();
+  if (is_connected && device_mode_get_current_setting(ModeSettingBatteryLight)) {
+    light_enable_alert();
   }
 #ifdef CONFIG_SERVICE_STATIONARY_MODE
   stationary_handle_battery_connection_change_event();
@@ -468,6 +559,7 @@ static PBL_NOINLINE void prv_launcher_main_loop_init(void) {
   debounced_connection_service_init();
   pbl_wire_subscribe(&s_comm_session_subscriber);
   pbl_wire_subscribe(&s_motion_backlight_subscriber);
+  pbl_wire_subscribe(&s_movement_subscriber);
 #ifdef CONFIG_TOUCH
   pbl_wire_subscribe(&s_touch_raw_subscriber);
   pbl_wire_subscribe(&s_touch_gesture_subscriber);

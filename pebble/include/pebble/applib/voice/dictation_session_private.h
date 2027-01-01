@@ -17,4 +17,6 @@ struct DictationSession {
   bool destroy_pending;
   bool awaiting_result; //!< In progress and in focus
   struct pbl_wire_subscriber app_focus_subscriber;
+  uint32_t keyboard_id; //!< Not 0 when the session uses the keyboard, not the voice window
+  struct pbl_wire_subscriber keyboard_subscriber;
 };

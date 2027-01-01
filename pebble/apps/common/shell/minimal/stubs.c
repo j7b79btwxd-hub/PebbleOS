@@ -63,6 +63,44 @@ uint32_t backlight_get_timeout_ms(void) {
   return DEFAULT_BACKLIGHT_TIMEOUT_MS;
 }
 
+uint32_t backlight_get_manual_timeout_ms(void) {
+  return DEFAULT_BACKLIGHT_TIMEOUT_MS;
+}
+
+RaiseTuning backlight_get_raise_tuning(void) {
+  return RAISE_TUNING_DEFAULT;
+}
+
+BacklightWakeGesture backlight_get_wake_gesture(void) {
+  return BacklightWakeGestureShake;
+}
+
+uint8_t shell_prefs_get_vibe_level(void) {
+  return 100U;
+}
+
+void shell_prefs_set_vibe_level(uint8_t percent) {
+}
+
+bool shell_prefs_get_rounded_separator(void) {
+  return true;
+}
+
+KeyboardLayout shell_prefs_get_keyboard_layout(void) {
+  return KeyboardLayoutAlphabetical;
+}
+
+void shell_prefs_set_keyboard_layout(KeyboardLayout layout) {
+}
+
+bool shell_prefs_is_keyboard_layout_chosen(void) {
+  return true;
+}
+
+uint8_t shell_prefs_get_recent_apps_count(void) {
+  return 0;
+}
+
 uint8_t backlight_get_intensity(void) {
   return 100U;
 }
@@ -111,11 +149,21 @@ bool touch_is_globally_enabled(void) {
 void touch_set_globally_enabled(bool enable) {
 }
 
+void touch_set_active(bool active) {
+}
+
 bool touch_navigation_menu_is_enabled(void) {
   return false;
 }
 
 void touch_set_navigation_menu_enabled(bool enable) {
+}
+
+bool touch_navigation_notifications_is_enabled(void) {
+  return false;
+}
+
+void touch_set_navigation_notifications_enabled(bool enable) {
 }
 
 bool touch_haptics_is_enabled(void) {

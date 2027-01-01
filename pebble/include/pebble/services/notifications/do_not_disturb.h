@@ -140,8 +140,11 @@ void do_not_disturb_toggle_manually_enabled(ManualDNDFirstUseSource source);
  */
 bool do_not_disturb_is_smart_dnd_enabled(void);
 
-/** @brief Toggle smart DND, showing the first use dialog the first time. */
-void do_not_disturb_toggle_smart_dnd(void);
+/** @brief Turn calendar-aware (smart) DND on or off. */
+void do_not_disturb_set_smart_dnd_enabled(bool enable);
+
+/** @brief Turn DND back on if a schedule or an event that was overridden is still going on. */
+void do_not_disturb_resume(void);
 
 /**
  * @brief Get the days a schedule slot applies to.

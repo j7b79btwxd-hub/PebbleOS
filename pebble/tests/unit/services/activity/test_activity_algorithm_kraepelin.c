@@ -330,6 +330,10 @@ void pbl_kraepelin_activities_update(struct pbl_kraepelin *state, time_t utc_now
   s_kalg_num_pending_verdicts = 0;
 }
 
+void pbl_kraepelin_end_sleep(struct pbl_kraepelin *state, pbl_kraepelin_session_cb_t sessions_cb,
+                             void *context) {
+}
+
 void pbl_kraepelin_set_sleep_minute(struct pbl_kraepelin *state, bool asleep) {
   s_kalg_num_pending_verdicts++;
   s_kalg_last_verdict = asleep;
@@ -1155,6 +1159,24 @@ PBL_TEST(activity_algorithm_kraepelin, hrm_not_used_when_disabled) {
   prv_feed_step_activities(5, true, 0, false);
   pbl_test_assert_eq(s_hrm_live_subscriptions, 0);
   pbl_test_assert_eq(s_hrm_activity_scene, HRMActivityScene_Default);
+}
+
+// ---------------------------------------------------------------------------------------
+// Disabling HR during activities also applies to the one in progress.
+PBL_TEST(activity_algorithm_kraepelin, hrm_released_when_disabled_during_activity) {
+  prv_feed_step_activities(5, true, 0, false);
+  pbl_test_assert_eq(s_hrm_live_subscriptions, 1);
+
+  s_hrm_activity_tracking_enabled = false;
+  prv_feed_step_activities(6, true, 0, false);
+  pbl_test_assert_eq(s_hrm_live_subscriptions, 0);
+  pbl_test_assert_eq(s_hrm_activity_scene, HRMActivityScene_Default);
+
+  // And back
+  s_hrm_activity_tracking_enabled = true;
+  prv_feed_step_activities(7, true, 0, false);
+  pbl_test_assert_eq(s_hrm_live_subscriptions, 1);
+  pbl_test_assert_eq(s_hrm_activity_scene, HRMActivityScene_Walk);
 }
 
 // ---------------------------------------------------------------------------------------

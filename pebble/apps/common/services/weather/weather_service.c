@@ -39,6 +39,15 @@ static bool prv_entry_update_time_too_old_to_be_valid(const time_t update_time_u
   return (update_time_utc < oldest_valid_time_utc);
 }
 
+static WeatherType prv_get_today_weather_type(const WeatherDBEntry *entry) {
+  // Only v4 records have a daily forecast
+  if (entry->version >= WEATHER_DB_CURRENT_VERSION && entry->num_daily > 0 &&
+      entry->daily[0].weather_type != WeatherType_Unknown) {
+    return entry->daily[0].weather_type;
+  }
+  return entry->current_weather_type;
+}
+
 static bool prv_fill_forecast_from_entry(WeatherDBEntry *entry,
                                          WeatherLocationForecast *forecast_out) {
   struct pbl_pstring16_list pstring16_list;
@@ -81,6 +90,7 @@ static bool prv_fill_forecast_from_entry(WeatherDBEntry *entry,
     .today_high = entry->today_high_temp,
     .today_low = entry->today_low_temp,
     .current_weather_type = entry->current_weather_type,
+    .today_weather_type = prv_get_today_weather_type(entry),
     .tomorrow_high = entry->tomorrow_high_temp,
     .tomorrow_low = entry->tomorrow_low_temp,
     .tomorrow_weather_type = entry->tomorrow_weather_type,

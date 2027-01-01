@@ -1,0 +1,356 @@
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include <pbl/kernel/malloc.h>
+
+#include <pebble/applib/app_malloc.h>
+#include <pebble/applib/graphics/fonts.h>
+#include <pebble/applib/graphics/graphics.h>
+#include <pebble/graphics/ui/menu_layer.h>
+#include <pebble/graphics/ui/window.h>
+#include <pebble/graphics/ui/window_private.h>
+#include <pebble/shell/prefs.h>
+#include <pebble/shell/system_theme.h>
+#include <pebble/ui/app_window_stack.h>
+#include <pebble/ui/menu_groups.h>
+#include <pebble/ui/popup_frame.h>
+#include <pebble/ui/popup_menu.h>
+
+#define ROW_H 40
+//! A row with less room than this is at the round edge, scrolling in or out
+#define MIN_TEXT_W 60
+#define TEXT_PAD   PBL_IF_ROUND_ELSE(12, 10)
+#define DOT_R      4
+#define DOT_GAP    6
+
+// A title and two lines. The box is narrower on rectangular displays.
+#define NOTICE_LINE_H     PBL_IF_ROUND_ELSE(22, 18)
+#define NOTICE_H          PBL_IF_ROUND_ELSE(70, 54)
+#define NOTICE_TITLE_FONT PBL_IF_ROUND_ELSE(FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_14_BOLD)
+#define NOTICE_TEXT_FONT  PBL_IF_ROUND_ELSE(FONT_KEY_GOTHIC_18, FONT_KEY_GOTHIC_14)
+
+typedef struct PopupMenu {
+  Window window;
+  PopupFrame frame;
+  MenuLayer menu_layer;
+  bool is_modal; //!< not in the heap and the window stack of the app
+  uint16_t num_items;
+  uint16_t selected; //!< at first
+  const PopupMenuConfig *config;
+  void *context;
+  ClickConfigProvider list_clicks; //!< of the list, which Back is added to
+  void *list_clicks_context;
+} PopupMenu;
+
+static MenuGroups prv_get_groups(const PopupMenu *menu) {
+  return (MenuGroups){
+    .num_items = menu->config->get_count ? menu->config->get_count(menu->context) : menu->num_items,
+    .get_header = menu->config->get_header,
+    .context = menu->context,
+  };
+}
+
+static uint16_t prv_get_item(const PopupMenu *menu, MenuIndex index) {
+  const MenuGroups groups = prv_get_groups(menu);
+  return menu_groups_get_item(&groups, index);
+}
+
+static bool prv_is_overridden(const PopupMenu *menu, uint16_t item) {
+  return menu->config->is_overridden && menu->config->is_overridden(item, menu->context);
+}
+
+static bool prv_is_notice(const PopupMenu *menu, uint16_t item) {
+  return item == 0 && menu->config->get_notice && menu->config->get_notice(menu->context);
+}
+
+//! The highlight is gray on these, and Select does nothing
+static bool prv_is_read_only(const PopupMenu *menu, uint16_t item) {
+  return prv_is_notice(menu, item) || prv_is_overridden(menu, item);
+}
+
+static uint16_t prv_num_sections([[maybe_unused]] MenuLayer *menu_layer, void *context) {
+  const MenuGroups groups = prv_get_groups(context);
+  return menu_groups_get_num_sections(&groups);
+}
+
+static uint16_t prv_num_rows([[maybe_unused]] MenuLayer *menu_layer, uint16_t section_index,
+                             void *context) {
+  const MenuGroups groups = prv_get_groups(context);
+  return menu_groups_get_num_rows(&groups, section_index);
+}
+
+static int16_t prv_header_height([[maybe_unused]] MenuLayer *menu_layer, uint16_t section_index,
+                                 void *context) {
+  const MenuGroups groups = prv_get_groups(context);
+  return menu_groups_get_header_height(&groups, section_index);
+}
+
+static int16_t prv_row_height([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_index,
+                              void *context) {
+  return prv_is_notice(context, prv_get_item(context, *cell_index)) ? NOTICE_H : ROW_H;
+}
+
+//! @return Where the text of a row goes: from edge to edge of the box, which is a circle on round
+static GRect prv_text_box([[maybe_unused]] const PopupMenu *menu, const Layer *cell_layer) {
+  const GSize size = cell_layer->bounds.size;
+  GRect text = GRect(TEXT_PAD, (size.h - 26) / 2, size.w - 2 * TEXT_PAD, 22);
+#if PBL_ROUND
+  const GRect box = popup_frame_get_box(&menu->frame);
+  const int16_t radius = box.size.w / 2;
+  const GRect on_screen = layer_convert_rect_to_screen(cell_layer, text);
+  // From the middle of the box to the end of the letters furthest from it
+  const int16_t middle = on_screen.origin.y + 13 - (box.origin.y + radius);
+  const int16_t dy = PBL_MIN(abs(middle) + 7, radius);
+  const int16_t inset = radius - (int16_t)integer_sqrt(radius * radius - dy * dy);
+  text = grect_inset(text, GEdgeInsets(0, PBL_MIN(inset, size.w / 2 - TEXT_PAD)));
+#endif
+  return text;
+}
+
+static void prv_draw_dot(GContext *ctx, int16_t left, int16_t middle_y) {
+  // Bright yellow would hardly show on white
+  graphics_context_set_fill_color(
+      ctx, PBL_IF_COLOR_ELSE(system_theme_is_dark_mode() ? GColorYellow : GColorChromeYellow,
+                             GColorLightGray));
+  graphics_fill_circle(ctx, GPoint(left + DOT_R, middle_y), DOT_R);
+}
+
+static void prv_draw_read_only_highlight(GContext *ctx, const Layer *cell_layer) {
+  if (menu_cell_layer_is_highlighted(cell_layer)) {
+    graphics_context_set_fill_color(ctx,
+                                    system_theme_is_dark_mode() ? GColorDarkGray : GColorLightGray);
+    graphics_fill_rect(ctx, &cell_layer->bounds);
+  }
+}
+
+static void prv_draw_notice(GContext *ctx, const PopupMenu *menu, const Layer *cell_layer) {
+  const PopupNotice *notice = menu->config->get_notice(menu->context);
+  const GSize size = cell_layer->bounds.size;
+  const GFont title_font = fonts_get_system_font(NOTICE_TITLE_FONT);
+  const GRect box = GRect(0, 0, size.w, NOTICE_LINE_H);
+  const int16_t title_w = graphics_text_layout_get_max_used_size(
+                              ctx, notice->title, title_font, box,
+                              GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr)
+                              .w;
+  const int16_t left = (size.w - title_w - DOT_GAP - 2 * DOT_R) / 2;
+  prv_draw_read_only_highlight(ctx, cell_layer);
+  graphics_context_set_text_color(ctx, system_theme_get_fg_color());
+  graphics_draw_text(ctx, notice->title, title_font, GRect(left, 0, title_w + 1, NOTICE_LINE_H),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+  graphics_draw_text(
+      ctx, notice->text, fonts_get_system_font(NOTICE_TEXT_FONT),
+      GRect(TEXT_PAD, NOTICE_LINE_H - 2, size.w - 2 * TEXT_PAD, size.h - NOTICE_LINE_H),
+      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+  prv_draw_dot(ctx, left + title_w + DOT_GAP, NOTICE_LINE_H / 2 + 2);
+}
+
+static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index,
+                         void *context) {
+  const PopupMenu *menu = context;
+  GRect text = prv_text_box(menu, cell_layer);
+  if (text.size.w < MIN_TEXT_W) {
+    return;
+  }
+  const uint16_t item = prv_get_item(menu, *cell_index);
+  if (prv_is_notice(menu, item)) {
+    prv_draw_notice(ctx, menu, cell_layer);
+    return;
+  }
+  const bool overridden = prv_is_overridden(menu, item);
+  if (overridden) {
+    prv_draw_read_only_highlight(ctx, cell_layer);
+    const GColor lighter = system_theme_is_dark_mode() ? GColorLightGray : GColorDarkGray;
+    // The lighter text would be hard to read on the gray highlight
+    graphics_context_set_text_color(
+        ctx, menu_cell_layer_is_highlighted(cell_layer) ? system_theme_get_fg_color() : lighter);
+  }
+  if (menu->config->get_value) {
+    const char *value = menu->config->get_value(item, menu->context);
+    const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
+    const GSize size = graphics_text_layout_get_max_used_size(
+        ctx, value, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentRight, nullptr);
+    graphics_draw_text(ctx, value, font, text, GTextOverflowModeTrailingEllipsis,
+                       GTextAlignmentRight, nullptr);
+    text.size.w -= size.w + 6;
+  }
+  const char *label = menu->config->get_label(item, menu->context);
+  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  if (overridden) {
+    text.size.w -= DOT_GAP + 2 * DOT_R;
+    const GSize size = graphics_text_layout_get_max_used_size(
+        ctx, label, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+    prv_draw_dot(ctx, text.origin.x + size.w + DOT_GAP, cell_layer->bounds.size.h / 2);
+  }
+  graphics_draw_text(ctx, label, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft,
+                     nullptr);
+}
+
+static void prv_draw_header(GContext *ctx, const Layer *cell_layer, uint16_t section_index,
+                            void *context) {
+  const PopupMenu *menu = context;
+  GRect rect = prv_text_box(menu, cell_layer);
+  if (rect.size.w < MIN_TEXT_W) {
+    return;
+  }
+  rect.origin.y = 0;
+  rect.size.h = cell_layer->bounds.size.h;
+  const uint16_t item = prv_get_item(menu, MenuIndex(section_index, 0));
+  menu_groups_draw_header(ctx, &rect, menu->config->get_header(item, menu->context));
+}
+
+static void prv_reload(PopupMenu *menu) {
+  if (menu->config->get_count) {
+    menu_layer_reload_data(&menu->menu_layer);
+  } else {
+    layer_mark_dirty(menu_layer_get_layer(&menu->menu_layer));
+  }
+}
+
+static void prv_select([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *cell_index,
+                       void *context) {
+  PopupMenu *menu = context;
+  const uint16_t item = prv_get_item(menu, *cell_index);
+  if (prv_is_read_only(menu, item)) {
+    return;
+  }
+  if (!menu->config->select(item, menu->context)) {
+    prv_reload(menu);
+    return;
+  }
+  // A window that the selection opened takes the place of the popup
+  const bool animated = menu->is_modal || (app_window_stack_get_top_window() == &menu->window);
+  window_stack_remove(&menu->window, animated);
+}
+
+static void prv_update_accent(PopupMenu *menu, uint16_t index) {
+  if (!menu->config->get_accent) {
+    return;
+  }
+  const GColor accent = menu->config->get_accent(index, menu->context);
+  popup_frame_set_accent(&menu->frame, accent);
+#if PBL_COLOR
+  const GColor color =
+      gcolor_is_transparent(accent) ? shell_prefs_get_theme_highlight_color() : accent;
+  menu_layer_set_highlight_colors(&menu->menu_layer, color, gcolor_legible_over(color));
+#endif
+}
+
+static void prv_selection_will_change([[maybe_unused]] MenuLayer *menu_layer, MenuIndex *new_index,
+                                      [[maybe_unused]] MenuIndex old_index, void *context) {
+  prv_update_accent(context, prv_get_item(context, *new_index));
+}
+
+static void prv_back([[maybe_unused]] ClickRecognizerRef recognizer, void *context) {
+  PopupMenu *menu = context;
+  if (menu->config->can_close(menu->context)) {
+    window_stack_remove(&menu->window, true /* animated */);
+  }
+}
+
+static void prv_click_config(void *context) {
+  PopupMenu *menu = context;
+  menu->list_clicks(menu->list_clicks_context);
+  window_set_click_context(BUTTON_ID_UP, menu->list_clicks_context);
+  window_set_click_context(BUTTON_ID_DOWN, menu->list_clicks_context);
+  window_single_click_subscribe(BUTTON_ID_BACK, prv_back);
+}
+
+static void prv_appear(Window *window) {
+  PopupMenu *menu = window_get_user_data(window);
+  // Another window may have changed the items
+  prv_reload(menu);
+}
+
+static void prv_load(Window *window) {
+  PopupMenu *menu = window_get_user_data(window);
+  Layer *root = window_get_root_layer(window);
+  layer_add_child(root, &menu->frame.back);
+
+  const GRect content = popup_frame_get_list_frame(&menu->frame);
+  menu_layer_init(&menu->menu_layer, &content);
+  // The list moves, not the selection, even if it is short
+  menu_layer_set_center_focused(&menu->menu_layer, true);
+  menu_layer_set_callbacks(&menu->menu_layer, menu,
+                           &(MenuLayerCallbacks){
+                             .get_num_sections = prv_num_sections,
+                             .get_num_rows = prv_num_rows,
+                             .get_header_height = prv_header_height,
+                             .draw_header = prv_draw_header,
+                             .get_cell_height = prv_row_height,
+                             .draw_row = prv_draw_row,
+                             .select_click = prv_select,
+                             .selection_will_change = prv_selection_will_change,
+                           });
+  if (menu->selected > 0) {
+    const MenuGroups groups = prv_get_groups(menu);
+    menu_layer_set_selected_index(&menu->menu_layer, menu_groups_get_index(&groups, menu->selected),
+                                  MenuRowAlignCenter, false /* animated */);
+  }
+  prv_update_accent(menu, menu->selected);
+  menu_layer_set_click_config_onto_window(&menu->menu_layer, window);
+  if (menu->config->can_close) {
+    menu->list_clicks = window->click_config_provider;
+    menu->list_clicks_context = window->click_config_context;
+    window_set_overrides_back_button(window, true);
+    window_set_click_config_provider_with_context(window, prv_click_config, menu);
+  }
+  layer_add_child(root, menu_layer_get_layer(&menu->menu_layer));
+
+  layer_add_child(root, &menu->frame.front);
+  popup_frame_attach_list(&menu->frame, &menu->menu_layer, root, nullptr, nullptr);
+}
+
+static void prv_unload(Window *window) {
+  PopupMenu *menu = window_get_user_data(window);
+  popup_frame_deinit(&menu->frame);
+  menu_layer_deinit(&menu->menu_layer);
+  if (menu->config->closed) {
+    menu->config->closed(menu->context);
+  }
+  if (menu->is_modal) {
+    pbl_free(menu);
+  } else {
+    app_free(menu);
+  }
+}
+
+static void prv_init(PopupMenu *menu, const char *title, KinoReel *icon, uint16_t num_items,
+                     uint16_t selected, const PopupMenuConfig *config, void *context) {
+  menu->num_items = num_items;
+  menu->selected = selected;
+  menu->config = config;
+  menu->context = context;
+
+  Window *window = &menu->window;
+  window_init(window, WINDOW_NAME("Popup Menu"));
+  window_set_user_data(window, menu);
+  window_set_window_handlers(
+      window, &(WindowHandlers){.load = prv_load, .appear = prv_appear, .unload = prv_unload});
+  popup_frame_init(&menu->frame, &window_get_root_layer(window)->bounds, POPUP_FRAME_HEADER_H,
+                   title, icon);
+  popup_frame_set_header_color(&menu->frame, config->header_color);
+  popup_frame_set_header_in_front(&menu->frame);
+  if (config->get_note) {
+    popup_frame_set_note(&menu->frame, config->get_note(context));
+  }
+}
+
+void popup_menu_push(const char *title, KinoReel *icon, uint16_t num_items,
+                     const PopupMenuConfig *config, void *context) {
+  popup_menu_push_selected(title, icon, num_items, 0, config, context);
+}
+
+void popup_menu_push_selected(const char *title, KinoReel *icon, uint16_t num_items,
+                              uint16_t selected, const PopupMenuConfig *config, void *context) {
+  PopupMenu *menu = app_zalloc_check(sizeof(*menu));
+  prv_init(menu, title, icon, num_items, selected, config, context);
+  app_window_stack_push(&menu->window, true /* animated */);
+}
+
+void popup_menu_push_modal(const char *title, uint16_t num_items, const PopupMenuConfig *config,
+                           void *context, ModalPriority priority) {
+  PopupMenu *menu = pbl_zalloc_check(sizeof(*menu));
+  menu->is_modal = true;
+  prv_init(menu, title, nullptr, num_items, 0, config, context);
+  modal_window_push(&menu->window, priority, true /* animated */);
+}

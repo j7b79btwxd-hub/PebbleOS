@@ -74,6 +74,7 @@ static void prv_double_tap_changed(const struct pbl_wire_domain *domain, bool su
 PBL_WIRE_USER_CHANNEL_DEFINE_TRACKED(accel_shake_chan, prv_shake_changed, &main_workq);
 PBL_WIRE_USER_CHANNEL_DEFINE_TRACKED(accel_double_tap_chan, prv_double_tap_changed, &main_workq);
 PBL_WIRE_CHANNEL_DEFINE(accel_motion_backlight_chan);
+PBL_WIRE_CHANNEL_DEFINE(accel_movement_chan);
 
 //! Client for shake and double tap events
 static void prv_event_cb(struct pbl_sensing_client *client, const struct pbl_sensor_event *event);
@@ -108,6 +109,23 @@ static bool s_shake_sensitivity_high;
 //! The driver's threshold, restored after high sensitivity while no sensitivity is set
 static int32_t s_shake_threshold_default;
 
+//! Who waits for the next movement, by AccelMovementWatcher bit
+static uint8_t s_movement_wanted;
+//! Detection stays on for these, also between two movements
+#define PERSISTENT_WATCHERS \
+  (PBL_BIT(AccelMovementWatcher_Lock) | PBL_BIT(AccelMovementWatcher_Flick))
+static uint8_t s_persistent_watchers;
+//! In mm/s2
+static int32_t s_movement_threshold = CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD;
+//! The threshold is lowered for it
+static bool s_movement_armed;
+//! Shakes from before this time were detected at the lowered threshold
+static uint64_t s_shakes_since_us;
+
+//! A reading changes the mode of the chip, which can look like a movement for this long
+#define ACCEL_READING_SETTLE_US (300U * 1000U)
+static uint64_t s_last_reading_us;
+
 uint32_t accel_manager_get_max_samples_per_update(void) {
   int32_t val = 0;
 
@@ -119,17 +137,53 @@ uint32_t accel_manager_get_max_samples_per_update(void) {
   return (uint32_t)val;
 }
 
-//! The shake threshold, in mm/s2, from the board's range at the sensitivity in use
-static void prv_apply_shake_sensitivity(void) {
-  int32_t percent = s_shake_sensitivity_high ? 100 : s_shake_sensitivity_percent;
-  int32_t val = CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MAX -
-                percent *
-                    (CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MAX -
-                     CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MIN) /
-                    100;
+//! Keep the driver's threshold before it is changed for the first time
+static void prv_save_default_threshold(void) {
+  if (!s_shake_sensitivity_set && !s_shake_sensitivity_high && !s_movement_armed) {
+    (void)pbl_sensor_event_attr_get(ACCEL, PBL_SENSOR_EVENT_SHAKE, PBL_SENSOR_EVENT_ATTR_THRESHOLD,
+                                    &s_shake_threshold_default);
+  }
+}
 
+//! The shake threshold, in mm/s2, from the board's range at the sensitivity in use
+static int32_t prv_get_shake_threshold(void) {
   if (!s_shake_sensitivity_high && !s_shake_sensitivity_set) {
-    val = s_shake_threshold_default;
+    return s_shake_threshold_default;
+  }
+  const int32_t percent = s_shake_sensitivity_high ? 100 : s_shake_sensitivity_percent;
+  return CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MAX -
+         percent *
+             (CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MAX -
+              CONFIG_SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MIN) /
+             100;
+}
+
+//! Who the threshold is lowered for. The lock never takes a shake from the light or from an app.
+static uint8_t prv_get_active_watchers(void) {
+  uint8_t active = PBL_BIT(AccelMovementWatcher_Flick);
+
+  if (s_motion_backlight_subscribed) {
+    active |= PBL_BIT(AccelMovementWatcher_Light);
+  } else if (s_shake_tasks == 0) {
+    active |= PBL_BIT(AccelMovementWatcher_Lock);
+  }
+  return s_movement_wanted & active;
+}
+
+static void prv_apply_shake_sensitivity(void) {
+  int32_t val = prv_get_shake_threshold();
+  const uint8_t active = prv_get_active_watchers();
+
+  int32_t movement = s_movement_threshold;
+  if ((active & PBL_BIT(AccelMovementWatcher_Flick)) != 0U) {
+    movement = PBL_MIN(movement, CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD);
+  }
+
+  // Shakes are enough for the light if they are as sensitive, but the others do not get those
+  s_movement_armed = (active != 0U) && !s_shake_sensitivity_high &&
+                     (val > movement || active != PBL_BIT(AccelMovementWatcher_Light));
+  if (s_movement_armed) {
+    val = PBL_MIN(val, movement);
   }
 
   (void)pbl_sensor_event_attr_set(ACCEL, PBL_SENSOR_EVENT_SHAKE, PBL_SENSOR_EVENT_ATTR_THRESHOLD,
@@ -158,7 +212,7 @@ static int64_t prv_realtime_offset_ms(void) {
 static void prv_update_events(void) {
   uint8_t events = 0U;
 
-  if ((s_shake_tasks != 0) || s_motion_backlight_subscribed) {
+  if ((s_shake_tasks != 0) || s_motion_backlight_subscribed || s_persistent_watchers != 0U) {
     events |= PBL_BIT(PBL_SENSOR_EVENT_SHAKE);
   }
   if (s_double_tap_tasks != 0) {
@@ -177,6 +231,9 @@ static void prv_set_task(PebbleTaskBitset *tasks, PebbleTask task, bool subscrib
     *tasks &= (PebbleTaskBitset)~bit;
   }
   prv_update_events();
+  if (s_movement_wanted != 0U) {
+    prv_apply_shake_sensitivity();
+  }
   pbl_sensing_unlock(ACCEL);
 }
 
@@ -295,6 +352,45 @@ void accel_manager_set_motion_backlight_enabled(bool enabled) {
   pbl_sensing_lock(ACCEL);
   s_motion_backlight_subscribed = enabled;
   prv_update_events();
+  if (s_movement_wanted != 0U) {
+    prv_apply_shake_sensitivity();
+  }
+  pbl_sensing_unlock(ACCEL);
+}
+
+void accel_manager_set_movement_threshold(int32_t mm_s2) {
+  pbl_sensing_lock(ACCEL);
+  s_movement_threshold = mm_s2;
+  if (s_movement_wanted != 0U) {
+    prv_apply_shake_sensitivity();
+  }
+  pbl_sensing_unlock(ACCEL);
+}
+
+int32_t accel_manager_get_shake_threshold(void) {
+  pbl_sensing_lock(ACCEL);
+  const int32_t val = prv_get_shake_threshold();
+  pbl_sensing_unlock(ACCEL);
+  return val;
+}
+
+void accel_manager_watch_movement(AccelMovementWatcher watcher, bool on) {
+  const uint8_t bit = PBL_BIT(watcher);
+
+  pbl_sensing_lock(ACCEL);
+  const uint8_t wanted = on ? (s_movement_wanted | bit) : (s_movement_wanted & (uint8_t)~bit);
+  if (wanted != s_movement_wanted) {
+    prv_save_default_threshold();
+    s_movement_wanted = wanted;
+    prv_apply_shake_sensitivity();
+  }
+  const uint8_t persistent =
+      (on ? (s_persistent_watchers | bit) : (s_persistent_watchers & (uint8_t)~bit)) &
+      PERSISTENT_WATCHERS;
+  if (persistent != s_persistent_watchers) {
+    s_persistent_watchers = persistent;
+    prv_update_events();
+  }
   pbl_sensing_unlock(ACCEL);
 }
 
@@ -349,6 +445,11 @@ int accel_manager_peek(AccelData *accel_data) {
 
   int32_t mms2[3];
   uint64_t timestamp_us;
+
+  pbl_sensing_lock(ACCEL);
+  s_last_reading_us = pbl_uptime_us();
+  pbl_sensing_unlock(ACCEL);
+
   int result =
       pbl_sensor_read(ACCEL, PBL_SENSOR_SPEC(PBL_SENSOR_ACCEL), SCALE_MM, mms2, &timestamp_us);
   if (result != 0) {
@@ -588,9 +689,8 @@ bool accel_is_idle(void) {
 // the phone.
 void accel_enable_high_sensitivity(bool high_sensitivity) {
   pbl_sensing_lock(ACCEL);
-  if (high_sensitivity && !s_shake_sensitivity_high && !s_shake_sensitivity_set) {
-    (void)pbl_sensor_event_attr_get(ACCEL, PBL_SENSOR_EVENT_SHAKE, PBL_SENSOR_EVENT_ATTR_THRESHOLD,
-                                    &s_shake_threshold_default);
+  if (high_sensitivity) {
+    prv_save_default_threshold();
   }
   s_shake_sensitivity_high = high_sensitivity;
   prv_apply_shake_sensitivity();
@@ -614,6 +714,25 @@ static bool prv_shake_caused_by_vibe(void) {
     return true;
   }
   return vibes_get_time_since_last_vibe_ms() < ACCEL_VIBE_SHAKE_HOLDOFF_MS;
+}
+
+//! @return True if the event was the movement waited for, or is left from the lowered threshold
+static bool prv_handle_movement(uint64_t timestamp_us) {
+  pbl_sensing_lock(ACCEL);
+  const bool armed = s_movement_armed;
+  const bool stale = timestamp_us < s_shakes_since_us;
+  if (armed) {
+    s_movement_wanted &= (uint8_t)~prv_get_active_watchers();
+    prv_apply_shake_sensitivity();
+    s_shakes_since_us = pbl_uptime_us();
+    const bool after_reading = timestamp_us >= s_last_reading_us &&
+                               timestamp_us - s_last_reading_us < ACCEL_READING_SETTLE_US;
+    pbl_sensing_unlock(ACCEL);
+    pbl_wire_publish(&accel_movement_chan, (void *)(uintptr_t)after_reading);
+    return true;
+  }
+  pbl_sensing_unlock(ACCEL);
+  return stale;
 }
 
 static void prv_shake_detected(IMUCoordinateAxis axis, int32_t direction) {
@@ -686,7 +805,9 @@ static void prv_event_work(struct pbl_work *work) {
 
     switch (event.type) {
       case PBL_SENSOR_EVENT_SHAKE:
-        prv_shake_detected(axis, direction);
+        if (!prv_handle_movement(event.timestamp_us)) {
+          prv_shake_detected(axis, direction);
+        }
         break;
       case PBL_SENSOR_EVENT_DOUBLE_TAP:
         prv_double_tap_detected(axis, direction);
@@ -801,6 +922,12 @@ void test_accel_manager_reset(void) {
   s_shake_sensitivity_percent = 100;
   s_shake_sensitivity_set = false;
   s_shake_sensitivity_high = false;
+  s_movement_wanted = 0U;
+  s_persistent_watchers = 0U;
+  s_last_reading_us = 0U;
+  s_movement_armed = false;
+  s_movement_threshold = CONFIG_SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD;
+  s_shakes_since_us = 0U;
   s_rotated = false;
   s_events_first = 0U;
   s_events_num = 0U;
@@ -811,11 +938,22 @@ void test_accel_manager_reset(void) {
 PBL_WIRE_USER_CHANNEL_DEFINE(accel_shake_chan);
 PBL_WIRE_USER_CHANNEL_DEFINE(accel_double_tap_chan);
 PBL_WIRE_CHANNEL_DEFINE(accel_motion_backlight_chan);
+PBL_WIRE_CHANNEL_DEFINE(accel_movement_chan);
 
 void accel_manager_set_rotated(bool rotated) {
 }
 
 void accel_manager_set_motion_backlight_enabled(bool enabled) {
+}
+
+void accel_manager_watch_movement(AccelMovementWatcher watcher, bool on) {
+}
+
+void accel_manager_set_movement_threshold(int32_t mm_s2) {
+}
+
+int32_t accel_manager_get_shake_threshold(void) {
+  return 0;
 }
 
 void accel_manager_update_sensitivity(uint8_t sensitivity_percent) {

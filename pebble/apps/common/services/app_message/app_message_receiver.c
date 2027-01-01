@@ -13,6 +13,7 @@
 #include <pebble/applib/app_message/app_message_internal.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_manager.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/services/app_inbox_service.h>
 
 PBL_LOG_MODULE_DECLARE(service_app_message, CONFIG_SERVICE_APP_MESSAGE_LOG_LEVEL);
@@ -149,6 +150,8 @@ static void prv_app_message_receiver_finish(struct pbl_pp_receiver *receiver) {
   void (*kernel_receiver_finally_cb)(struct pbl_pp_receiver *) = pbl_pp_kernel_receiver.finish;
 
   if (rcv->is_writing_to_app_inbox) {
+    // Before the app can handle the message
+    watchface_previews_message_received();
     if (app_inbox_service_end(AppInboxServiceTagAppMessageReceiver)) {
       // The write was successful, cancel processing the header for nacking:
       kernel_receiver_finally_cb = pbl_pp_kernel_receiver.cleanup;

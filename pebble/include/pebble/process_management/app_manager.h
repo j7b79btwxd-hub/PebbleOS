@@ -46,6 +46,10 @@ bool app_manager_is_first_app_launched(void);
 //! May only be called from the Main task
 bool app_manager_launch_new_app(const AppLaunchConfig *config);
 
+//! Launch a built-in app from any task. The launch happens later, on the main task.
+//! @param md Metadata of a system app. It must stay valid, i.e. be static.
+void app_manager_put_launch_system_app(const PebbleProcessMd *md);
+
 //! Fetch an app's binaries from the phone, on Main. With @p fetch_args, also show the fetch UI,
 //! which takes ownership of them.
 void app_manager_fetch_app(AppInstallId id, AppFetchUIArgs *fetch_args);

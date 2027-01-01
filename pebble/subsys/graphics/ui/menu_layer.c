@@ -664,8 +664,7 @@ static void prv_menu_layer_render_section_from_iterator(MenuIterator *iterator) 
   MenuRenderIterator *it = (MenuRenderIterator *)iterator;
   const int16_t top_diff = it->it.cursor.y - it->content_top_y;
   const bool is_header_in_frame =
-      (top_diff >= 0 && it->it.cursor.y <= it->content_bottom_y) ||
-      (it->it.cell_bottom_y >= it->content_top_y && it->it.cell_bottom_y <= it->content_bottom_y);
+      it->it.cursor.y <= it->content_bottom_y && it->it.cell_bottom_y >= it->content_top_y;
   if (is_header_in_frame) {
     // Draw section header:
     prv_menu_layer_draw_section_header(it->it.menu_layer, &it->cell_layer, &it->it.cursor, it->ctx);
@@ -682,8 +681,7 @@ static void prv_menu_layer_render_row_from_iterator(MenuIterator *iterator) {
 
   const int16_t top_diff = it->it.cursor.y - it->content_top_y;
   const bool is_row_in_frame =
-      (top_diff >= 0 && it->it.cursor.y <= it->content_bottom_y) ||
-      (it->it.cell_bottom_y >= it->content_top_y && it->it.cell_bottom_y <= it->content_bottom_y);
+      it->it.cursor.y <= it->content_bottom_y && it->it.cell_bottom_y >= it->content_top_y;
   if (is_row_in_frame) {
     it->cursor_in_frame = true;
     // Draw the cell
@@ -957,8 +955,10 @@ void menu_layer_update_proc(Layer *scroll_content_layer, GContext *ctx) {
   }
   layer_remove_from_parent(&render_iter->cell_layer);
 
-  // Assign the new cache:
-  menu_layer->cache.cursor = render_iter->new_cache;
+  // Assign the new cache, keeping the old one if no row was drawn:
+  if (render_iter->cache_set) {
+    menu_layer->cache.cursor = render_iter->new_cache;
+  }
 
   graphics_free(render_iter);
 
@@ -1842,7 +1842,8 @@ static void prv_menu_touch_offset_bounds(MenuLayer *menu_layer, int16_t *min_y, 
   // can reach the centre (the scroll layer itself does not clip in that mode): exactly to the
   // terminal row's centred rest offset when it is the selection -- the case whenever these
   // bounds actually clamp, so free travel ends where a button step would rest -- and coarsely by
-  // half a frame otherwise (mid-list, where the bounds are not in play).
+  // half a frame otherwise (mid-list, where the bounds are not in play). A list shorter than the
+  // frame has to stop there too, or a fling to its end coasts far past it.
   const int16_t frame_h = menu_layer->scroll_layer.layer.frame.size.h;
   const int16_t content_h = scroll_layer_get_content_size(&menu_layer->scroll_layer).h;
   *min_y = PBL_MIN((int16_t)(frame_h - content_h), (int16_t)0);
@@ -1854,7 +1855,7 @@ static void prv_menu_touch_offset_bounds(MenuLayer *menu_layer, int16_t *min_y, 
                  : (int16_t)(frame_h / 2);
     *min_y = prv_menu_index_is_last_index(menu_layer, &menu_layer->selection.index)
                  ? (int16_t)(sel_rest_y - menu_layer->selection.y)
-                 : (int16_t)(*min_y - (frame_h / 2));
+                 : (int16_t)(frame_h / 2 - content_h);
   }
 }
 
@@ -2689,6 +2690,34 @@ static void prv_menu_ops_tap(void *w, GPoint point_on_screen) {
   menu_layer_touch_handle_tap((MenuLayer *)w, point_on_screen);
 }
 
+static void prv_menu_ops_long_press(void *w, GPoint point_on_screen) {
+  MenuLayer *menu_layer = w;
+  if (!menu_layer->callbacks.select_long_click || menu_layer->touch_tap_swallow) {
+    return;
+  }
+  prv_menu_touch_settle(menu_layer);
+  GRect scroll_frame;
+  layer_get_global_frame(&menu_layer->scroll_layer.layer, &scroll_frame);
+  const int16_t offset_y = scroll_layer_get_content_offset(&menu_layer->scroll_layer).y;
+  MenuIndex index;
+  if (!menu_layer_touch_find_row_at_content_y(
+          menu_layer, point_on_screen.y - scroll_frame.origin.y - offset_y, &index)) {
+    return;
+  }
+  // Select the row under the finger, then do what a long click of Select does
+  if (menu_index_compare(&index, &menu_layer->selection.index) != 0) {
+    const MenuIndex final = prv_menu_run_will_change(menu_layer, index);
+    if (menu_index_compare(&final, &index) != 0) {
+      return;
+    }
+    menu_layer_set_selected_index(menu_layer, final, MenuRowAlignCenter, false /* animated */);
+  }
+  menu_layer->double_tap_armed = false;
+  graphics_input_haptic(GraphicsHaptic_TouchTick);
+  menu_layer->callbacks.select_long_click(menu_layer, &menu_layer->selection.index,
+                                          menu_layer->callback_context);
+}
+
 static void prv_menu_ops_swipe(void *w, SwipeDirection dir) {
   menu_layer_touch_handle_swipe((MenuLayer *)w, dir);
 }
@@ -2703,6 +2732,7 @@ static const TouchNavWidgetOps s_menu_touch_nav_ops = {
   .pan_snap = prv_menu_ops_pan_snap,
   .pan_cancel = prv_menu_ops_pan_cancel,
   .tap = prv_menu_ops_tap,
+  .long_press = prv_menu_ops_long_press,
   .swipe = prv_menu_ops_swipe,
 };
 

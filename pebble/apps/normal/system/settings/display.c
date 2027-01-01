@@ -3,7 +3,9 @@
 
 #include "display.h"
 
+#include "backlight_color.h"
 #include "content_size.h"
+#include "motion_test.h"
 #include "window.h"
 
 #include <stdio.h>
@@ -17,14 +19,18 @@
 
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/app_timer.h>
+#include <pebble/apps/system/auto_curve.h>
+#include <pebble/apps/system/brightness_slider.h>
 #include <pebble/apps/system/settings/menu.h>
 #include <pebble/apps/system/settings/option_menu.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/resource/language_pack.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/language_pack.h>
 #include <pebble/services/light.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
+#include <pebble/ui/text_entry.h>
 #include <pebble/ui/ui.h>
 
 // Forward decl so the parent menu can push the Backlight submenu.
@@ -47,7 +53,8 @@ typedef struct SettingsBacklightData {
   char als_value_buffer[16]; // Buffer for ALS value display
 #endif
   char backlight_percent_buffer[16]; // Buffer for backlight percentage display
-  AppTimer *update_timer;            // Timer for live updating debug values
+  char intensity_buffer[8];
+  AppTimer *update_timer; // Timer for live updating debug values
 #ifdef CONFIG_ALS
   bool als_primed; // Whether we currently hold a pbl_als_prime() ref
 #endif
@@ -127,48 +134,59 @@ static void prv_text_size_menu_push(SettingsDisplayData *data) {
 }
 
 #ifdef CONFIG_BACKLIGHT
+//! A brightness set here applies again, whatever was chosen in the control center
+static void prv_use_auto_brightness(void) {
+  device_mode_set_setting(DeviceModeNormal, ModeSettingBrightness, ModeBrightnessAuto);
+}
+
 // Intensity Settings
 /////////////////////////////
 
-static const uint32_t s_intensity_values[] = {10, 25, 50, 100};
+static void prv_intensity_save(uint8_t intensity, [[maybe_unused]] bool is_auto) {
+  prv_use_auto_brightness();
+  backlight_set_intensity(intensity);
+  settings_menu_mark_dirty(SettingsMenuItemDisplay);
+}
 
-static const char *s_intensity_labels[] = {
-  pbl_i18n_noop("Low"), pbl_i18n_noop("Medium"), pbl_i18n_noop("High"), pbl_i18n_noop("Blinding")
+static const char *prv_intensity_title(void) {
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+  if (backlight_is_dynamic_intensity_enabled()) {
+    return pbl_i18n_noop("Max Intensity");
+  }
+#endif
+  return pbl_i18n_noop("Intensity");
+}
+
+static void prv_intensity_slider_push(SettingsBacklightData *data) {
+  static const BrightnessSliderConfig s_config = {.save = prv_intensity_save};
+  brightness_slider_push(pbl_i18n_get(prv_intensity_title(), data), nullptr,
+                         backlight_get_intensity(), false /* is_auto */, &s_config);
+}
+
+#ifdef CONFIG_SENSOR_ACCEL
+// The movement that wakes the backlight. Each mode has its own switch for it.
+static const char *s_wake_labels[] = {
+  [BacklightWakeGestureShake] = pbl_i18n_noop("Shake"),
+  [BacklightWakeGestureRaise] = pbl_i18n_noop("Raise"),
 };
 
-#define BACKLIGHT_SCALE_GRANULARITY 5
-// Normalize the result from light get brightness as it sometimes
-// will round down/up by a %
-static uint8_t prv_get_scaled_brightness(void) {
-  return BACKLIGHT_SCALE_GRANULARITY *
-         PBL_DIV_ROUND_UP(backlight_get_intensity(), BACKLIGHT_SCALE_GRANULARITY);
+static void prv_wake_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  backlight_set_wake_gesture((BacklightWakeGesture)selection);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
 }
 
-static int prv_intensity_get_selection_index() {
-  const uint8_t intensity = prv_get_scaled_brightness();
-  for (int i = 0; i < (int)PBL_ARRAY_SIZE(s_intensity_values); i++) {
-    if (s_intensity_values[i] == intensity) {
-      return i;
-    }
-  }
-  return 0;
-}
-
-static void prv_intensity_menu_select(OptionMenu *option_menu, int selection, void *context) {
-  backlight_set_intensity(s_intensity_values[selection]);
-  app_window_stack_remove(&option_menu->window, true /*animated*/);
-}
-
-static void prv_intensity_menu_push(SettingsBacklightData *data) {
-  const int index = prv_intensity_get_selection_index();
+static void prv_wake_menu_push(SettingsDisplayData *data) {
   const OptionMenuCallbacks callbacks = {
-    .select = prv_intensity_menu_select,
+    .select = prv_wake_menu_select,
   };
-  const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("INTENSITY"), pbl_i18n_noop("Intensity"));
-  settings_option_menu_push(title, OptionMenuContentType_SingleLine, index, &callbacks,
-                            PBL_ARRAY_SIZE(s_intensity_labels), true /* icons_enabled */,
-                            s_intensity_labels, data);
+  const char *title =
+      PBL_IF_RECT_ELSE(pbl_i18n_noop("WAKE GESTURE"), pbl_i18n_noop("Wake Gesture"));
+  settings_option_menu_push(title, OptionMenuContentType_SingleLine, backlight_get_wake_gesture(),
+                            &callbacks, PBL_ARRAY_SIZE(s_wake_labels), true /* icons_enabled */,
+                            s_wake_labels, data);
 }
+#endif
+
 #endif // CONFIG_BACKLIGHT
 
 #ifdef CONFIG_ORIENTATION_MANAGER
@@ -212,36 +230,34 @@ static void prv_display_orientation_menu_push(SettingsDisplayData *data) {
 // Timeout Settings
 /////////////////////////////
 
-static const uint32_t s_timeout_values[] = {3000, 5000, 8000};
-
-static const char *s_timeout_labels[] = {
+// Automatic: raise, motion and notifications
+static const uint32_t s_auto_timeout_values[] = {3000, 5000, 8000};
+static const char *s_auto_timeout_labels[] = {
   pbl_i18n_noop("3 Seconds"), pbl_i18n_noop("5 Seconds"), pbl_i18n_noop("8 Seconds")
 };
 
-static int prv_timeout_get_selection_index() {
-  uint32_t timeout_ms = backlight_get_timeout_ms();
-  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_timeout_values); i++) {
-    if (s_timeout_values[i] == timeout_ms) {
+static int prv_auto_timeout_get_selection_index() {
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_auto_timeout_values); i++) {
+    if (s_auto_timeout_values[i] == backlight_get_timeout_ms()) {
       return i;
     }
   }
   return 0;
 }
 
-static void prv_timeout_menu_select(OptionMenu *option_menu, int selection, void *context) {
-  backlight_set_timeout_ms(s_timeout_values[selection]);
+static void prv_auto_timeout_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  backlight_set_timeout_ms(s_auto_timeout_values[selection]);
   app_window_stack_remove(&option_menu->window, true /* animated */);
 }
 
-static void prv_timeout_menu_push(SettingsBacklightData *data) {
-  int index = prv_timeout_get_selection_index();
+static void prv_auto_timeout_menu_push(SettingsBacklightData *data) {
   const OptionMenuCallbacks callbacks = {
-    .select = prv_timeout_menu_select,
+    .select = prv_auto_timeout_menu_select,
   };
-  const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("TIMEOUT"), pbl_i18n_noop("Timeout"));
-  settings_option_menu_push(title, OptionMenuContentType_SingleLine, index, &callbacks,
-                            PBL_ARRAY_SIZE(s_timeout_labels), true /* icons_enabled */,
-                            s_timeout_labels, data);
+  const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("AUTO"), pbl_i18n_noop("Automatic"));
+  settings_option_menu_push(
+      title, OptionMenuContentType_SingleLine, prv_auto_timeout_get_selection_index(), &callbacks,
+      PBL_ARRAY_SIZE(s_auto_timeout_labels), true /* icons_enabled */, s_auto_timeout_labels, data);
 }
 
 // Touch Wake Settings
@@ -271,34 +287,6 @@ static void prv_touch_wake_menu_push(SettingsBacklightData *data) {
 }
 #endif
 
-// Dynamic Backlight Settings
-/////////////////////////////
-#ifdef CONFIG_DYNAMIC_BACKLIGHT
-static const char *s_dynamic_mode_labels[BacklightDynamicModeCount] = {
-  [BacklightDynamicMode_Off] = pbl_i18n_ctx_noop("DynBacklight", "Off"),
-  [BacklightDynamicMode_Bright] = pbl_i18n_noop("Bright"),
-  [BacklightDynamicMode_Standard] = pbl_i18n_noop("Standard"),
-  [BacklightDynamicMode_Dim] = pbl_i18n_noop("Dim"),
-};
-
-static void prv_dynamic_mode_menu_select(OptionMenu *option_menu, int selection, void *context) {
-  light_set_dynamic_mode((BacklightDynamicMode)selection);
-  app_window_stack_remove(&option_menu->window, true /* animated */);
-}
-
-static void prv_dynamic_mode_menu_push(SettingsBacklightData *data) {
-  const int index = (int)backlight_get_dynamic_mode();
-  const OptionMenuCallbacks callbacks = {
-    .select = prv_dynamic_mode_menu_select,
-  };
-  const char *title =
-      PBL_IF_RECT_ELSE(pbl_i18n_noop("DYNAMIC BACKLIGHT"), pbl_i18n_noop("Dynamic Backlight"));
-  settings_option_menu_push(title, OptionMenuContentType_SingleLine, index, &callbacks,
-                            PBL_ARRAY_SIZE(s_dynamic_mode_labels), true /* icons_enabled */,
-                            s_dynamic_mode_labels, data);
-}
-#endif
-
 // Backlight Preset Settings
 /////////////////////////////
 static const char *s_backlight_preset_labels[BacklightPresetCount] = {
@@ -309,10 +297,11 @@ static const char *s_backlight_preset_labels[BacklightPresetCount] = {
 };
 
 static void prv_preset_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  prv_use_auto_brightness();
   backlight_set_preset((BacklightPreset)selection);
   if (selection != BacklightPreset_Advanced) {
     // Briefly turn the light on so the user sees the new preset's brightness.
-    light_enable_interaction();
+    light_enable_interaction(true);
   }
   // Selecting (or leaving) Advanced adds/removes the Backlight Settings row.
   settings_menu_reload_data(SettingsMenuItemDisplay);
@@ -365,32 +354,26 @@ enum SettingsBacklightItem {
 #ifdef CONFIG_ALS
   SettingsBacklightAmbientSensor,
 #endif
-#ifdef CONFIG_DYNAMIC_BACKLIGHT
-  SettingsBacklightDynamicIntensity,
-#endif
   SettingsBacklightIntensity,
-#ifdef CONFIG_SENSOR_ACCEL
-  SettingsBacklightMotionWake,
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+  SettingsBacklightMaxScales,
 #endif
 #ifdef CONFIG_TOUCH
   SettingsBacklightTouchWake,
 #endif
-  SettingsBacklightTimeout,
+  SettingsBacklightAutoTimeout,
   NumSettingsBacklightItems
 };
 
 static bool prv_backlight_item_is_visible(uint16_t item) {
   switch (item) {
     case SettingsBacklightMode:
-    case SettingsBacklightTimeout:
+    case SettingsBacklightAutoTimeout:
       // Always shown, even when the backlight is off.
       return true;
-#ifdef CONFIG_TOUCH
-    // The wake-on-touch row is only relevant when global touch is enabled.
-    // It gets hidden dynamically (not just gated at compile time) so users
-    // don't see a dangling backlight option that can't do anything.
-    case SettingsBacklightTouchWake:
-      return backlight_is_enabled() && touch_is_globally_enabled();
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+    case SettingsBacklightMaxScales:
+      return backlight_is_enabled() && backlight_is_dynamic_intensity_enabled();
 #endif
     default:
       return backlight_is_enabled();
@@ -417,11 +400,6 @@ static void prv_backlight_select_click_cb(SettingsCallbacks *context, uint16_t r
     case SettingsBacklightMode:
       light_toggle_enabled();
       break;
-#ifdef CONFIG_SENSOR_ACCEL
-    case SettingsBacklightMotionWake:
-      backlight_set_motion_enabled(!backlight_is_motion_enabled());
-      break;
-#endif
 #ifdef CONFIG_TOUCH
     case SettingsBacklightTouchWake:
       prv_touch_wake_menu_push(data);
@@ -432,16 +410,17 @@ static void prv_backlight_select_click_cb(SettingsCallbacks *context, uint16_t r
       light_toggle_ambient_sensor_enabled();
       break;
 #endif
+    case SettingsBacklightIntensity:
+      prv_intensity_slider_push(data);
+      break;
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
-    case SettingsBacklightDynamicIntensity:
-      prv_dynamic_mode_menu_push(data);
+    case SettingsBacklightMaxScales:
+      backlight_set_max_scales(!backlight_max_scales());
+      light_enable_interaction(true);
       break;
 #endif
-    case SettingsBacklightIntensity:
-      prv_intensity_menu_push(data);
-      break;
-    case SettingsBacklightTimeout:
-      prv_timeout_menu_push(data);
+    case SettingsBacklightAutoTimeout:
+      prv_auto_timeout_menu_push(data);
       break;
     default:
       pbl_panic();
@@ -475,12 +454,6 @@ static void prv_backlight_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
         subtitle = pbl_i18n_ctx_noop("DeviceState", "Off");
       }
       break;
-#ifdef CONFIG_SENSOR_ACCEL
-    case SettingsBacklightMotionWake:
-      title = pbl_i18n_noop("Wake on motion");
-      subtitle = backlight_is_motion_enabled() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
-      break;
-#endif
 #ifdef CONFIG_TOUCH
     case SettingsBacklightTouchWake:
       title = pbl_i18n_noop("Wake on touch");
@@ -500,30 +473,28 @@ static void prv_backlight_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       }
       break;
 #endif
-#ifdef CONFIG_DYNAMIC_BACKLIGHT
-    case SettingsBacklightDynamicIntensity:
-      title = pbl_i18n_noop("Dynamic Backlight");
-      subtitle = s_dynamic_mode_labels[backlight_get_dynamic_mode()];
-      break;
-#endif
     case SettingsBacklightIntensity:
-#ifdef CONFIG_DYNAMIC_BACKLIGHT
-      title = backlight_is_dynamic_intensity_enabled() ? pbl_i18n_noop("Max Intensity")
-                                                       : pbl_i18n_noop("Intensity");
-#else
-      title = pbl_i18n_noop("Intensity");
-#endif
-      subtitle = s_intensity_labels[prv_intensity_get_selection_index()];
+      title = prv_intensity_title();
+      snprintf(data->intensity_buffer, sizeof(data->intensity_buffer), "%u%%",
+               brightness_slider_get_percent(backlight_get_intensity()));
+      subtitle = data->intensity_buffer;
       break;
-    case SettingsBacklightTimeout:
-      title = pbl_i18n_noop("Timeout");
-      subtitle = s_timeout_labels[prv_timeout_get_selection_index()];
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+    case SettingsBacklightMaxScales:
+      title = pbl_i18n_noop("Maximum Works As");
+      subtitle = auto_curve_get_max_name();
+      break;
+#endif
+    case SettingsBacklightAutoTimeout:
+      title = pbl_i18n_noop("Auto timeout");
+      subtitle = s_auto_timeout_labels[prv_auto_timeout_get_selection_index()];
       break;
     default:
       pbl_panic();
   }
-  menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, data), pbl_i18n_get(subtitle, data),
-                       nullptr);
+  // Some rows have no subtitle
+  menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, data),
+                       subtitle ? pbl_i18n_get(subtitle, data) : nullptr, nullptr);
 }
 
 static uint16_t prv_backlight_num_rows_cb(SettingsCallbacks *context) {
@@ -614,23 +585,112 @@ static void prv_backlight_submenu_push(void) {
 // Display top-level menu
 //////////////////////////////////////////////////////////////////////////////
 
+// Keyboard Settings
+/////////////////////////////
+static const char *s_keyboard_labels[KeyboardLayoutCount] = {
+  [KeyboardLayoutAlphabetical] = pbl_i18n_noop("Alphabetical"),
+  [KeyboardLayoutQwerty] = "QWERTY",
+  [KeyboardLayoutAzerty] = "AZERTY",
+};
+
+static void prv_keyboard_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  shell_prefs_set_keyboard_layout((KeyboardLayout)selection);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_keyboard_menu_push(SettingsDisplayData *data) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_keyboard_menu_select,
+  };
+  const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("KEYBOARD"), pbl_i18n_noop("Keyboard"));
+  settings_option_menu_push(
+      title, OptionMenuContentType_SingleLine, shell_prefs_get_keyboard_layout(), &callbacks,
+      PBL_ARRAY_SIZE(s_keyboard_labels), true /* icons_enabled */, s_keyboard_labels, data);
+}
+
+// Recent Apps Settings
+/////////////////////////////
+static const char *s_recent_apps_labels[RECENT_APPS_COUNT_MAX + 1] = {
+  pbl_i18n_noop("None"), "1", "2", "3", "4", "5", "6", "7", "8",
+};
+
+static void prv_recent_apps_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  shell_prefs_set_recent_apps_count((uint8_t)selection);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_recent_apps_menu_push(SettingsDisplayData *data) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_recent_apps_menu_select,
+  };
+  const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("RECENT APPS"), pbl_i18n_noop("Recent Apps"));
+  settings_option_menu_push(
+      title, OptionMenuContentType_SingleLine, shell_prefs_get_recent_apps_count(), &callbacks,
+      PBL_ARRAY_SIZE(s_recent_apps_labels), true /* icons_enabled */, s_recent_apps_labels, data);
+}
+
+#ifdef CONFIG_WATCHFACE_PREVIEWS
+/////////////////////////////
+// Watchface Menu Settings
+/////////////////////////////
+
+static const char *s_watchface_menu_labels[WatchfaceMenuStyleCount] = {
+  [WatchfaceMenuStyleList] = pbl_i18n_noop("List"),
+  [WatchfaceMenuStyleSmall] = pbl_i18n_noop("Small Preview"),
+  [WatchfaceMenuStyleFullScreen] = pbl_i18n_noop("Full Screen"),
+};
+
+static void prv_watchface_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  shell_prefs_set_watchface_menu_style((WatchfaceMenuStyle)selection);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_watchface_menu_push(SettingsDisplayData *data) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_watchface_menu_select,
+  };
+  const char *title =
+      PBL_IF_RECT_ELSE(pbl_i18n_noop("WATCHFACE MENU"), pbl_i18n_noop("Watchface Menu"));
+  settings_option_menu_push(title, OptionMenuContentType_SingleLine,
+                            shell_prefs_get_watchface_menu_style(), &callbacks,
+                            PBL_ARRAY_SIZE(s_watchface_menu_labels), true /* icons_enabled */,
+                            s_watchface_menu_labels, data);
+}
+#endif
+
 enum SettingsDisplayItem {
 #ifdef CONFIG_BACKLIGHT
   SettingsDisplayBacklight,
   SettingsDisplayBacklightSettings,
+#ifdef CONFIG_SENSOR_ACCEL
+  SettingsDisplayWake,
+  SettingsDisplayMotionTest,
+#endif
+#ifdef CONFIG_BACKLIGHT_HAS_COLOR
+  SettingsDisplayBacklightColor,
+#endif
 #endif
 #ifdef CONFIG_TOUCH
-  SettingsDisplayTouchNav,
   SettingsDisplayTouchNavMenus,
 #ifdef CONFIG_HAPTICS
   SettingsDisplayTouchHaptics,
 #endif
+  SettingsDisplayTouchNotifications,
+  SettingsDisplayCover,
 #endif
 #ifdef CONFIG_ORIENTATION_MANAGER
   SettingsDisplayOrientation,
 #endif
   SettingsDisplayTextSize,
   SettingsDisplayLanguage,
+  SettingsDisplayKeyboard,
+#ifdef CONFIG_MIC
+  SettingsDisplayKeyboardInApps,
+#endif
+  SettingsDisplayRecentApps,
+#ifdef CONFIG_WATCHFACE_PREVIEWS
+  SettingsDisplayWatchfaceMenu,
+#endif
 #ifdef CONFIG_APP_SCALING
   SettingsDisplayLegacyAppMode,
 #endif
@@ -644,19 +704,27 @@ static bool prv_display_item_is_visible(uint16_t item) {
   if (item == SettingsDisplayBacklightSettings) {
     return backlight_get_preset() == BacklightPreset_Advanced;
   }
+#ifdef CONFIG_SENSOR_ACCEL
+  if (item == SettingsDisplayWake || item == SettingsDisplayMotionTest) {
+    return backlight_is_enabled();
+  }
+#endif
 #endif
 #ifdef CONFIG_TOUCH
-  // The Touch Navigation row (native menu gestures) only has an effect while the master Touch
-  // switch is on.
-  if (item == SettingsDisplayTouchNavMenus) {
-    return touch_is_globally_enabled();
-  }
 #ifdef CONFIG_HAPTICS
-  // Touch haptics answer the menu gestures, so they need touch navigation too.
+  // Touch haptics answer the menu gestures
   if (item == SettingsDisplayTouchHaptics) {
-    return touch_is_globally_enabled() && touch_navigation_menu_is_enabled();
+    return touch_navigation_menu_is_enabled();
   }
 #endif
+  if (item == SettingsDisplayTouchNotifications) {
+    return touch_navigation_menu_is_enabled();
+  }
+#endif
+#ifdef CONFIG_MIC
+  if (item == SettingsDisplayKeyboardInApps) {
+    return TEXT_ENTRY_HAS_KEYBOARD;
+  }
 #endif
   return true;
 }
@@ -675,6 +743,31 @@ static uint16_t prv_display_item_from_row(uint16_t row) {
   pbl_panic();
 }
 
+static const char *prv_display_item_group(uint16_t item) {
+#ifdef CONFIG_ORIENTATION_MANAGER
+  if (item >= SettingsDisplayOrientation) {
+    return "";
+  }
+#endif
+  if (item >= SettingsDisplayTextSize) {
+    return "";
+  }
+#ifdef CONFIG_TOUCH
+  if (item >= SettingsDisplayTouchNavMenus) {
+    return pbl_i18n_noop("Touch");
+  }
+#endif
+  return pbl_i18n_noop("Light");
+}
+
+static const char *prv_display_get_header_cb(SettingsCallbacks *context, uint16_t row) {
+  const char *group = prv_display_item_group(prv_display_item_from_row(row));
+  if (row > 0 && strcmp(group, prv_display_item_group(prv_display_item_from_row(row - 1))) == 0) {
+    return nullptr;
+  }
+  return group;
+}
+
 static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row) {
   switch (prv_display_item_from_row(row)) {
 #ifdef CONFIG_BACKLIGHT
@@ -684,13 +777,21 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
     case SettingsDisplayBacklightSettings:
       prv_backlight_submenu_push();
       break;
+#ifdef CONFIG_SENSOR_ACCEL
+    case SettingsDisplayWake:
+      prv_wake_menu_push((SettingsDisplayData *)context);
+      break;
+    case SettingsDisplayMotionTest:
+      settings_motion_test_push();
+      break;
+#endif
+#ifdef CONFIG_BACKLIGHT_HAS_COLOR
+    case SettingsDisplayBacklightColor:
+      settings_backlight_color_push();
+      break;
+#endif
 #endif
 #ifdef CONFIG_TOUCH
-    case SettingsDisplayTouchNav:
-      // The master "Touch" row IS the global touch kill switch:
-      // off = sensor down, events dropped, nothing touch-driven anywhere.
-      touch_set_globally_enabled(!touch_is_globally_enabled());
-      break;
     case SettingsDisplayTouchNavMenus:
       touch_set_navigation_menu_enabled(!touch_navigation_menu_is_enabled());
       break;
@@ -699,6 +800,12 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
       touch_set_haptics_enabled(!touch_haptics_is_enabled());
       break;
 #endif
+    case SettingsDisplayTouchNotifications:
+      touch_set_navigation_notifications_enabled(!touch_navigation_notifications_is_enabled());
+      break;
+    case SettingsDisplayCover:
+      shell_prefs_set_cover_to_watchface(!shell_prefs_get_cover_to_watchface());
+      break;
 #endif
 #ifdef CONFIG_ORIENTATION_MANAGER
     case SettingsDisplayOrientation:
@@ -711,6 +818,22 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
     case SettingsDisplayLanguage:
       prv_language_menu_push((SettingsDisplayData *)context);
       break;
+    case SettingsDisplayKeyboard:
+      prv_keyboard_menu_push((SettingsDisplayData *)context);
+      break;
+#ifdef CONFIG_MIC
+    case SettingsDisplayKeyboardInApps:
+      shell_prefs_set_keyboard_in_apps(!shell_prefs_get_keyboard_in_apps());
+      break;
+#endif
+    case SettingsDisplayRecentApps:
+      prv_recent_apps_menu_push((SettingsDisplayData *)context);
+      break;
+#ifdef CONFIG_WATCHFACE_PREVIEWS
+    case SettingsDisplayWatchfaceMenu:
+      prv_watchface_menu_push((SettingsDisplayData *)context);
+      break;
+#endif
 #ifdef CONFIG_APP_SCALING
     case SettingsDisplayLegacyAppMode:
       prv_legacy_app_mode_menu_push((SettingsDisplayData *)context);
@@ -738,12 +861,22 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
     case SettingsDisplayBacklightSettings:
       title = pbl_i18n_noop("Backlight Settings");
       break;
+#ifdef CONFIG_SENSOR_ACCEL
+    case SettingsDisplayWake:
+      title = pbl_i18n_noop("Wake Gesture");
+      subtitle = s_wake_labels[backlight_get_wake_gesture()];
+      break;
+    case SettingsDisplayMotionTest:
+      title = pbl_i18n_noop("Motion Test");
+      break;
+#endif
+#ifdef CONFIG_BACKLIGHT_HAS_COLOR
+    case SettingsDisplayBacklightColor:
+      title = pbl_i18n_noop("Backlight Color");
+      break;
+#endif
 #endif
 #ifdef CONFIG_TOUCH
-    case SettingsDisplayTouchNav:
-      title = pbl_i18n_noop("Touch");
-      subtitle = touch_is_globally_enabled() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
-      break;
     case SettingsDisplayTouchNavMenus:
       title = pbl_i18n_noop("Touch Navigation");
       subtitle = touch_navigation_menu_is_enabled() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
@@ -754,6 +887,16 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       subtitle = touch_haptics_is_enabled() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
       break;
 #endif
+    case SettingsDisplayTouchNotifications:
+      title = pbl_i18n_noop("Touch on Notifications");
+      subtitle =
+          touch_navigation_notifications_is_enabled() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
+      break;
+    case SettingsDisplayCover:
+      title = pbl_i18n_noop("Hand Cover");
+      subtitle = shell_prefs_get_cover_to_watchface() ? pbl_i18n_noop("Go to Watchface")
+                                                      : pbl_i18n_noop("Light Off");
+      break;
 #endif
 #ifdef CONFIG_ORIENTATION_MANAGER
     case SettingsDisplayOrientation:
@@ -773,6 +916,28 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       title = pbl_i18n_noop("Language");
       subtitle = pbl_i18n_get_lang_name();
       break;
+    case SettingsDisplayKeyboard:
+      title = pbl_i18n_noop("Keyboard");
+      subtitle = s_keyboard_labels[shell_prefs_get_keyboard_layout()];
+      break;
+#ifdef CONFIG_MIC
+    case SettingsDisplayKeyboardInApps:
+      /// Offer the keyboard when an app asks for dictation
+      title = pbl_i18n_noop("Keyboard in Apps");
+      subtitle = shell_prefs_get_keyboard_in_apps() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
+      break;
+#endif
+    case SettingsDisplayRecentApps:
+      title = pbl_i18n_noop("Recent Apps");
+      subtitle = s_recent_apps_labels[shell_prefs_get_recent_apps_count()];
+      break;
+#ifdef CONFIG_WATCHFACE_PREVIEWS
+    case SettingsDisplayWatchfaceMenu:
+      /// Settings item: how the menu that changes the watchface shows them
+      title = pbl_i18n_noop("Watchface Menu");
+      subtitle = s_watchface_menu_labels[shell_prefs_get_watchface_menu_style()];
+      break;
+#endif
 #ifdef CONFIG_APP_SCALING
     case SettingsDisplayLegacyAppMode:
       title = pbl_i18n_noop("Legacy Apps");
@@ -782,8 +947,9 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
     default:
       pbl_panic();
   }
-  menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, data), pbl_i18n_get(subtitle, data),
-                       nullptr);
+  // Some rows have no subtitle
+  menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, data),
+                       subtitle ? pbl_i18n_get(subtitle, data) : nullptr, nullptr);
 }
 
 static uint16_t prv_display_num_rows_cb(SettingsCallbacks *context) {
@@ -811,6 +977,7 @@ static Window *prv_init(void) {
     .draw_row = prv_display_draw_row_cb,
     .select_click = prv_display_select_click_cb,
     .num_rows = prv_display_num_rows_cb,
+    .get_header = prv_display_get_header_cb,
   };
 
   return settings_window_create(SettingsMenuItemDisplay, &data->callbacks);

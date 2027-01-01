@@ -23,25 +23,31 @@
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/ui/action_bar_layer.h>
 #include <pebble/applib/ui/status_bar_layer.h>
+#include <pebble/applib/ui/vibes_private.h>
 #include <pebble/core/event_loop.h>
 #include <pebble/graphics/fonts/fonts.h>
 #include <pebble/graphics/ui/action_bar_layer.h>
 #include <pebble/graphics/ui/action_bar_layer_private.h>
+#include <pebble/graphics/ui/inverter_layer.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/graphics/ui/window_stack.h>
+#include <pebble/popups/info_popup.h>
 #include <pebble/popups/notifications/notifications_presented_list.h>
 #include <pebble/popups/phone_ui.h>
 #include <pebble/services/blob_db/ios_notif_pref_db.h>
 #include <pebble/services/evented_timer.h>
 #include <pebble/services/light.h>
+#include <pebble/services/lock.h>
 #include <pebble/services/notifications/alerts.h>
 #include <pebble/services/notifications/notification_constants.h>
 #include <pebble/services/phone_call.h>
+#include <pebble/services/speaker/alert_sound.h>
 #include <pebble/services/timeline/timeline.h>
 #include <pebble/services/timeline/timeline_actions.h>
 #include <pebble/services/timeline/timeline_resources.h>
 #include <pebble/services/vibes/vibe_client.h>
 #include <pebble/services/vibes/vibe_score.h>
+#include <pebble/services/wrist_flick.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/kino/layer.h>
 #include <pebble/ui/kino/reel/morph_square.h>
@@ -63,7 +69,8 @@
 #define MISSED_CALL_DELAY_MS   180000
 // Phones stop ringing well within this window (carriers give up after at most
 // ~60s). Past it, assume we missed the call-ended event and stop vibing.
-#define MAX_RING_DURATION_S 90
+#define MAX_RING_DURATION_S            90
+#define RING_INTERVAL_WITHOUT_VIBES_MS 3000
 
 #define NAME_BUFFER_LENGTH        32
 #define CALL_STATUS_BUFFER_LENGTH 32
@@ -139,6 +146,8 @@ typedef struct {
   Animation *call_status_animation;
 
   ActionBarLayer action_bar;
+
+  InverterLayer dark_mode_inverter;
   Layer core_ui_container;
   TextLayer caller_id_text_layer;
   TextLayer call_status_text_layer;
@@ -169,6 +178,7 @@ typedef struct {
   VibeScore *vibe_score;
   struct pbl_wallclock_work ring_timer;
   time_t ring_start_time;
+  bool ringing;
   bool show_ongoing_call_ui;
 
   // Incoming call reply data
@@ -477,27 +487,30 @@ static void prv_ring(struct pbl_work *work) {
     pbl_wallclock_work_stop(&s_phone_ui_data->ring_timer);
     return;
   }
-  if (alerts_should_vibrate_for_type(AlertPhoneCall)) {
-    if (!s_phone_ui_data->vibe_score) {
-      return;
-    }
+#ifdef CONFIG_SPEAKER
+  if (alerts_should_sound_for_type(AlertPhoneCall)) {
+    alert_sound_play_ring();
+  }
+#endif
+  if (s_phone_ui_data->vibe_score && alerts_should_vibrate_for_type(AlertPhoneCall)) {
     vibe_score_do_vibe(s_phone_ui_data->vibe_score);
   }
   if (alerts_should_enable_backlight_for_type(AlertPhoneCall)) {
-    light_enable_interaction();
+    light_enable_alert();
   }
 }
 
 static void prv_start_ringing(void) {
   alerts_incoming_alert_analytics();
   s_phone_ui_data->ring_start_time = pbl_realtime();
+  s_phone_ui_data->ringing = true;
   unsigned int vibe_repeat_interval_sec;
   s_phone_ui_data->vibe_score = vibe_client_get_score(VibeClient_PhoneCalls);
-  if (!s_phone_ui_data->vibe_score) {
-    return;
+  unsigned int vibe_interval_ms = RING_INTERVAL_WITHOUT_VIBES_MS;
+  if (s_phone_ui_data->vibe_score) {
+    vibe_interval_ms = vibe_score_get_duration_ms(s_phone_ui_data->vibe_score) +
+                       vibe_score_get_repeat_delay_ms(s_phone_ui_data->vibe_score);
   }
-  unsigned int vibe_interval_ms = vibe_score_get_duration_ms(s_phone_ui_data->vibe_score) +
-                                  vibe_score_get_repeat_delay_ms(s_phone_ui_data->vibe_score);
   vibe_repeat_interval_sec = PBL_MAX(PBL_DIV_ROUND_UP(vibe_interval_ms, PBL_MSEC_PER_SEC), 1U);
   prv_ring(nullptr);
   pbl_wallclock_work_start(&pbl_sys_workq_high, &s_phone_ui_data->ring_timer, 1,
@@ -505,12 +518,28 @@ static void prv_start_ringing(void) {
 }
 
 static void prv_stop_ringing(void) {
+  s_phone_ui_data->ringing = false;
   pbl_wallclock_work_stop(&s_phone_ui_data->ring_timer);
   if (s_phone_ui_data->vibe_score) {
     vibe_score_destroy(s_phone_ui_data->vibe_score);
     s_phone_ui_data->vibe_score = nullptr;
   }
   vibes_cancel();
+}
+
+//! Silences the call first, which can still be answered, then closes the window like Back
+static void prv_wrist_flick_handler(void) {
+  if (s_phone_ui_data == nullptr) {
+    return;
+  }
+  if (s_phone_ui_data->ringing) {
+    prv_stop_ringing();
+    info_popup_show("Call silenced", "by wrist flick");
+  } else {
+    prv_window_pop();
+    info_popup_show("Call closed", "by wrist flick");
+  }
+  vibes_play_effect(VibeEffect_Click);
 }
 
 //! Call duration related functions
@@ -654,6 +683,7 @@ static void prv_open_reply_action_menu(void *unused) {
 
 //! Action bar click handlers
 static void prv_answer_click_handler(ClickRecognizerRef recognizer, void *unused) {
+  wrist_flick_stop(prv_wrist_flick_handler);
   prv_stop_ringing();
   phone_call_answer();
 
@@ -674,6 +704,7 @@ static void prv_answer_click_handler(ClickRecognizerRef recognizer, void *unused
 }
 
 static void prv_decline_call(void) {
+  wrist_flick_stop(prv_wrist_flick_handler);
   prv_stop_ringing();
   phone_call_decline();
 
@@ -922,6 +953,8 @@ static void prv_phone_ui_deinit(void) {
     return;
   }
 
+  wrist_flick_stop(prv_wrist_flick_handler);
+
   kino_layer_pause(&s_phone_ui_data->icon_layer);
   kino_layer_deinit(&s_phone_ui_data->icon_layer);
   // The reels will destroy intermediate images, but not the one currently on screen
@@ -1102,6 +1135,11 @@ static void prv_phone_ui_init(void) {
   // Shrink the bounds but not the frame size to allow for centering when action bar removed
   s_phone_ui_data->call_status_text_layer.layer.bounds.size.w = text_bounds_w;
 
+  // On the window, since the container shifts when the action bar leaves. The action bar is added
+  // above this, so it stays black
+  inverter_layer_init_bw_dark_mode(&s_phone_ui_data->dark_mode_inverter, &window->layer.bounds);
+  layer_add_child(&window->layer, &s_phone_ui_data->dark_mode_inverter.layer);
+
   // Action bar
   action_bar_layer_init(&s_phone_ui_data->action_bar);
   action_bar_layer_add_to_window(&s_phone_ui_data->action_bar, window);
@@ -1122,7 +1160,8 @@ static bool prv_check_popups_are_blocked(void) {
 //!
 void phone_ui_handle_incoming_call(PebblePhoneCaller *caller, bool show_ongoing_call_ui,
                                    PhoneCallSource source) {
-  if (prv_check_popups_are_blocked()) {
+  // Without this window, the later events of the call do nothing
+  if (prv_check_popups_are_blocked() || lock_service_is_locked()) {
     return;
   }
 
@@ -1152,9 +1191,14 @@ void phone_ui_handle_incoming_call(PebblePhoneCaller *caller, bool show_ongoing_
   prv_action_bar_setup(actions);
 
   prv_start_ringing();
+  wrist_flick_start(prv_wrist_flick_handler);
 }
 
 void phone_ui_handle_outgoing_call(PebblePhoneCaller *caller) {
+  if (lock_service_is_locked()) {
+    return;
+  }
+
   if (s_phone_ui_data) {
     // In this case we are waiting to pop the window and a new event has come in.
     // Pop it immediately and then set up for the new event
@@ -1195,6 +1239,7 @@ void phone_ui_handle_call_start(bool can_decline) {
     return;
   }
 
+  wrist_flick_stop(prv_wrist_flick_handler);
   prv_stop_ringing();
 
 #if PBL_RECT
@@ -1219,6 +1264,7 @@ void phone_ui_handle_call_end(bool call_accepted, bool disconnected) {
     return;
   }
 
+  wrist_flick_stop(prv_wrist_flick_handler);
   prv_stop_ringing();
 
   prv_stop_call_duration_timer();

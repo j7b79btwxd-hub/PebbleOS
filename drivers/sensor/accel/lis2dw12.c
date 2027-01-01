@@ -801,6 +801,12 @@ static void prv_int1_wdt_cb(struct pbl_work *work) {
   prv_queue_work(prv_stall_check_work_cb);
 }
 
+static void prv_int1_recheck_cb(struct pbl_work *work) {
+  if (s_dev->state->shake_detection_enabled && pbl_gpio_get(&s_dev->int1_in)) {
+    prv_queue_work(prv_lis2dw12_int1_work_handler);
+  }
+}
+
 // Wake-up threshold steps of a 64th of the full scale, 1 mg being 196133/20000 mm/s2
 #define LIS2DW12_WK_THS_STEP_DEN (64 * 20000)
 
@@ -939,6 +945,7 @@ static int prv_init(const struct pbl_sensor *sensor) {
       prv_wk_ths_mm_s2(CONFIG_SENSOR_ACCEL_LIS2DW12_WK_THS_DEFAULT, LIS2DW12_RANGE_DEFAULT);
 
   pbl_wallclock_work_init(&s_dev->state->int1_wdt_timer, prv_int1_wdt_cb);
+  pbl_delayed_work_init(&s_dev->state->int1_recheck_work, prv_int1_recheck_cb);
 
   if (s_dev->int1.intc == nullptr) {
     return 0;
@@ -1115,6 +1122,17 @@ static int prv_read(const struct pbl_sensor *sensor, enum pbl_sensor_type type,
     return 0;
   }
 
+  // Sampling without the FIFO: the registers hold the last sample, and a mode change could look
+  // like a shake
+  if (s_dev->state->req_interval_us > 0U) {
+    if (!prv_lis2dw12_read(LIS2DW12_OUT_X_L, raw, LIS2DW12_SAMPLE_SIZE_BYTES)) {
+      PBL_LOG_ERR("Failed to read sample");
+      return -EIO;
+    }
+    frame->timestamp_us = pbl_uptime_us();
+    return 0;
+  }
+
   // Save CTRL1
   ret = prv_lis2dw12_read(LIS2DW12_CTRL1, &ctrl1_bck, 1);
   if (!ret) {
@@ -1230,6 +1248,12 @@ static int prv_set_shake_threshold(int32_t *mm_s2) {
 
   state->wk_ths_mm_s2 = req;
   *mm_s2 = prv_wk_ths_mm_s2(state->wk_ths_curr, state->range);
+
+  // A wake-up latched at the old threshold hides the next one: clear it after a sample
+  if (state->shake_detection_enabled && pbl_gpio_get(&s_dev->int1_in)) {
+    pbl_delayed_work_reschedule(&pbl_sys_workq_high, &state->int1_recheck_work,
+                                PBL_MSEC(PBL_DIV_ROUND_UP(state->sampling_interval_us, 1000UL)));
+  }
 
   PBL_LOG_DBG("Configured shake threshold to %" PRId32 " mm/s2 (%" PRIu8 ")", *mm_s2,
               state->wk_ths_curr);

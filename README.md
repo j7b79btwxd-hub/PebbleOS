@@ -243,9 +243,9 @@ Recent apps and watchface previews mostly use storage. We expect them to have li
 There is no ready-made firmware to download yet, so you have to build it.
 
 > [!NOTE]
-> The new features are not in the `main` branch yet. They are in the [open pull requests](https://github.com/j7b79btwxd-hub/PebbleOS/pulls), which build on each other.
+> The new features are not in the `main` branch yet. They are in the [open pull requests](https://github.com/j7b79btwxd-hub/PebbleOS/pulls), which are numbered and build on each other. The branch `clean/16-readme` has all of them.
 
-1. Follow the [getting started guide](docs/getting_started/index.md) of PebbleOS, but clone this repository and check out the branch that you want to try.
+1. Follow the [getting started guide](docs/getting_started/index.md) of PebbleOS, but clone this repository and check out the branch `clean/16-readme`.
 2. Try it in the emulator first, with the screen of a Round 2:
 
    ```shell

@@ -3,13 +3,18 @@
 
 #include "settings.h"
 
+#include "modes.h"
+#include "place.h"
+
 #include <pbl/i18n/i18n.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/util/size.h>
 
 #include <pebble/applib/app.h>
+#include <pebble/applib/app_launch_reason.h>
 #include <pebble/applib/app_malloc.h>
 #include <pebble/apps/system/settings/menu.h>
+#include <pebble/process_management/process_manager.h>
 #include <pebble/shell/normal/app_idle_timeout.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/app_window_stack.h>
@@ -30,10 +35,10 @@
 static const uint32_t SETTINGS_MENU_ICON_RESOURCES[SettingsMenuItem_Count] = {
   [SettingsMenuItemBluetooth] = RESOURCE_ID_SETTINGS_MENU_ICON_BLUETOOTH,
   [SettingsMenuItemNotifications] = RESOURCE_ID_SETTINGS_MENU_ICON_NOTIFICATIONS,
-#if defined(CONFIG_HAPTICS) || defined(CONFIG_SPEAKER)
+#ifdef CONFIG_HAPTICS
   [SettingsMenuItemVibrations] = RESOURCE_ID_SETTINGS_MENU_ICON_VIBRATIONS,
 #endif
-  [SettingsMenuItemQuietTime] = RESOURCE_ID_SETTINGS_MENU_ICON_QUIET_TIME,
+  [SettingsMenuItemModes] = RESOURCE_ID_SETTINGS_MENU_ICON_QUIET_TIME,
   [SettingsMenuItemTimeline] = RESOURCE_ID_SETTINGS_MENU_ICON_TIMELINE,
   [SettingsMenuItemQuickLaunch] = RESOURCE_ID_SETTINGS_MENU_ICON_QUICK_LAUNCH,
   [SettingsMenuItemDateTime] = RESOURCE_ID_SETTINGS_MENU_ICON_DATE_TIME,
@@ -41,6 +46,12 @@ static const uint32_t SETTINGS_MENU_ICON_RESOURCES[SettingsMenuItem_Count] = {
   [SettingsMenuItemHealth] = RESOURCE_ID_SETTINGS_MENU_ICON_HEALTH,
   [SettingsMenuItemThemes] = RESOURCE_ID_SETTINGS_MENU_ICON_THEMES,
   [SettingsMenuItemActivity] = RESOURCE_ID_SETTINGS_MENU_ICON_BACKGROUND_APP,
+#ifdef CONFIG_SERVICE_LOCK
+  [SettingsMenuItemPasscode] = RESOURCE_ID_SETTINGS_MENU_ICON_SYSTEM,
+#endif
+#ifdef CONFIG_SETTINGS_EXPERIMENTAL
+  [SettingsMenuItemExperimental] = RESOURCE_ID_SETTINGS_MENU_ICON_SYSTEM,
+#endif
   [SettingsMenuItemSystem] = RESOURCE_ID_SETTINGS_MENU_ICON_SYSTEM,
 };
 #endif
@@ -97,7 +108,17 @@ static void prv_draw_row_callback(GContext *ctx, const Layer *cell_layer, MenuIn
 }
 
 static void prv_select_callback(MenuLayer *menu_layer, MenuIndex *cell_index, void *context) {
+  settings_place_set_page(cell_index->row);
   settings_menu_push(cell_index->row);
+}
+
+static void prv_selection_changed_callback(MenuLayer *menu_layer, MenuIndex new_index,
+                                           MenuIndex old_index, void *context) {
+  const SettingsAppData *data = context;
+  // The selection can still be moving when a page opens
+  if (app_window_stack_get_top_window() == &data->window) {
+    settings_place_set_menu(new_index.row);
+  }
 }
 
 static int16_t prv_get_cell_height_callback(MenuLayer *menu_layer, MenuIndex *cell_index,
@@ -150,6 +171,7 @@ static void prv_window_load(Window *window) {
                              .get_cell_height = prv_get_cell_height_callback,
                              .draw_row = prv_draw_row_callback,
                              .select_click = prv_select_callback,
+                             .selection_changed = prv_selection_changed_callback,
                              .get_separator_height = prv_get_separator_height_callback
                            });
   menu_layer_set_click_config_onto_window(menu_layer, &data->window);
@@ -158,6 +180,8 @@ static void prv_window_load(Window *window) {
       menu_layer, shell_prefs_get_menu_scroll_vibe_behavior() == MenuScrollVibeOnWrapAround);
   menu_layer_set_scroll_vibe_on_blocked(
       menu_layer, shell_prefs_get_menu_scroll_vibe_behavior() == MenuScrollVibeOnLocked);
+  menu_layer_set_selected_index(menu_layer, MenuIndex(0, settings_place_get_launch().menu_row),
+                                MenuRowAlignCenter, false /* animated */);
 
   layer_add_child(&data->window.layer, menu_layer_get_layer(menu_layer));
 
@@ -187,6 +211,11 @@ static void prv_window_unload(Window *window) {
   app_free(data);
 }
 
+static void prv_window_appear(Window *window) {
+  SettingsAppData *data = window_get_user_data(window);
+  settings_place_set_menu(menu_layer_get_selected_index(&data->menu_layer).row);
+}
+
 static void handle_init(void) {
   SettingsAppData *data = app_zalloc_check(sizeof(SettingsAppData));
 
@@ -195,9 +224,28 @@ static void handle_init(void) {
   window_set_user_data(window, data);
   window_set_window_handlers(window, &(WindowHandlers){
                                        .load = prv_window_load,
+                                       .appear = prv_window_appear,
                                        .unload = prv_window_unload,
                                      });
-  app_window_stack_push(window, true);
+  if (app_launch_reason() == APP_LAUNCH_SYSTEM) {
+    const uintptr_t args = (uintptr_t)process_manager_get_current_process_args();
+    if (args >= 1 && args <= DeviceModeCount) {
+      const bool animated = false;
+      app_window_stack_push(window, animated);
+      menu_layer_set_selected_index(&data->menu_layer, MenuIndex(0, SettingsMenuItemModes),
+                                    MenuRowAlignCenter, animated);
+      settings_place_set_page(SettingsMenuItemModes);
+      settings_menu_push_at_row(SettingsMenuItemModes, (uint16_t)(args - 1));
+      settings_modes_push_page((DeviceMode)(args - 1));
+      return;
+    }
+  }
+  const SettingsPlace place = settings_place_get_launch();
+  app_window_stack_push(window, !place.in_page);
+  if (place.in_page) {
+    settings_place_set_page(place.menu_row);
+    settings_menu_push_at_row(place.menu_row, place.page_row);
+  }
 }
 
 static void handle_deinit(void) {

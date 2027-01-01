@@ -79,7 +79,7 @@
 #define PRINT_TICKS_PER_STEP (4)
 #define PAGE_DOT_RADIUS      (2)
 #define PAGE_DOT_SPACING     (9)
-#define MAX_NUM_PAGES        (4)
+#define MAX_NUM_PAGES        (5)
 
 //! How a zone row is laid out: its label and value on one line, its bar below them
 typedef struct ZoneRowStyle {
@@ -95,6 +95,7 @@ typedef enum HealthDetailPage {
   HealthDetailPage_Chart,
   HealthDetailPage_Summary,
   HealthDetailPage_Zones,
+  HealthDetailPage_Extra,
 } HealthDetailPage;
 
 typedef struct HealthDetailPages {
@@ -342,6 +343,9 @@ static HealthDetailPages prv_get_pages(const HealthDetailCard *detail_card) {
   }
   if (has_zones) {
     pages.pages[pages.count++] = HealthDetailPage_Zones;
+  }
+  if (detail_card->extra_page.draw) {
+    pages.pages[pages.count++] = HealthDetailPage_Extra;
   }
   if (pages.count == 0) {
     pages.pages[pages.count++] = HealthDetailPage_Summary;
@@ -619,6 +623,13 @@ static void prv_draw_page(HealthDetailCard *detail_card, GContext *ctx,
     case HealthDetailPage_Zones:
       prv_draw_zones_page(detail_card, ctx, page, pages->zones_captioned);
       break;
+    case HealthDetailPage_Extra: {
+      const int16_t page_h = prv_page_height(detail_card);
+      const GRect page_rect =
+          GRect(0, page * page_h, detail_card->window.layer.bounds.size.w, page_h);
+      detail_card->extra_page.draw(ctx, &page_rect, detail_card->extra_page.context);
+      break;
+    }
   }
 }
 
@@ -859,6 +870,9 @@ static void prv_configure(HealthDetailCard *detail_card, const HealthDetailCardC
   if (config->header) {
     detail_card->header = *config->header;
   }
+  if (config->extra_page) {
+    detail_card->extra_page = *config->extra_page;
+  }
   if (config->data) {
     detail_card->data = config->data;
   }
@@ -886,6 +900,8 @@ HealthDetailCard *health_detail_card_create(const HealthDetailCardConfig *config
   layer_init(&detail_card->page_dots_layer, &window_frame);
   layer_set_update_proc(&detail_card->page_dots_layer, prv_page_dots_update_proc);
   layer_add_child(&detail_card->window.layer, &detail_card->page_dots_layer);
+  inverter_layer_init_bw_dark_mode(&detail_card->dark_mode_inverter, &window_frame);
+  layer_add_child(&detail_card->window.layer, &detail_card->dark_mode_inverter.layer);
   detail_card->icon_crown = gdraw_command_image_create_with_resource(RESOURCE_ID_HEALTH_APP_CROWN);
 #ifdef HEALTH_DETAIL_LARGE
   detail_card->heading_label_font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);

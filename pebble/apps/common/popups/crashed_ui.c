@@ -11,6 +11,7 @@
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/worker_manager.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/ui/dialogs/actionable_dialog.h>
 #include <pebble/ui/dialogs/dialog.h>
@@ -68,7 +69,7 @@ static void prv_configure_crash_dialog(Dialog *dialog, const char *crash_reason)
   dialog_set_text(dialog, pbl_i18n_get(crash_reason, dialog));
   pbl_i18n_free(crash_reason, dialog);
   dialog_set_icon(dialog, RESOURCE_ID_GENERIC_WARNING_TINY);
-  dialog_set_vibe(dialog, true);
+  dialog_set_vibe(dialog, device_mode_get_current_setting(ModeSettingAppVibration));
 }
 
 //! Construct a worker crash reason string
@@ -131,7 +132,7 @@ static void prv_push_worker_crash_dialog(void *context) {
   actionable_dialog_push(data->actionable_dialog,
                          modal_manager_get_window_stack(ModalPriorityAlert));
 
-  light_enable_interaction();
+  light_enable_interaction(false);
 }
 
 void crashed_ui_show_worker_crash(const AppInstallId install_id) {
@@ -153,7 +154,7 @@ static void prv_push_reset_dialog(void *context) {
   expandable_dialog_show_action_bar(expandable_dialog, false);
   expandable_dialog_push(expandable_dialog, modal_manager_get_window_stack(ModalPriorityAlert));
 
-  light_enable_interaction();
+  light_enable_interaction(false);
 }
 
 void crashed_ui_show_forced_core_dump(void) {

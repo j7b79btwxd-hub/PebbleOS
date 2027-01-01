@@ -11,6 +11,7 @@
 #include <apps/normal/system/health/sleep_detail_card.h>
 #include <pebble/applib/graphics/context.h>
 #include <pebble/applib/graphics/framebuffer.h>
+#include <pebble/shell/system_theme.h>
 
 // Setup and Teardown
 ////////////////////////////////////
@@ -73,6 +74,17 @@ PBL_TEST(health_sleep_detail_card, render_sleep_session) {
   HealthData health_data = {
     .sleep_start = (23 * PBL_SEC_PER_HOUR) + (3 * PBL_SEC_PER_MIN),
     .sleep_end = (7 * PBL_SEC_PER_HOUR) + (45 * PBL_SEC_PER_MIN),
+  };
+
+  prv_create_card_and_render(&health_data);
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
+}
+
+PBL_TEST(health_sleep_detail_card, render_sleep_latency) {
+  HealthData health_data = {
+    .sleep_start = (23 * PBL_SEC_PER_HOUR) + (3 * PBL_SEC_PER_MIN),
+    .sleep_end = (7 * PBL_SEC_PER_HOUR) + (45 * PBL_SEC_PER_MIN),
+    .sleep_latency = PBL_SEC_PER_HOUR + (22 * PBL_SEC_PER_MIN),
   };
 
   prv_create_card_and_render(&health_data);
@@ -185,4 +197,14 @@ PBL_TEST(health_sleep_detail_card, render_sleep_stages) {
 
   prv_create_card_and_render(&health_data);
   pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
+}
+
+// Black-and-white screens are drawn light and inverted as a whole
+PBL_TEST(health_sleep_detail_card, bw_dark_mode) {
+#if PBL_BW
+  system_theme_set_dark_mode(true);
+  prv_create_card_and_render(&(HealthData){});
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
+  system_theme_set_dark_mode(false);
+#endif
 }

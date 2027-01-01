@@ -8,6 +8,13 @@ config SERVICE_TICK_TIMER
 
 if SERVICE_TICK_TIMER
 
+config SERVICE_TICK_TIMER_IDLE
+    bool "Slower ticks while the watchface is not looked at"
+    depends on SHELL_NORMAL
+    help
+      Watchfaces that show seconds get fewer ticks, every 15 seconds by
+      default, while the watch is not in use and probably out of view.
+
 module = SERVICE_TICK_TIMER
 module-str = Tick timer
 source "subsys/logging/Kconfig.template.log_level"
