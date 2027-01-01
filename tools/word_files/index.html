@@ -42,6 +42,9 @@ aside{position:sticky;top:20px}
 .lcd{background:#fff;color:#000;border-radius:16px;padding:12px;color-scheme:light}
 #text{min-height:76px;max-height:104px;overflow:auto;font-size:21px;line-height:1.25;font-weight:600;border-bottom:3px solid #000;padding:2px 4px 6px;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text}
 #text u{text-decoration-color:var(--hot);text-decoration-thickness:3px;text-underline-offset:3px}#text i{font-style:normal;color:#767676}#text b{border-right:2px solid var(--hot);margin-left:1px}
+#text button{all:unset;cursor:pointer}#text button:focus-visible{outline:3px solid var(--hot)}#text sup{color:#c43100;font-size:13px;font-weight:800;margin-left:3px;line-height:1}
+#list,.keys{margin-top:8px}#list{height:199px;overflow-y:auto;display:grid;gap:4px;align-content:start}#list button{justify-content:flex-start;background:#eee;color:#000;border:0;border-radius:9px;padding:4px 14px;font-weight:500;font-size:18px}#list [aria-pressed=true]{background:var(--hot);font-weight:700}
+[hidden]{display:none!important}
 #sug{display:flex;gap:6px;height:44px;overflow-x:auto;margin:8px 0;scrollbar-width:none}
 #sug button{flex:none;background:#eee;color:#000;border:0;border-radius:8px;padding:4px 12px;min-height:44px;font-weight:500}#sug [aria-pressed=true]{background:var(--hot);font-weight:700}
 .keys{display:grid;gap:5px}.keys div{display:flex;gap:4px;justify-content:center}
@@ -103,11 +106,11 @@ footer{color:var(--soft);font-size:14px;border-top:1px solid var(--line)}a{color
 <section class="band test" style="margin:0"><div class="in">
 <div><h2>Typing test</h2><div class="pre" id="layouts"></div>
 <div class="watch"><div class="lcd"><div id="text" tabindex="0" role="textbox" aria-multiline="true" aria-label="Typing test"></div>
-<div id="sug" role="group" aria-label="Suggestions"></div><div class="keys" id="keys"></div></div></div></div>
+<div id="sug" role="group" aria-label="Suggestions"></div><div id="list" role="group" aria-label="Possible words" hidden></div><div class="keys" id="keys"></div></div></div></div>
 <div><p id="trace" role="status"></p>
-<dl><dt>Space</dt><dd>Writes the orange word. With letters, this also adds the accents.</dd>
+<dl><dt>Space</dt><dd>Writes the word you see. With letters, it writes the orange one, which adds the accents.</dd>
 <dt>Next</dt><dd>Moves to the next suggestion.</dd>
-<dt>Tap a word</dt><dd>Writes it at once.</dd>
+<dt>Tap the word</dt><dd>On T9, the small number counts the possible words. Tapping the word lists them, the most likely first. If there is only one, the tap writes it.</dd>
 <dt>Punctuation</dt><dd>Ends the word too. On T9, press 1 again for the next sign.</dd>
 <dt>Delete</dt><dd>Right after a space, goes back into the word. If accents were added, it brings back what you typed.</dd></dl>
 <p class="hint">Suggestions are read from the generated file, the way the watch would. You can also click the text and use your own keyboard, with the right arrow for Next.</p>
@@ -330,8 +333,9 @@ const Core = (() => {
       while (lo < hi) { const mid = (lo + hi) >> 1; if (this.from(mid, 1).next().value.key < key) lo = mid + 1; else hi = mid; }
       for (const w of this.from(Math.max(0, lo - 1))) { if (w.key.startsWith(key)) yield w; else if (w.key > key) return; }
     }
+    // Stops early, as a short start can have thousands of words
+    matches(key, max) { let n = 0; for (const _ of this.range(key)) if (++n > max) break; return n; }
     suggest(typed, n = 8) {
-      this.cost = 0;
       const num = /^[2-9]+$/.test(typed), s = num ? typed : fold(clean(typed)) || '';
       if (!s) return {words: [], fix: null};
       const depth = num ? this.dDepth : this.lDepth, hits = w => (num ? w.key : w.letters).startsWith(s);
@@ -432,17 +436,18 @@ const Core = (() => {
     } catch (e) {
       $('size').textContent = 'No file yet'; $('share').textContent = ''; $('stats').textContent = ''; $('msg').className = 'err'; $('msg').textContent = e.message;
     }
-    sel = 0; show();
+    sel = 0; listing = false; show();
   }
 
   // Typing test: text is done, cur is the word being typed (digits on T9), sel the chosen suggestion
-  let layout = 'T9', done = '', cur = '', sel = 0, raw = false, last = null, sign = -1, note = '';
+  let layout = 'T9', done = '', cur = '', sel = 0, raw = false, last = null, sign = -1, note = '', listing = false;
+  const LISTED = 50, COUNTED = 99;
   const plain = w => w.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
   const upper = w => /(^|[.?!]\s+)$/.test(done) ? w.charAt(0).toUpperCase() + w.slice(1) : w;
 
-  function lookup(typed) {
+  function lookup(typed, n = 8) {
     if (!reader || !typed) return {words: [], fix: null};
-    if (layout === 'T9' || !/['-]/.test(typed)) { const {words, fix} = reader.suggest(typed, Math.min(8, reader.per)); return {words: words.map(w => w.word), fix}; }
+    if (layout === 'T9' || !/['-]/.test(typed)) { const {words, fix} = reader.suggest(typed, n > 8 ? n : Math.min(8, reader.per)); return {words: words.map(w => w.word), fix}; }
     // A typed apostrophe or hyphen has to be in the word: l'a is not la
     const words = reader.suggest(typed, 1000).words.map(w => w.word).filter(w => plain(w).startsWith(plain(typed)));
     const exact = words.filter(w => plain(w) === plain(typed));
@@ -453,16 +458,16 @@ const Core = (() => {
   }
 
   // What space can write, the first one by default
-  function choices() {
+  function choices(n = sel < 8 ? 8 : LISTED) {
     if (!cur) return [];
-    const {words, fix} = lookup(cur);
+    const {words, fix} = lookup(cur, layout === 'T9' ? n : 8);
     if (layout === 'T9') return words.length ? words.map(upper) : [cur];
     return [...new Set((fix && !raw ? [fix, cur] : [cur]).concat(words).map(upper))];
   }
 
-  function accept(i, end) {
+  function accept(i, end, list = choices()) {
     if (cur) {
-      const word = choices()[i], typed = upper(cur);
+      const word = list[i], typed = upper(cur);
       last = {done, cur, sel: i, fixed: layout !== 'T9' && i === 0 && word !== typed};
       note = last.fixed ? `“${typed}” became “${word}”.${end === ' ' ? ' Delete brings it back.' : ''}` : '';
       done += word;
@@ -473,7 +478,7 @@ const Core = (() => {
 
   function press(k) {
     const again = k === '1' && sign >= 0;
-    note = '';
+    note = ''; listing = false;
     if (k === 'next') { const n = choices().length; if (n) sel = (sel + 1) % n; }
     else if (k === 'del') {
       if (cur) { cur = cur.slice(0, -1); sel = 0; raw = false; }
@@ -494,7 +499,7 @@ const Core = (() => {
 
   function show() {
     if (reader) reader.cost = 0;
-    const list = choices(), t9 = layout === 'T9', text = $('text'), word = list[sel] || '';
+    const list = choices(), t9 = layout === 'T9', text = $('text'), word = list[sel] || '', count = t9 && reader && cur ? reader.matches(cur, COUNTED) : 0;
     text.textContent = done;
     if (cur) {
       // On T9, the letters not typed yet are gray
@@ -503,14 +508,21 @@ const Core = (() => {
       const shown = t9 || sel ? word : upper(cur);
       if (t9) for (const ch of shown) { if (n >= cur.length) break; n += (Core.fold(ch) ?? ch).length; at += ch.length; }
       u.textContent = t9 ? shown.slice(0, at) : shown; rest.textContent = t9 ? shown.slice(at) : '';
-      text.append(u, rest);
+      if (count) {
+        const b = document.createElement('button'), sup = document.createElement('sup');
+        b.type = 'button'; sup.textContent = count > COUNTED ? COUNTED + '+' : count;
+        b.setAttribute('aria-expanded', listing); b.append(u, rest, sup); text.append(b);
+      } else text.append(u, rest);
     }
     text.append(document.createElement('b')); text.scrollTop = text.scrollHeight;
-    $('sug').replaceChildren(...list.map((w, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = w; b.dataset.i = i; b.setAttribute('aria-pressed', i === sel); return b; }));
+    const fill = (box, words) => { box.replaceChildren(...words.map((w, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = w; b.dataset.i = i; b.setAttribute('aria-pressed', i === sel); return b; })); };
+    $('sug').hidden = t9; fill($('sug'), t9 ? [] : list);
     $('sug').children[sel]?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    $('list').hidden = !listing; $('keys').hidden = listing; fill($('list'), listing ? choices(LISTED) : []);
     $('trace').textContent = note || (!reader ? 'Load a word list first to get suggestions.'
       : !cur ? (t9 ? 'Press each key once per letter, like 383 for “été”.' : 'Type without accents, like “ete”, then press space.')
-      : t9 && !lookup(cur).words.length ? 'No word matches these keys. A letter keyboard can type it.'
+      : t9 && !count ? 'No word matches these keys. A letter keyboard can type it.'
+      : listing ? `The most likely words are first. Tap the word again to go back. This read ${nf.format(reader.cost)} bytes of the file.`
       : `Space writes “${word}”. This read ${nf.format(reader.cost)} bytes of the file.`);
   }
 
@@ -566,9 +578,19 @@ const Core = (() => {
   $('form').addEventListener('input', e => { if (!FIELDS.includes(e.target.id)) return; file = null; $('save').disabled = true; remember(); clearTimeout(timer); timer = setTimeout(update, 350); });
   $('counts').onclick = e => { const n = e.target.dataset.n; if (n) { $('count').value = n; remember(); update(); } };
   $('reset').onclick = () => { for (const id of FIELDS) if (id !== 'locale' && id !== 'name') write($(id), defaults[id]); remember(); update(); };
-  $('layouts').onclick = e => { const l = e.target.dataset.l; if (!l) return; if (cur) accept(sel, ''); layout = l; last = null; sign = -1; note = ''; draw(); };
+  $('layouts').onclick = e => { const l = e.target.dataset.l; if (!l) return; if (cur) accept(sel, ''); layout = l; last = null; sign = -1; note = ''; listing = false; draw(); };
   $('sug').onclick = e => { const i = e.target.dataset.i; if (i) { accept(+i, ' '); sign = -1; show(); } };
-  $('clear').onclick = () => { done = cur = note = ''; sel = 0; raw = false; last = null; sign = -1; show(); };
+  $('list').onclick = e => { const i = e.target.dataset.i; if (i) { listing = false; accept(+i, ' ', choices(LISTED)); sign = -1; show(); } };
+  // The whole text is the target, a word alone is too small for a finger
+  $('text').onclick = () => {
+    if (layout === 'T9' && cur && reader) {
+      const n = reader.matches(cur, 1);
+      if (n === 1) { accept(0, ' '); sign = -1; } else if (n) listing = !listing;
+      show();
+    }
+    $('text').focus({preventScroll: true});
+  };
+  $('clear').onclick = () => { listing = false; done = cur = note = ''; sel = 0; raw = false; last = null; sign = -1; show(); };
   $('text').onkeydown = e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     let k = {Backspace: 'del', ArrowRight: 'next', '’': "'"}[e.key] || e.key;
