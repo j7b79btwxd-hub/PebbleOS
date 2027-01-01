@@ -225,13 +225,14 @@ The official language packs don't know the text of the new features, so it would
 
 1. Install the firmware of this fork first. The original firmware can't combine two packs.
 2. Install the official pack of your language with the Pebble app, and choose that language.
-3. Make the extra packs. This needs `msgfmt`, from GNU gettext:
+3. Download the extra pack of your language from the [releases](https://github.com/j7b79btwxd-hub/PebbleOS/releases).
+4. Open it with the Pebble app on your phone. Keep the official pack installed.
 
-   ```shell
-   python pebble/tools/make_language_packs.py --output-dir build/lang
-   ```
+To build the packs yourself, install GNU gettext for its `msgfmt`, then:
 
-4. Send the one of your language to your phone, and open it with the Pebble app. Keep the official pack installed.
+```shell
+python pebble/tools/make_language_packs.py --output-dir build/lang
+```
 
 $\color{red}{\textsf{Only tried in French, on one Round 2 PV2.}}$ There, the extra pack installed with the Pebble app and the official pack stayed. The other languages and watches are untested. If the rest of your watch turns to English, installing the official pack again should bring it back.
 
@@ -274,12 +275,19 @@ Recent apps and watchface previews mostly use storage. We expect them to have li
 
 ## Try it
 
-There is no ready-made firmware to download yet, so you have to build it.
+### Install a test version
 
-> [!NOTE]
-> The new features are not in the `main` branch yet. They are in the [open pull requests](https://github.com/j7b79btwxd-hub/PebbleOS/pulls), which are numbered and build on each other. The branch `claude/project-thread-u6ww1s` has all of them, with the language packs.
+Download the firmware for your watch from the [releases](https://github.com/j7b79btwxd-hub/PebbleOS/releases). Each file only fits one watch and revision, and the release says which one.
 
-1. Follow the [getting started guide](docs/getting_started/index.md) of PebbleOS, but clone this repository and check out the branch `claude/project-thread-u6ww1s`.
+1. Copy the `.pbz` file to the phone paired with your watch.
+2. In the Pebble app, turn on Settings > Show debug options.
+3. In the Devices tab, tap your watch, then Firmware Update Debug > Sideload FW, and choose the file.
+
+If the watch stops responding, hold Back and Select for 5 seconds to restart it. Hold Up as well to start recovery mode, where you can install another firmware. In recovery mode, don't hold Down alone: after 5 seconds, it erases the watch.
+
+### Build it yourself
+
+1. Follow the [getting started guide](docs/getting_started/index.md) of PebbleOS, but clone this repository.
 2. Try it in the emulator first, with the screen of a Round 2:
 
    ```shell
@@ -289,8 +297,6 @@ There is no ready-made firmware to download yet, so you have to build it.
    ```
 
 3. For a real watch, build for its board from [the table above](#supported-watches).
-
-If the watch stops responding, hold Back and Select for 5 seconds to restart it. Hold Up as well to start recovery mode, where you can install another firmware. In recovery mode, don't hold Down alone: after 5 seconds, it erases the watch.
 
 ## Test and contribute
 
