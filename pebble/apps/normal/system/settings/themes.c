@@ -3,7 +3,6 @@
 
 #include "themes.h"
 
-#include "dark_mode_menu.h"
 #include "window.h"
 
 #include <pbl/i18n/i18n.h>
@@ -22,7 +21,6 @@
 
 typedef struct SettingsThemesData {
   SettingsCallbacks callbacks;
-  DarkModeMenu dark_mode_menu;
 } SettingsThemesData;
 
 static const char *s_color_names[ACCENT_COLOR_COUNT];
@@ -105,21 +103,17 @@ static OptionMenu *prv_push_color_menu(void) {
   return option_menu;
 }
 
-//! The last row
-static uint16_t prv_separator_row(void) {
+typedef enum {
+#if PBL_COLOR
   // Accent colors need a color display
-  const uint16_t num_accent_rows = PBL_IF_COLOR_ELSE(1, 0);
-  return ((shell_prefs_get_dark_mode() == DarkModeScheduled) ? 2 : 1) + num_accent_rows;
-}
+  ThemesItemAccent,
+#endif
+  ThemesItemSeparator,
+  ThemesItemCount,
+} ThemesItem;
 
 static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
-  SettingsThemesData *data = (SettingsThemesData *)context;
-  const bool has_schedule = (shell_prefs_get_dark_mode() == DarkModeScheduled);
-  if (row == 0) {
-    dark_mode_menu_push(&data->dark_mode_menu);
-  } else if (has_schedule && row == 1) {
-    dark_mode_menu_schedule_push(&data->dark_mode_menu);
-  } else if (row == prv_separator_row()) {
+  if (row == ThemesItemSeparator) {
     shell_prefs_set_rounded_separator(!shell_prefs_get_rounded_separator());
     settings_menu_mark_dirty(SettingsMenuItemThemes);
   } else {
@@ -131,16 +125,7 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
                             uint16_t row, bool selected) {
   const char *title = nullptr;
   const char *subtitle = nullptr;
-  char time_buf[32];
-  const bool has_schedule = (shell_prefs_get_dark_mode() == DarkModeScheduled);
-  if (row == 0) {
-    title = pbl_i18n_noop("Dark Mode");
-    subtitle = dark_mode_menu_get_mode_label();
-  } else if (has_schedule && row == 1) {
-    title = pbl_i18n_noop("Schedule Time");
-    dark_mode_menu_format_schedule(time_buf, sizeof(time_buf));
-    subtitle = time_buf;
-  } else if (row == prv_separator_row()) {
+  if (row == ThemesItemSeparator) {
     title = pbl_i18n_noop("Menu Separator");
     subtitle =
         shell_prefs_get_rounded_separator() ? pbl_i18n_noop("Rounded") : pbl_i18n_noop("Straight");
@@ -155,12 +140,10 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
 }
 
 static uint16_t prv_num_rows_cb(SettingsCallbacks *context) {
-  return prv_separator_row() + 1;
+  return ThemesItemCount;
 }
 
 static void prv_deinit_cb(SettingsCallbacks *context) {
-  SettingsThemesData *data = (SettingsThemesData *)context;
-  dark_mode_menu_deinit(&data->dark_mode_menu);
   pbl_i18n_free_all(context);
   app_free(context);
 }
@@ -175,8 +158,6 @@ static Window *prv_create_color_menu(void) {
       .num_rows = prv_num_rows_cb,
     },
   };
-  dark_mode_menu_init(&data->dark_mode_menu, SettingsMenuItemThemes,
-                      shell_prefs_get_theme_highlight_color);
   return settings_window_create(SettingsMenuItemThemes, &data->callbacks);
 }
 

@@ -15,6 +15,10 @@ typedef struct PopupMenuConfig {
   const char *(*get_label)(uint16_t index, void *context);
   //! Optional. @return The value of an item that is a setting, shown next to its label
   const char *(*get_value)(uint16_t index, void *context);
+  //! Optional. @return The title of the group that starts with an item, "" for only a line, or NULL
+  const char *(*get_header)(uint16_t index, void *context);
+  //! Optional. @return A short text shown after the title, read when the popup opens
+  const char *(*get_note)(void *context);
   //! An item was selected.
   //! @return True to close the popup, false to keep it open, e.g. to change the value again
   bool (*select)(uint16_t index, void *context);

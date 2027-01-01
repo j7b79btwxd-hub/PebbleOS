@@ -67,8 +67,6 @@
 
 #include <pebble/services/alarms/alarm.h>
 #include <pebble/services/app_fetch_endpoint.h>
-#include <pebble/services/notifications/alerts_preferences.h>
-#include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/services/runlevel.h>
 #include <pebble/services/stationary.h>
 #include <pebble/services/vibe_pattern.h>
@@ -193,6 +191,11 @@ static struct pbl_wire_subscriber s_movement_subscriber = {
 };
 
 #ifdef CONFIG_TOUCH
+//! A mode can stop touch from turning the light on, but not from keeping it on
+static bool prv_touch_drives_light(void) {
+  return light_is_on() || device_mode_get_current_setting(ModeSettingTouchLight);
+}
+
 static void prv_touch_raw(void *data, void *context) {
   TouchEvent touch = touch_event_unpack(data);
   // Raw touches only navigate (and hold the backlight) while the
@@ -212,17 +215,12 @@ static void prv_touch_raw(void *data, void *context) {
     const bool backlight_driven =
         (touch_nav_enabled() && (is_modal_focused || app_manager_is_watchface_running())) ||
         touch_app_nav_active() || touch_has_app_subscribers();
-    bool dnd_suppresses_backlight = false;
-#ifdef CONFIG_SERVICE_NOTIFICATIONS
-    dnd_suppresses_backlight =
-        do_not_disturb_is_active() && !alerts_preferences_dnd_get_touch_backlight();
-#endif
     // Also gate on the global touch switch: a Touchdown that raced past a
     // global-off toggle must not grab an unreleasable backlight hold once touch
     // is disabled. Both the toggle and this handler run on Main, so the switch
-    // is already settled. DnD only suppresses the light; an armed touch still
+    // is already settled. A mode only suppresses the light; an armed touch still
     // navigates.
-    if (armed && backlight_driven && !dnd_suppresses_backlight &&
+    if (armed && backlight_driven && prv_touch_drives_light() &&
         touch_service_is_globally_enabled()) {
       light_touch_down();
     }
@@ -238,7 +236,9 @@ static void prv_touch_raw(void *data, void *context) {
   } else if (touch.type == TouchEvent_PositionUpdate) {
     s_touch_contact_engaged = true;
     touch_session_extend();
-    light_touch_moved();
+    if (prv_touch_drives_light()) {
+      light_touch_moved();
+    }
   } else if (touch.type == TouchEvent_Liftoff) {
     s_touch_contact_down = false;
     light_touch_up();
@@ -315,14 +315,9 @@ static void prv_touch_gesture(void *data, void *context) {
   }
   if (wake_on_gesture) {
     // The wake gesture is the deliberate act that opens the touch session;
-    // arm even when DnD keeps the light off, so touch still works.
+    // arm even when the mode keeps the light off, so touch still works.
     touch_session_arm(TouchSessionArmSource_WakeGesture);
-#ifdef CONFIG_SERVICE_NOTIFICATIONS
-    const bool dnd_suppresses_backlight =
-        do_not_disturb_is_active() && !alerts_preferences_dnd_get_touch_backlight();
-    if (!dnd_suppresses_backlight)
-#endif
-    {
+    if (prv_touch_drives_light()) {
       light_enable_interaction(true);
     }
   }
@@ -437,8 +432,8 @@ static void event_loop_upkeep(void) {
 static void prv_battery_connection_changed(void *data, void *context) {
   const bool is_connected = battery_is_usb_connected();
   battery_state_handle_connection_event(is_connected);
-  if (is_connected) {
-    light_enable_interaction(false);
+  if (is_connected && device_mode_get_current_setting(ModeSettingBatteryLight)) {
+    light_enable_alert();
   }
 #ifdef CONFIG_SERVICE_STATIONARY_MODE
   stationary_handle_battery_connection_change_event();

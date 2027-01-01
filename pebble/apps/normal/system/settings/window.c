@@ -17,6 +17,7 @@
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
+#include <pebble/ui/menu_groups.h>
 #include <pebble/ui/option_menu_window.h>
 #include <pebble/ui/ui.h>
 
@@ -64,6 +65,59 @@ static SettingsCallbacks *prv_get_current_callbacks(SettingsData *data) {
   return data->callbacks;
 }
 
+// Groups of rows
+/////////////////
+
+#define HEADER_ROUND_INSET 36
+
+static void prv_set_sub_menu_colors(GContext *ctx, const Layer *cell_layer, bool highlight);
+
+static const char *prv_get_header(uint16_t row, void *context) {
+  SettingsCallbacks *callbacks = context;
+  return callbacks->get_header(callbacks, row);
+}
+
+static MenuGroups prv_get_groups(SettingsData *data) {
+  SettingsCallbacks *callbacks = prv_get_current_callbacks(data);
+  return (MenuGroups){
+    .num_items = callbacks->num_rows ? callbacks->num_rows(callbacks) : 0,
+    .get_header = callbacks->get_header ? prv_get_header : nullptr,
+    .context = callbacks,
+  };
+}
+
+static uint16_t prv_get_row(SettingsData *data, MenuIndex index) {
+  const MenuGroups groups = prv_get_groups(data);
+  return menu_groups_get_item(&groups, index);
+}
+
+static MenuIndex prv_get_index(SettingsData *data, uint16_t row) {
+  const MenuGroups groups = prv_get_groups(data);
+  return menu_groups_get_index(&groups, row);
+}
+
+static uint16_t prv_get_num_sections_callback(MenuLayer *menu_layer, void *context) {
+  const MenuGroups groups = prv_get_groups(context);
+  return menu_groups_get_num_sections(&groups);
+}
+
+static int16_t prv_get_header_height_callback(MenuLayer *menu_layer, uint16_t section,
+                                              void *context) {
+  const MenuGroups groups = prv_get_groups(context);
+  return menu_groups_get_header_height(&groups, section);
+}
+
+static void prv_draw_header_callback(GContext *ctx, const Layer *cell_layer, uint16_t section,
+                                     void *context) {
+  SettingsData *data = context;
+  SettingsCallbacks *callbacks = prv_get_current_callbacks(data);
+  prv_set_sub_menu_colors(ctx, cell_layer, false /* highlight */);
+  const char *title = callbacks->get_header(callbacks, prv_get_row(data, MenuIndex(section, 0)));
+  const GRect rect =
+      grect_inset(cell_layer->bounds, GEdgeInsets(0, PBL_IF_ROUND_ELSE(HEADER_ROUND_INSET, 5)));
+  menu_groups_draw_header(ctx, &rect, title[0] ? pbl_i18n_get(title, data) : title);
+}
+
 // Menu appearance helpers
 //////////////////////////
 
@@ -85,7 +139,7 @@ static void prv_set_sub_menu_colors(GContext *ctx, const Layer *cell_layer, bool
 static void prv_select_callback(MenuLayer *menu_layer, MenuIndex *cell_index, void *context) {
   SettingsData *data = context;
 
-  const uint16_t row = cell_index->row;
+  const uint16_t row = prv_get_row(data, *cell_index);
   SettingsCallbacks *callbacks = prv_get_current_callbacks(data);
   if (callbacks->select_click) {
     callbacks->select_click(callbacks, row);
@@ -96,8 +150,8 @@ static void prv_selection_changed_callback(MenuLayer *menu_layer, MenuIndex new_
                                            MenuIndex old_index, void *context) {
   SettingsData *data = context;
 
-  const uint16_t new_row = new_index.row;
-  const uint16_t old_row = old_index.row;
+  const uint16_t new_row = prv_get_row(data, new_index);
+  const uint16_t old_row = prv_get_row(data, old_index);
 
   SettingsCallbacks *callbacks = prv_get_current_callbacks(data);
   if (callbacks->selection_changed) {
@@ -109,11 +163,11 @@ static void prv_selection_will_change_callback(MenuLayer *menu_layer, MenuIndex 
                                                MenuIndex old_index, void *context) {
   SettingsData *data = context;
 
-  const uint16_t old_row = old_index.row;
-
   SettingsCallbacks *callbacks = prv_get_current_callbacks(data);
   if (callbacks->selection_will_change) {
-    callbacks->selection_will_change(callbacks, &new_index->row, old_row);
+    uint16_t new_row = prv_get_row(data, *new_index);
+    callbacks->selection_will_change(callbacks, &new_row, prv_get_row(data, old_index));
+    *new_index = prv_get_index(data, new_row);
   }
 }
 
@@ -121,7 +175,7 @@ static void prv_draw_row_callback(GContext *ctx, const Layer *cell_layer, MenuIn
                                   void *context) {
   SettingsData *data = context;
 
-  uint16_t row = cell_index->row;
+  const uint16_t row = prv_get_row(data, *cell_index);
   const uint16_t section = cell_index->section;
   PBL_ASSERTN(section < SettingsMenuItem_Count);
 
@@ -140,8 +194,8 @@ static uint16_t prv_get_num_rows_callback(MenuLayer *menu_layer, uint16_t sectio
   PBL_ASSERTN(section_index < SettingsMenuItem_Count);
   SettingsData *data = context;
 
-  SettingsCallbacks *callbacks = prv_get_current_callbacks(data);
-  return callbacks->num_rows ? callbacks->num_rows(callbacks) : (uint16_t)0;
+  const MenuGroups groups = prv_get_groups(data);
+  return menu_groups_get_num_rows(&groups, section_index);
 }
 
 int16_t settings_window_get_cell_height(MenuLayer *menu_layer, MenuIndex *cell_index,
@@ -157,7 +211,7 @@ static int16_t prv_get_cell_height_callback(MenuLayer *menu_layer, MenuIndex *ce
   PBL_ASSERTN(cell_index->section < SettingsMenuItem_Count);
   SettingsData *data = context;
 
-  const uint16_t row = cell_index->row;
+  const uint16_t row = prv_get_row(data, *cell_index);
   SettingsCallbacks *callbacks = prv_get_current_callbacks(data);
   const bool is_selected = menu_layer_is_index_selected(menu_layer, cell_index);
   return (callbacks->row_height) ? callbacks->row_height(callbacks, row, is_selected)
@@ -187,7 +241,10 @@ static void prv_settings_window_load(Window *window) {
   menu_layer_init(menu_layer, &bounds);
   menu_layer_set_callbacks(menu_layer, data,
                            &(MenuLayerCallbacks){
+                             .get_num_sections = prv_get_num_sections_callback,
                              .get_num_rows = prv_get_num_rows_callback,
+                             .get_header_height = prv_get_header_height_callback,
+                             .draw_header = prv_draw_header_callback,
                              .get_cell_height = prv_get_cell_height_callback,
                              .draw_row = prv_draw_row_callback,
                              .select_click = prv_select_callback,
@@ -206,7 +263,7 @@ static void prv_settings_window_load(Window *window) {
   SettingsCallbacks *callbacks = prv_get_current_callbacks(data);
   if (callbacks->get_initial_selection) {
     const uint16_t selected_row = callbacks->get_initial_selection(data->callbacks);
-    menu_layer_set_selected_index(menu_layer, MenuIndex(0, selected_row), MenuRowAlignCenter,
+    menu_layer_set_selected_index(menu_layer, prv_get_index(data, selected_row), MenuRowAlignCenter,
                                   false /* animated */);
   }
 
@@ -317,7 +374,7 @@ void settings_menu_reload_data(SettingsMenuItem category) {
 int16_t settings_menu_get_selected_row(SettingsMenuItem category) {
   SettingsData *data = app_state_get_user_data();
   if (data->current_category == category) {
-    return menu_layer_get_selected_index(&data->menu_layer).row;
+    return prv_get_row(data, menu_layer_get_selected_index(&data->menu_layer));
   }
   return 0; // say first row is selected if all else fails
 }

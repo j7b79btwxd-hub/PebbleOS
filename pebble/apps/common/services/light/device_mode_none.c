@@ -6,8 +6,8 @@
 #include <pebble/services/device_mode.h>
 #include <pebble/shell/prefs.h>
 
-bool device_mode_allows_sound(bool critical) {
-  return true;
+bool device_mode_is_low_power(void) {
+  return false;
 }
 
 bool device_mode_allows_auto_light(void) {
@@ -20,6 +20,10 @@ bool device_mode_allows_button_light(void) {
 
 DeviceMode device_mode_get(void) {
   return DeviceModeNormal;
+}
+
+uint8_t device_mode_get_current_setting(ModeSetting setting) {
+  return (setting == ModeSettingVolume) ? 100 : true;
 }
 
 uint32_t device_mode_get_light_time_ms(DeviceMode mode) {
@@ -41,4 +45,7 @@ ModeBrightness device_mode_get_brightness(void) {
 
 bool device_mode_wakes_on_motion(void) {
   return backlight_is_motion_enabled();
+}
+
+void device_mode_handle_clock_change(void) {
 }

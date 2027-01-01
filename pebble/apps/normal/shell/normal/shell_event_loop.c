@@ -27,6 +27,7 @@
 #include <pebble/services/battery/battery_state.h>
 #include <pebble/services/blob_db/api.h>
 #include <pebble/services/compositor/compositor.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/imaging.h>
 #include <pebble/services/music.h>
 #include <pebble/services/music_endpoint.h>
@@ -103,6 +104,7 @@ static struct pbl_wire_subscriber s_alarm_subscriber = {
 
 static void prv_calendar_changed(void *data, void *context) {
   do_not_disturb_handle_calendar_change();
+  device_mode_handle_calendar_change();
 }
 
 static struct pbl_wire_subscriber s_calendar_subscriber = {

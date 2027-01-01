@@ -182,7 +182,14 @@ pebble_unit_test(test_light
 )
 
 pebble_unit_test(test_device_mode
-  SOURCES pebble/apps/common/services/light/device_mode.c
+  MODULES time
+  SOURCES
+    pebble/apps/common/services/light/device_mode.c
+    pebble/apps/common/services/light/device_mode_schedule.c
+    pebble/apps/common/services/notifications/schedule_slot.c
+    subsys/cron/cron.c
+    tests/unit/support/fakes/fake_rtc.c
+    pebble/tests/unit/support/fakes/fake_tz_storage.c
   DEFINES CONFIG_DYNAMIC_BACKLIGHT
 )
 
@@ -517,6 +524,7 @@ pebble_unit_test(test_do_not_disturb
   SOURCES
     pebble/apps/common/services/notifications/alerts_preferences.c
     pebble/apps/common/services/notifications/do_not_disturb.c
+    pebble/apps/common/services/notifications/schedule_slot.c
     subsys/cron/cron.c
     tests/unit/support/fakes/fake_rtc.c
     pebble/tests/unit/support/fakes/fake_tz_storage.c

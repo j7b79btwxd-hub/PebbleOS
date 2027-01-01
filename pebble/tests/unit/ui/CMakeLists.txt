@@ -235,6 +235,10 @@ pebble_unit_test(test_menu_layer
   DEFINES CONFIG_TOUCH
 )
 
+pebble_unit_test(test_menu_groups
+  SOURCES pebble/apps/common/ui/menu_groups.c
+)
+
 pebble_unit_test(test_action_menu_layer
   MODULES gtypes
   SOURCES

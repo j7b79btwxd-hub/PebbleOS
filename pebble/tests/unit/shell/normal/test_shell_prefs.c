@@ -484,6 +484,11 @@ PBL_TEST(shell_prefs, motion_sensitivity) {
 // Touch
 ///////////////////////////////////////////////////////////
 
+// As in Normal, which uses the pref
+void device_mode_changed(void) {
+  touch_set_active(touch_is_globally_enabled());
+}
+
 PBL_TEST(shell_prefs, touch_navigation_needs_both_prefs) {
   touch_set_globally_enabled(true);
   touch_set_navigation_menu_enabled(true);

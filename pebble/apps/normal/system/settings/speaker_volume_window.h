@@ -3,6 +3,8 @@
 
 #pragma once
 
-//! Push the speaker volume editor window. Each volume change plays a preview
-//! tone at the candidate level; Select saves it to the alerts preferences.
-void speaker_volume_window_push(void);
+#include <pebble/services/device_mode.h>
+
+//! Push the window that sets the speaker volume of a mode. Each change plays a preview tone;
+//! Select saves it.
+void speaker_volume_window_push(DeviceMode mode);

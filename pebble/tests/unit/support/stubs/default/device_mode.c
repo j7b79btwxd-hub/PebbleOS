@@ -15,10 +15,6 @@ DeviceMode PBL_WEAK device_mode_get(void) {
 void PBL_WEAK device_mode_handle_quiet_time_started(void) {
 }
 
-bool PBL_WEAK device_mode_allows_sound(bool critical) {
-  return true;
-}
-
 bool PBL_WEAK device_mode_allows_auto_light(void) {
   return true;
 }
@@ -27,12 +23,12 @@ bool PBL_WEAK device_mode_allows_button_light(void) {
   return false;
 }
 
-bool PBL_WEAK device_mode_allows_alert_vibration(void) {
-  return true;
-}
-
 uint8_t PBL_WEAK device_mode_get_setting(DeviceMode mode, ModeSetting setting) {
   return 1;
+}
+
+uint8_t PBL_WEAK device_mode_get_current_setting(ModeSetting setting) {
+  return device_mode_get_setting(device_mode_get(), setting);
 }
 
 void PBL_WEAK device_mode_set_setting(DeviceMode mode, ModeSetting setting, uint8_t value) {
@@ -43,6 +39,13 @@ uint32_t PBL_WEAK device_mode_get_light_time_ms(DeviceMode mode) {
 }
 
 void PBL_WEAK device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {
+}
+
+DarkMode PBL_WEAK device_mode_get_dark_mode(DeviceMode mode) {
+  return DarkModeOff;
+}
+
+void PBL_WEAK device_mode_set_dark_mode(DeviceMode mode, DarkMode dark_mode) {
 }
 
 ModeCurve PBL_WEAK device_mode_get_curve_choice(DeviceMode mode) {
@@ -56,6 +59,14 @@ ModeCurve PBL_WEAK device_mode_get_curve(DeviceMode mode, const LightCurve **cus
   return ModeCurveOff;
 }
 
+void PBL_WEAK device_mode_get_dark_mode_schedule(DeviceMode mode, DarkModeSchedule *schedule_out) {
+  *schedule_out = (DarkModeSchedule){.from_hour = 19, .to_hour = 7};
+}
+
+void PBL_WEAK device_mode_set_dark_mode_schedule(DeviceMode mode,
+                                                 const DarkModeSchedule *schedule) {
+}
+
 ModeBrightness PBL_WEAK device_mode_get_brightness(void) {
   return ModeBrightnessAuto;
 }
@@ -64,9 +75,14 @@ bool PBL_WEAK device_mode_wakes_on_motion(void) {
   return true;
 }
 
-bool PBL_WEAK device_mode_vibrates_for_calls(bool by_default) {
-  return by_default;
+void PBL_WEAK device_mode_changed(void) {
 }
 
-void PBL_WEAK device_mode_changed(void) {
+void PBL_WEAK device_mode_handle_quiet_time_ended(void) {
+}
+
+void PBL_WEAK device_mode_handle_calendar_change(void) {
+}
+
+void PBL_WEAK device_mode_handle_clock_change(void) {
 }

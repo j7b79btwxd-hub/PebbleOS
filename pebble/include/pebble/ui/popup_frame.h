@@ -14,6 +14,7 @@
 //! can fill the box and still be cut to its shape.
 
 #define POPUP_FRAME_TITLE_LEN 32
+#define POPUP_FRAME_NOTE_LEN  16
 
 //! Header with an icon and a title
 #define POPUP_FRAME_HEADER_H PBL_IF_ROUND_ELSE(64, 38)
@@ -45,6 +46,7 @@ typedef void (*PopupListHold)(void *context, GPoint point, bool held);
 typedef struct PopupFrame {
   Layer back;  //!< the box and its header; add it before the content
   Layer front; //!< the border and what is around the box; add it after the content
+  char note[POPUP_FRAME_NOTE_LEN];
   int16_t header_h;
   PopupColor header_color;
   GColor accent; //!< what PopupColorAccent is made from, GColorClear for the theme's
@@ -65,6 +67,9 @@ typedef struct PopupFrame {
 //! @param icon Taken by the frame. May be NULL.
 void popup_frame_init(PopupFrame *frame, const GRect *bounds, int16_t header_h, const char *title,
                       KinoReel *icon);
+
+//! Show a short text after the title, in regular letters. Copied.
+void popup_frame_set_note(PopupFrame *frame, const char *note);
 
 //! Use another color than the default for the header
 void popup_frame_set_header_color(PopupFrame *frame, PopupColor color);

@@ -29,8 +29,6 @@ PBL_WIRE_USER_CHANNEL_DEFINE(speaker_finish_chan);
 #include <pbl/util/size.h>
 #include <pbl/util/units.h>
 
-#include <pebble/services/notifications/alerts_preferences.h>
-#include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/services/speaker/note_sequence.h>
 
 PBL_LOG_MODULE_DEFINE(service_speaker, CONFIG_SERVICE_SPEAKER_LOG_LEVEL);
@@ -131,7 +129,7 @@ static PBL_MUTEX_DEFINE(s_lock);
 //! rather than on every sound.
 #define SPEAKER_SILENT         (1 << 0)
 #define SPEAKER_SILENT_BY_MUTE (1 << 1)
-#define SPEAKER_SILENT_BY_DND  (1 << 2)
+#define SPEAKER_SILENT_BY_MODE (1 << 2)
 static uint8_t s_silence_reasons;
 
 //! Analytics: time-weighted average volume, reset on heartbeat.
@@ -144,14 +142,13 @@ static void prv_stop_internal(SpeakerFinishReason reason);
 static void prv_refill_locked(void);
 static void prv_refill_realtime_locked(void);
 
-//! Quiet Time does not silence critical sounds (alarms), like it does not stop their vibration.
-static bool prv_is_muted_by_quiet_time(SpeakerPriority pri) {
-  return pri < SpeakerPriorityCritical && alerts_preferences_dnd_get_mute_speaker() &&
-         do_not_disturb_is_active();
+//! Only for apps: alerts have a setting each, which is checked before they play.
+static bool prv_is_muted_by_mode(SpeakerPriority pri) {
+  return pri == SpeakerPriorityApp && !device_mode_get_current_setting(ModeSettingAppSound);
 }
 
 static bool prv_is_speaker_muted(SpeakerPriority pri) {
-  return alerts_preferences_get_speaker_muted() || prv_is_muted_by_quiet_time(pri);
+  return device_mode_get_current_setting(ModeSettingVolume) == 0 || prv_is_muted_by_mode(pri);
 }
 
 static uint8_t prv_effective_volume(uint8_t vol) {
@@ -161,7 +158,7 @@ static uint8_t prv_effective_volume(uint8_t vol) {
   if (s_state.volume_absolute) {
     return vol;
   }
-  const uint8_t cap = alerts_preferences_get_speaker_volume();
+  const uint8_t cap = device_mode_get_current_setting(ModeSettingVolume);
   return (uint32_t)vol * cap / 100;
 }
 
@@ -204,11 +201,11 @@ static void prv_log_silence(uint8_t vol, uint8_t effective_vol) {
 
   if (effective_vol == 0) {
     reasons = SPEAKER_SILENT;
-    if (alerts_preferences_get_speaker_muted()) {
+    if (device_mode_get_current_setting(ModeSettingVolume) == 0) {
       reasons |= SPEAKER_SILENT_BY_MUTE;
     }
-    if (prv_is_muted_by_quiet_time(s_state.priority)) {
-      reasons |= SPEAKER_SILENT_BY_DND;
+    if (prv_is_muted_by_mode(s_state.priority)) {
+      reasons |= SPEAKER_SILENT_BY_MODE;
     }
   }
 
@@ -218,9 +215,9 @@ static void prv_log_silence(uint8_t vol, uint8_t effective_vol) {
   s_silence_reasons = reasons;
 
   if (reasons != 0) {
-    PBL_LOG_INFO("Playing silently: vol=%" PRIu8 " cap=%" PRIu8 " mute=%d quiet_time_mute=%d", vol,
-                 alerts_preferences_get_speaker_volume(), (reasons & SPEAKER_SILENT_BY_MUTE) != 0,
-                 (reasons & SPEAKER_SILENT_BY_DND) != 0);
+    PBL_LOG_INFO("Playing silently: vol=%" PRIu8 " cap=%" PRIu8 " mute=%d mode_mute=%d", vol,
+                 device_mode_get_current_setting(ModeSettingVolume),
+                 (reasons & SPEAKER_SILENT_BY_MUTE) != 0, (reasons & SPEAKER_SILENT_BY_MODE) != 0);
   }
 }
 
@@ -702,9 +699,6 @@ static void prv_refill_realtime_locked(void) {
 
 bool speaker_service_play_note_seq_owned(const SpeakerNote *notes, uint32_t num_notes,
                                          SpeakerPriority pri, uint8_t vol, PebbleTask owner) {
-  if (!device_mode_allows_sound(pri == SpeakerPriorityCritical)) {
-    return false;
-  }
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
 
   if (!s_state.initialized || !notes || num_notes == 0) {
@@ -760,9 +754,6 @@ bool speaker_service_play_note_seq(const SpeakerNote *notes, uint32_t num_notes,
 static bool prv_play_tone_internal(uint16_t freq_hz, uint16_t duration_ms, uint8_t waveform,
                                    uint8_t velocity, SpeakerPriority pri, uint8_t vol,
                                    bool volume_absolute, PebbleTask owner) {
-  if (!device_mode_allows_sound(pri == SpeakerPriorityCritical)) {
-    return false;
-  }
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
 
   if (!s_state.initialized || duration_ms == 0) {
@@ -817,9 +808,6 @@ bool speaker_service_play_tone_owned(uint16_t freq_hz, uint16_t duration_ms, uin
 }
 
 bool speaker_service_play_volume_preview(uint8_t vol, PebbleTask owner) {
-  if (!device_mode_allows_sound(false)) {
-    return false;
-  }
   if (vol > 100) {
     vol = 100;
   }
@@ -830,9 +818,6 @@ bool speaker_service_play_volume_preview(uint8_t vol, PebbleTask owner) {
 
 bool speaker_service_play_tracks_owned(const SpeakerTrack *tracks, uint32_t num_tracks,
                                        SpeakerPriority pri, uint8_t vol, PebbleTask owner) {
-  if (!device_mode_allows_sound(pri == SpeakerPriorityCritical)) {
-    return false;
-  }
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
 
   if (!s_state.initialized || !tracks || num_tracks == 0 || num_tracks > SPEAKER_MAX_TRACKS) {
@@ -1160,9 +1145,6 @@ bool speaker_service_play_tone(uint16_t freq_hz, uint16_t duration_ms, uint8_t w
 
 bool speaker_service_play_note_seq_owned(const SpeakerNote *notes, uint32_t num_notes,
                                          SpeakerPriority pri, uint8_t vol, PebbleTask owner) {
-  if (!device_mode_allows_sound(pri == SpeakerPriorityCritical)) {
-    return false;
-  }
   return false;
 }
 
@@ -1174,16 +1156,10 @@ bool speaker_service_play_tone_owned(uint16_t freq_hz, uint16_t duration_ms, uin
 
 bool speaker_service_play_tracks_owned(const SpeakerTrack *tracks, uint32_t num_tracks,
                                        SpeakerPriority pri, uint8_t vol, PebbleTask owner) {
-  if (!device_mode_allows_sound(pri == SpeakerPriorityCritical)) {
-    return false;
-  }
   return false;
 }
 
 bool speaker_service_play_volume_preview(uint8_t vol, PebbleTask owner) {
-  if (!device_mode_allows_sound(false)) {
-    return false;
-  }
   return false;
 }
 

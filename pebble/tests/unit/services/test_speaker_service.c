@@ -8,15 +8,16 @@
 #include <pbl/drivers/power/charger.h>
 #include <pbl/kernel/time.h>
 #include <pbl/kernel/work.h>
+#include <pbl/util/size.h>
 
 #include <fake_mutex.h>
 #include <fake_pbl_malloc.h>
 #include <fake_pebble_tasks.h>
 #include <fake_sys_work.h>
 #include <pbl_test.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/speaker/speaker_service.h>
 
-// Alerts preferences: speaker unmuted by default, no volume cap
 static int s_finish_count;
 static SpeakerFinishReason s_finish_reason;
 
@@ -27,21 +28,18 @@ void pbl_wire_publish(struct pbl_wire_channel *subscribers, void *data) {
   }
 }
 
-static bool s_speaker_muted;
-static bool s_dnd_mute_speaker;
-static bool s_dnd_active;
+static uint8_t s_mode_volume;
+static bool s_mode_app_sound;
 
-bool alerts_preferences_get_speaker_muted(void) {
-  return s_speaker_muted;
-}
-uint8_t alerts_preferences_get_speaker_volume(void) {
-  return 100;
-}
-bool alerts_preferences_dnd_get_mute_speaker(void) {
-  return s_dnd_mute_speaker;
-}
-bool do_not_disturb_is_active(void) {
-  return s_dnd_active;
+uint8_t device_mode_get_current_setting(ModeSetting setting) {
+  switch (setting) {
+    case ModeSettingVolume:
+      return s_mode_volume;
+    case ModeSettingAppSound:
+      return s_mode_app_sound;
+    default:
+      return true;
+  }
 }
 
 static void prv_run_work(void *data) {
@@ -211,9 +209,8 @@ PBL_TEST_SETUP(speaker_service) {
   s_samples_written = 0;
   s_nonzero_samples = 0;
   s_output_count = 0;
-  s_speaker_muted = false;
-  s_dnd_mute_speaker = false;
-  s_dnd_active = false;
+  s_mode_volume = 100;
+  s_mode_app_sound = true;
   speaker_service_init();
 }
 
@@ -601,30 +598,31 @@ PBL_TEST(speaker_service, refill_catches_up_to_queue_capacity) {
   pbl_test_assert_eq(s_samples_written, 1536);
 }
 
-PBL_TEST(speaker_service, quiet_time_mutes_non_critical_sounds) {
-  s_dnd_mute_speaker = true;
-  s_dnd_active = true;
+PBL_TEST(speaker_service, mode_can_mute_apps) {
+  s_mode_app_sound = false;
 
-  pbl_test_assert(speaker_service_play_tone(1000, 500, 0, 0, SpeakerPriorityNotification, 80));
+  pbl_test_assert(speaker_service_play_tone(1000, 500, 0, 0, SpeakerPriorityApp, 80));
   pbl_test_assert(s_mute);
   pbl_test_assert(speaker_service_is_muted());
 }
 
-PBL_TEST(speaker_service, quiet_time_does_not_mute_alarms) {
-  s_dnd_mute_speaker = true;
-  s_dnd_active = true;
+PBL_TEST(speaker_service, muted_apps_do_not_mute_alerts) {
+  s_mode_app_sound = false;
+  const SpeakerPriority priorities[] = {SpeakerPriorityNotification, SpeakerPriorityCritical};
 
-  pbl_test_assert(speaker_service_play_tone(1000, 500, 0, 0, SpeakerPriorityCritical, 80));
-  pbl_test_assert(!s_mute);
-  pbl_test_assert_eq(s_gain, -7000);
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(priorities); i++) {
+    pbl_test_assert(speaker_service_play_tone(1000, 500, 0, 0, priorities[i], 80));
+    pbl_test_assert(!s_mute);
+    pbl_test_assert_eq(s_gain, -7000);
 
-  speaker_service_handle_audio_prefs_changed();
-  pbl_test_assert(!s_mute);
-  pbl_test_assert_eq(s_gain, -7000);
+    speaker_service_handle_audio_prefs_changed();
+    pbl_test_assert(!s_mute);
+    pbl_test_assert_eq(s_gain, -7000);
+  }
 }
 
-PBL_TEST(speaker_service, speaker_mute_still_mutes_alarms) {
-  s_speaker_muted = true;
+PBL_TEST(speaker_service, volume_off_in_a_mode_mutes_alarms) {
+  s_mode_volume = 0;
 
   pbl_test_assert(speaker_service_play_tone(1000, 500, 0, 0, SpeakerPriorityCritical, 80));
   pbl_test_assert(s_mute);

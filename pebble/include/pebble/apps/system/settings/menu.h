@@ -13,10 +13,10 @@
 typedef enum {
   SettingsMenuItemBluetooth = 0,
   SettingsMenuItemNotifications,
-#if defined(CONFIG_HAPTICS) || defined(CONFIG_SPEAKER)
+#ifdef CONFIG_HAPTICS
   SettingsMenuItemVibrations,
 #endif
-  SettingsMenuItemQuietTime,
+  SettingsMenuItemModes,
   SettingsMenuItemTimeline,
   SettingsMenuItemQuickLaunch,
   SettingsMenuItemDateTime,
@@ -44,6 +44,8 @@ typedef void (*SettingsDrawRowCallback)(SettingsCallbacks *context, GContext *ct
 typedef uint16_t (*SettingsNumRowsCallback)(SettingsCallbacks *context);
 typedef int16_t (*SettingsRowHeightCallback)(SettingsCallbacks *context, uint16_t row,
                                              bool is_selected);
+//! @return The title of the group that starts with a row, "" for only a line, or NULL
+typedef const char *(*SettingsGetHeaderCallback)(SettingsCallbacks *context, uint16_t row);
 typedef void (*SettingsExpandCallback)(SettingsCallbacks *context);
 typedef void (*SettingsAppearCallback)(SettingsCallbacks *context);
 typedef void (*SettingsHideCallback)(SettingsCallbacks *context);
@@ -57,6 +59,7 @@ struct SettingsCallbacks {
   SettingsSelectClickCallback select_click;
   SettingsNumRowsCallback num_rows;
   SettingsRowHeightCallback row_height;
+  SettingsGetHeaderCallback get_header;
   SettingsExpandCallback expand;
   SettingsAppearCallback appear;
   SettingsHideCallback hide;
@@ -77,3 +80,6 @@ int16_t settings_menu_get_selected_row(SettingsMenuItem category);
 
 const SettingsModuleMetadata *settings_menu_get_submodule_info(SettingsMenuItem category);
 void settings_menu_push(SettingsMenuItem category);
+
+//! Launch arguments, with APP_LAUNCH_SYSTEM, that open Settings at the page of a mode
+#define SETTINGS_LAUNCH_ARGS_MODE(mode) ((const void *)(uintptr_t)((mode) + 1))

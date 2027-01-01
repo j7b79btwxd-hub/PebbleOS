@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include "quiet_time.h"
+#include "modes.h"
 
 #include "window.h"
 
@@ -14,13 +14,13 @@
 
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/ui/action_menu_window.h>
+#include <pebble/apps/system/mode_settings.h>
 #include <pebble/apps/system/settings/menu.h>
 #include <pebble/graphics/ui/action_menu_window_private.h>
 #include <pebble/graphics/ui/menu_layer.h>
 #include <pebble/services/alarms/alarm.h>
 #include <pebble/services/clock.h>
-#include <pebble/services/notifications/alerts_preferences.h>
-#include <pebble/services/notifications/alerts_private.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
@@ -31,10 +31,12 @@
 
 typedef struct {
   SettingsCallbacks callbacks;
-} SettingsQuietTimeData;
+  DeviceMode mode;
+} ModePageData;
 
 typedef struct {
   SettingsCallbacks callbacks;
+  DeviceMode mode;
   DoNotDisturbScheduleSlot slots[DND_NUM_SCHEDULE_SLOTS];
   unsigned int row_slots[DND_NUM_SCHEDULE_SLOTS];
   unsigned int num_slots;
@@ -48,73 +50,21 @@ typedef struct {
   GBitmap add_icon;
   uint32_t add_icon_resource_id;
   bool show_limit_reached_text;
-} SettingsQuietTimeScheduleData;
+} ScheduleData;
 
-typedef struct {
-  SettingsCallbacks callbacks;
-} SettingsQuietTimeBacklightData;
-
-enum QuietTimeItem {
-  QuietTimeItemManual,
-  QuietTimeItemSmartDnd,
-  QuietTimeItemSchedule,
-  QuietTimeItemInterruptions,
-  QuietTimeItemNotifications,
-  QuietTimeItemBacklight,
-#ifdef CONFIG_SPEAKER
-  QuietTimeItemMuteSpeaker,
-#endif
-  QuietTimeItem_Count,
-};
+typedef enum {
+  ModeItemSchedule,
+  ModeItemCalendarAware,
+  ModeItemScreen,
+  ModeItemNoise,
+  ModeItemAutoDismiss,
+  ModeItemCount,
+} ModeItem;
 
 static_assert((int)DoNotDisturbScheduleKindEveryday == (int)DayPickerKindEveryday);
 static_assert((int)DoNotDisturbScheduleKindWeekdays == (int)DayPickerKindWeekdays);
 static_assert((int)DoNotDisturbScheduleKindWeekends == (int)DayPickerKindWeekends);
 static_assert((int)DoNotDisturbScheduleKindCustom == (int)DayPickerKindCustom);
-
-enum QuietTimeBacklightItem {
-  QuietTimeBacklightItemMotion,
-#ifdef CONFIG_TOUCH
-  QuietTimeBacklightItemTouch,
-#endif
-  QuietTimeBacklightItemNotifications,
-  QuietTimeBacklightItem_Count,
-};
-
-static const AlertMask s_dnd_mask_cycle[] = {
-  AlertMaskAllOff,
-  AlertMaskPhoneCalls,
-};
-
-static AlertMask prv_cycle_dnd_mask(void) {
-  AlertMask mask = alerts_get_dnd_mask();
-  int index = 0;
-  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_dnd_mask_cycle); i++) {
-    if (s_dnd_mask_cycle[i] == mask) {
-      index = i;
-      break;
-    }
-  }
-  mask = s_dnd_mask_cycle[(index + 1) % PBL_ARRAY_SIZE(s_dnd_mask_cycle)];
-  alerts_set_dnd_mask(mask);
-  return mask;
-}
-
-static const char *prv_get_dnd_mask_subtitle(void *i18n_key) {
-  const char *title = nullptr;
-  switch (alerts_get_dnd_mask()) {
-    case AlertMaskAllOff:
-      title = pbl_i18n_get("Quiet All Notifications", i18n_key);
-      break;
-    case AlertMaskPhoneCalls:
-      title = pbl_i18n_get("Allow Phone Calls", i18n_key);
-      break;
-    default:
-      title = "???";
-      break;
-  }
-  return title;
-}
 
 static void prv_get_dnd_time(const DoNotDisturbSchedule *schedule, char *time_string,
                              const uint8_t len) {
@@ -125,18 +75,18 @@ static void prv_get_dnd_time(const DoNotDisturbSchedule *schedule, char *time_st
   clock_format_time(buffer, len - current_length, schedule->to_hour, schedule->to_minute, true);
 }
 
-static void prv_load_schedules(SettingsQuietTimeScheduleData *data) {
+static void prv_load_schedules(ScheduleData *data) {
   data->num_slots = 0;
   for (unsigned int i = 0; i < DND_NUM_SCHEDULE_SLOTS; i++) {
-    do_not_disturb_get_schedule_slot(i, &data->slots[i]);
+    device_mode_get_schedule_slot(data->mode, i, &data->slots[i]);
     if (data->slots[i].used) {
       data->row_slots[data->num_slots++] = i;
     }
   }
 }
 
-static void prv_reload_schedules(SettingsQuietTimeScheduleData *data) {
-  settings_menu_reload_data(SettingsMenuItemQuietTime);
+static void prv_reload_schedules(ScheduleData *data) {
+  settings_menu_reload_data(SettingsMenuItemModes);
 }
 
 static DayPickerResult prv_get_day_picker_result(const DoNotDisturbScheduleSlot *slot) {
@@ -163,7 +113,7 @@ static void prv_set_slot_days(DoNotDisturbScheduleSlot *slot, const DayPickerRes
 }
 
 static void prv_day_picker_push(DayPickerResult initial, DayPickerCallback callback,
-                                SettingsQuietTimeScheduleData *data) {
+                                ScheduleData *data) {
   const DayPickerConfig config = {
     .initial = initial,
     .highlight_color = shell_prefs_get_theme_highlight_color(),
@@ -184,25 +134,24 @@ enum {
 };
 
 //! Read the selected slot again, as the phone may have changed it since the list was loaded
-static bool prv_get_selected_slot(SettingsQuietTimeScheduleData *data,
-                                  DoNotDisturbScheduleSlot *slot) {
-  do_not_disturb_get_schedule_slot(data->selected_slot, slot);
+static bool prv_get_selected_slot(ScheduleData *data, DoNotDisturbScheduleSlot *slot) {
+  device_mode_get_schedule_slot(data->mode, data->selected_slot, slot);
   return slot->used;
 }
 
 static void prv_toggle_scheduled_dnd(ActionMenu *action_menu, const ActionMenuItem *item,
                                      void *context) {
-  SettingsQuietTimeScheduleData *data = context;
+  ScheduleData *data = context;
   DoNotDisturbScheduleSlot slot;
   if (prv_get_selected_slot(data, &slot)) {
     slot.enabled = !slot.enabled;
-    do_not_disturb_set_schedule_slot(data->selected_slot, &slot);
+    device_mode_set_schedule_slot(data->mode, data->selected_slot, &slot);
   }
   prv_reload_schedules(data);
 }
 
 static void prv_complete_schedule(TimeRangeSelectionWindowData *schedule_window, void *context) {
-  SettingsQuietTimeScheduleData *data = context;
+  ScheduleData *data = context;
   DoNotDisturbScheduleSlot slot = data->new_slot;
   if (!data->adding && !prv_get_selected_slot(data, &slot)) {
     prv_reload_schedules(data);
@@ -225,9 +174,9 @@ static void prv_complete_schedule(TimeRangeSelectionWindowData *schedule_window,
   }
 
   if (data->adding) {
-    do_not_disturb_add_schedule_slot(&slot);
+    device_mode_add_schedule_slot(data->mode, &slot);
   } else {
-    do_not_disturb_set_schedule_slot(data->selected_slot, &slot);
+    device_mode_set_schedule_slot(data->mode, data->selected_slot, &slot);
   }
   prv_reload_schedules(data);
 
@@ -236,7 +185,7 @@ static void prv_complete_schedule(TimeRangeSelectionWindowData *schedule_window,
 }
 
 static void prv_time_range_select_window_push(const DoNotDisturbSchedule *schedule,
-                                              SettingsQuietTimeScheduleData *data) {
+                                              ScheduleData *data) {
   TimeRangeSelectionWindowData *schedule_window = &data->schedule_window;
   if (data->schedule_window_initialized) {
     time_range_selection_window_deinit(schedule_window);
@@ -253,45 +202,45 @@ static void prv_time_range_select_window_push(const DoNotDisturbSchedule *schedu
 
 static void prv_dnd_set_schedule(ActionMenu *action_menu, const ActionMenuItem *item,
                                  void *context) {
-  SettingsQuietTimeScheduleData *data = context;
+  ScheduleData *data = context;
   data->adding = false;
   prv_time_range_select_window_push(&data->slots[data->selected_slot].schedule, data);
 }
 
 static void prv_change_days_callback(DayPickerResult result, void *context) {
-  SettingsQuietTimeScheduleData *data = context;
+  ScheduleData *data = context;
   DoNotDisturbScheduleSlot slot;
   if (prv_get_selected_slot(data, &slot)) {
     prv_set_slot_days(&slot, &result);
-    do_not_disturb_set_schedule_slot(data->selected_slot, &slot);
+    device_mode_set_schedule_slot(data->mode, data->selected_slot, &slot);
   }
   prv_reload_schedules(data);
 }
 
 static void prv_dnd_change_days(ActionMenu *action_menu, const ActionMenuItem *item,
                                 void *context) {
-  SettingsQuietTimeScheduleData *data = context;
+  ScheduleData *data = context;
   prv_day_picker_push(prv_get_day_picker_result(&data->slots[data->selected_slot]),
                       prv_change_days_callback, data);
 }
 
 static void prv_dnd_delete_schedule(ActionMenu *action_menu, const ActionMenuItem *item,
                                     void *context) {
-  SettingsQuietTimeScheduleData *data = context;
-  do_not_disturb_delete_schedule_slot(data->selected_slot);
+  ScheduleData *data = context;
+  device_mode_delete_schedule_slot(data->mode, data->selected_slot);
   prv_reload_schedules(data);
 }
 
 static void prv_scheduled_dnd_menu_cleanup(ActionMenu *action_menu, const ActionMenuItem *item,
                                            void *context) {
   ActionMenuLevel *root_level = action_menu_get_root_level(action_menu);
-  SettingsQuietTimeScheduleData *data = context;
+  ScheduleData *data = context;
   app_free(data->action_menu_text);
   pbl_i18n_free_all(&data->action_menu);
   app_free(root_level);
 }
 
-static void prv_scheduled_dnd_menu_push(SettingsQuietTimeScheduleData *data) {
+static void prv_scheduled_dnd_menu_push(ScheduleData *data) {
   const DoNotDisturbScheduleSlot *slot = &data->slots[data->selected_slot];
   data->action_menu = (ActionMenuConfig){
     .context = data,
@@ -348,7 +297,7 @@ static void prv_scheduled_dnd_menu_push(SettingsQuietTimeScheduleData *data) {
 ///////////////////////////////
 
 static void prv_add_day_picker_callback(DayPickerResult result, void *context) {
-  SettingsQuietTimeScheduleData *data = context;
+  ScheduleData *data = context;
   data->new_slot = (DoNotDisturbScheduleSlot){
     .schedule = {
       .from_hour = 22,
@@ -361,7 +310,7 @@ static void prv_add_day_picker_callback(DayPickerResult result, void *context) {
 }
 
 static void prv_schedule_deinit_cb(SettingsCallbacks *context) {
-  SettingsQuietTimeScheduleData *data = (SettingsQuietTimeScheduleData *)context;
+  ScheduleData *data = (ScheduleData *)context;
   if (data->schedule_window_initialized) {
     time_range_selection_window_deinit(&data->schedule_window);
   }
@@ -370,8 +319,7 @@ static void prv_schedule_deinit_cb(SettingsCallbacks *context) {
   app_free(data);
 }
 
-static void prv_draw_add_schedule_row(SettingsQuietTimeScheduleData *data, GContext *ctx,
-                                      const Layer *cell_layer) {
+static void prv_draw_add_schedule_row(ScheduleData *data, GContext *ctx, const Layer *cell_layer) {
   GRect box;
   uint32_t new_bitmap_resource = RESOURCE_ID_PLUS_ICON_BLACK;
 
@@ -413,7 +361,7 @@ static void prv_draw_add_schedule_row(SettingsQuietTimeScheduleData *data, GCont
 
 static void prv_schedule_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
                                      const Layer *cell_layer, uint16_t row, bool selected) {
-  SettingsQuietTimeScheduleData *data = (SettingsQuietTimeScheduleData *)context;
+  ScheduleData *data = (ScheduleData *)context;
   if (row == 0) {
     prv_draw_add_schedule_row(data, ctx, cell_layer);
     return;
@@ -440,7 +388,7 @@ static void prv_schedule_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
 }
 
 static void prv_schedule_select_click_cb(SettingsCallbacks *context, uint16_t row) {
-  SettingsQuietTimeScheduleData *data = (SettingsQuietTimeScheduleData *)context;
+  ScheduleData *data = (ScheduleData *)context;
 
   if (row == 0) {
     if (data->num_slots == DND_NUM_SCHEDULE_SLOTS) {
@@ -453,26 +401,27 @@ static void prv_schedule_select_click_cb(SettingsCallbacks *context, uint16_t ro
     data->selected_slot = data->row_slots[row - 1];
     prv_scheduled_dnd_menu_push(data);
   }
-  settings_menu_reload_data(SettingsMenuItemQuietTime);
+  settings_menu_reload_data(SettingsMenuItemModes);
 }
 
 static void prv_schedule_selection_changed_cb(SettingsCallbacks *context, uint16_t new_row,
                                               uint16_t old_row) {
-  SettingsQuietTimeScheduleData *data = (SettingsQuietTimeScheduleData *)context;
+  ScheduleData *data = (ScheduleData *)context;
   if (old_row == 0) {
     data->show_limit_reached_text = false;
   }
 }
 
 static uint16_t prv_schedule_num_rows_cb(SettingsCallbacks *context) {
-  SettingsQuietTimeScheduleData *data = (SettingsQuietTimeScheduleData *)context;
+  ScheduleData *data = (ScheduleData *)context;
   // Every reload passes here, including the one for a pref synced by the phone
   prv_load_schedules(data);
   return 1 + data->num_slots;
 }
 
-static void prv_schedule_submenu_push(void) {
-  SettingsQuietTimeScheduleData *data = app_zalloc_check(sizeof(*data));
+static void prv_schedule_submenu_push(DeviceMode mode) {
+  ScheduleData *data = app_zalloc_check(sizeof(*data));
+  data->mode = mode;
 
   data->callbacks = (SettingsCallbacks){
     .deinit = prv_schedule_deinit_cb,
@@ -482,218 +431,133 @@ static void prv_schedule_submenu_push(void) {
     .num_rows = prv_schedule_num_rows_cb,
   };
 
-  Window *window = settings_window_create_with_title(SettingsMenuItemQuietTime,
+  Window *window = settings_window_create_with_title(SettingsMenuItemModes,
                                                      pbl_i18n_noop("Schedule"), &data->callbacks);
   prv_load_schedules(data);
   app_window_stack_push(window, true /* animated */);
 }
 
-static const char *prv_get_dnd_notifications_subtitle(void *i18n_key) {
-  if (alerts_preferences_dnd_get_show_notifications() == DndNotificationModeHide) {
-    return pbl_i18n_get("Off", i18n_key);
-  }
-  if (alerts_preferences_dnd_get_auto_dismiss()) {
-    return pbl_i18n_get("On - Auto Dismiss", i18n_key);
-  }
-  return pbl_i18n_get("On - Persistent", i18n_key);
-}
-
-static void prv_cycle_dnd_notifications(void) {
-  if (alerts_preferences_dnd_get_show_notifications() == DndNotificationModeHide) {
-    alerts_preferences_dnd_set_show_notifications(DndNotificationModeShow);
-    alerts_preferences_dnd_set_auto_dismiss(false);
-  } else if (!alerts_preferences_dnd_get_auto_dismiss()) {
-    alerts_preferences_dnd_set_auto_dismiss(true);
-  } else {
-    alerts_preferences_dnd_set_show_notifications(DndNotificationModeHide);
-    alerts_preferences_dnd_set_auto_dismiss(false);
-  }
-}
-
 ///////////////////////////////
-// Backlight sub-menu
+// The page of a mode
 ///////////////////////////////
 
-static void prv_backlight_deinit_cb(SettingsCallbacks *context) {
-  SettingsQuietTimeBacklightData *data = (SettingsQuietTimeBacklightData *)context;
-  pbl_i18n_free_all(data);
-  app_free(data);
+static void prv_page_deinit_cb(SettingsCallbacks *context) {
+  pbl_i18n_free_all(context);
+  app_free(context);
 }
 
-static void prv_backlight_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
-                                      const Layer *cell_layer, uint16_t row, bool selected) {
-  SettingsQuietTimeBacklightData *data = (SettingsQuietTimeBacklightData *)context;
-  const char *title = nullptr;
-  const char *subtitle = nullptr;
-  switch (row) {
-    case QuietTimeBacklightItemMotion:
-      title = pbl_i18n_noop("Motion");
-      subtitle = alerts_preferences_dnd_get_motion_backlight() ? pbl_i18n_noop("On")
-                                                               : pbl_i18n_noop("Off");
-      break;
-#ifdef CONFIG_TOUCH
-    case QuietTimeBacklightItemTouch:
-      title = pbl_i18n_noop("Touch");
-      subtitle =
-          alerts_preferences_dnd_get_touch_backlight() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
-      break;
-#endif
-    case QuietTimeBacklightItemNotifications:
-      title = pbl_i18n_noop("Notifications");
-      subtitle = alerts_preferences_dnd_get_notification_backlight() ? pbl_i18n_noop("On")
-                                                                     : pbl_i18n_noop("Off");
-      break;
-    default:
-      pbl_panic();
-  }
-  menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(title, data), pbl_i18n_get(subtitle, data),
-                       nullptr);
-}
-
-static void prv_backlight_select_click_cb(SettingsCallbacks *context, uint16_t row) {
-  switch (row) {
-    case QuietTimeBacklightItemMotion:
-      alerts_preferences_dnd_set_motion_backlight(!alerts_preferences_dnd_get_motion_backlight());
-      break;
-#ifdef CONFIG_TOUCH
-    case QuietTimeBacklightItemTouch:
-      alerts_preferences_dnd_set_touch_backlight(!alerts_preferences_dnd_get_touch_backlight());
-      break;
-#endif
-    case QuietTimeBacklightItemNotifications:
-      alerts_preferences_dnd_set_notification_backlight(
-          !alerts_preferences_dnd_get_notification_backlight());
-      break;
-    default:
-      pbl_panic();
-  }
-  settings_menu_reload_data(SettingsMenuItemQuietTime);
-}
-
-static uint16_t prv_backlight_num_rows_cb(SettingsCallbacks *context) {
-  return QuietTimeBacklightItem_Count;
-}
-
-static void prv_backlight_submenu_push(void) {
-  SettingsQuietTimeBacklightData *data = app_zalloc_check(sizeof(*data));
-
-  data->callbacks = (SettingsCallbacks){
-    .deinit = prv_backlight_deinit_cb,
-    .draw_row = prv_backlight_draw_row_cb,
-    .select_click = prv_backlight_select_click_cb,
-    .num_rows = prv_backlight_num_rows_cb,
+static void prv_page_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Layer *cell_layer,
+                                 uint16_t row, bool selected) {
+  const ModePageData *data = (ModePageData *)context;
+  static const char *const s_titles[ModeItemCount] = {
+    [ModeItemSchedule] = pbl_i18n_noop("Schedule"),
+    [ModeItemCalendarAware] = pbl_i18n_noop("Calendar Aware"),
+    [ModeItemScreen] = pbl_i18n_noop("Screen"),
+    [ModeItemNoise] = pbl_i18n_noop("Noise"),
+    [ModeItemAutoDismiss] = pbl_i18n_noop("Auto Dismiss"),
   };
+  const ModeItem item = (ModeItem)row;
+  const char *subtitle = nullptr;
+  if (item == ModeItemCalendarAware || item == ModeItemAutoDismiss) {
+    const bool on = (item == ModeItemCalendarAware)
+                        ? device_mode_is_calendar_aware(data->mode)
+                        : device_mode_get_setting(data->mode, ModeSettingAutoDismiss);
+    subtitle = on ? pbl_i18n_get("On", data) : pbl_i18n_get("Off", data);
+  }
+  menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(s_titles[item], data), subtitle, nullptr);
+}
 
-  Window *window = settings_window_create_with_title(SettingsMenuItemQuietTime,
-                                                     pbl_i18n_noop("Backlight"), &data->callbacks);
-  app_window_stack_push(window, true /* animated */);
+static void prv_page_select_click_cb(SettingsCallbacks *context, uint16_t row) {
+  const DeviceMode mode = ((ModePageData *)context)->mode;
+  switch ((ModeItem)row) {
+    case ModeItemSchedule:
+      prv_schedule_submenu_push(mode);
+      break;
+    case ModeItemCalendarAware:
+      device_mode_set_calendar_aware(mode, !device_mode_is_calendar_aware(mode));
+      break;
+    case ModeItemScreen:
+      mode_settings_push_screen(mode, false /* has_advanced */);
+      break;
+    case ModeItemNoise:
+      mode_settings_push_noise(mode, false /* has_advanced */);
+      break;
+    case ModeItemAutoDismiss:
+      device_mode_set_setting(mode, ModeSettingAutoDismiss,
+                              !device_mode_get_setting(mode, ModeSettingAutoDismiss));
+      break;
+    default:
+      pbl_panic();
+  }
+  settings_menu_reload_data(SettingsMenuItemModes);
+}
+
+static const char *prv_page_get_header_cb(SettingsCallbacks *context, uint16_t row) {
+  switch ((ModeItem)row) {
+    case ModeItemSchedule:
+      return pbl_i18n_noop("Turn on");
+    case ModeItemScreen:
+      return pbl_i18n_noop("While it is on");
+    default:
+      return nullptr;
+  }
+}
+
+static uint16_t prv_page_num_rows_cb(SettingsCallbacks *context) {
+  return ModeItemCount;
+}
+
+void settings_modes_push_page(DeviceMode mode) {
+  ModePageData *data = app_zalloc_check(sizeof(*data));
+  data->mode = mode;
+  data->callbacks = (SettingsCallbacks){
+    .deinit = prv_page_deinit_cb,
+    .draw_row = prv_page_draw_row_cb,
+    .select_click = prv_page_select_click_cb,
+    .num_rows = prv_page_num_rows_cb,
+    .get_header = prv_page_get_header_cb,
+  };
+  app_window_stack_push(
+      settings_window_create_with_title(SettingsMenuItemModes, mode_settings_get_mode_name(mode),
+                                        &data->callbacks),
+      true /* animated */);
 }
 
 ///////////////////////////////
-// Top-level Quiet Time menu
+// The list of modes
 ///////////////////////////////
-
-static void prv_deinit_cb(SettingsCallbacks *context) {
-  SettingsQuietTimeData *data = (SettingsQuietTimeData *)context;
-  pbl_i18n_free_all(data);
-  app_free(data);
-}
 
 static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Layer *cell_layer,
                             uint16_t row, bool selected) {
-  SettingsQuietTimeData *data = (SettingsQuietTimeData *)context;
-  const char *title = nullptr;
-  const char *subtitle = nullptr;
-
-  switch (row) {
-    case QuietTimeItemManual:
-      title = pbl_i18n_get("Manual", data);
-      subtitle = do_not_disturb_is_manually_enabled() ? pbl_i18n_get("On", data)
-                                                      : pbl_i18n_get("Off", data);
-      break;
-    case QuietTimeItemSmartDnd:
-      title = pbl_i18n_get("Calendar Aware", data);
-      subtitle = do_not_disturb_is_smart_dnd_enabled() ? pbl_i18n_get("On", data)
-                                                       : pbl_i18n_get("Off", data);
-      break;
-    case QuietTimeItemSchedule:
-      title = pbl_i18n_get("Schedule", data);
-      break;
-    case QuietTimeItemInterruptions:
-      title = pbl_i18n_get("Interruptions", data);
-      subtitle = prv_get_dnd_mask_subtitle(data);
-      break;
-    case QuietTimeItemNotifications:
-      title = pbl_i18n_get("Notifications", data);
-      subtitle = prv_get_dnd_notifications_subtitle(data);
-      break;
-    case QuietTimeItemBacklight:
-      title = pbl_i18n_get("Backlight", data);
-      break;
-#ifdef CONFIG_SPEAKER
-    case QuietTimeItemMuteSpeaker:
-      title = pbl_i18n_get("Mute Speaker", data);
-      subtitle = alerts_preferences_dnd_get_mute_speaker() ? pbl_i18n_get("On", data)
-                                                           : pbl_i18n_get("Off", data);
-      break;
-#endif
-    default:
-      pbl_panic();
-  }
-  menu_cell_basic_draw(ctx, cell_layer, title, subtitle, nullptr);
+  const DeviceMode mode = (DeviceMode)row;
+  menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(mode_settings_get_mode_name(mode), context),
+                       (device_mode_get() == mode) ? pbl_i18n_get("On", context) : nullptr,
+                       nullptr);
 }
 
 static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
-  switch (row) {
-    case QuietTimeItemManual:
-      do_not_disturb_toggle_manually_enabled(ManualDNDFirstUseSourceSettingsMenu);
-      break;
-    case QuietTimeItemSmartDnd:
-      do_not_disturb_toggle_smart_dnd();
-      break;
-    case QuietTimeItemSchedule:
-      prv_schedule_submenu_push();
-      break;
-    case QuietTimeItemInterruptions:
-      prv_cycle_dnd_mask();
-      break;
-    case QuietTimeItemNotifications:
-      prv_cycle_dnd_notifications();
-      break;
-    case QuietTimeItemBacklight:
-      prv_backlight_submenu_push();
-      break;
-#ifdef CONFIG_SPEAKER
-    case QuietTimeItemMuteSpeaker:
-      alerts_preferences_dnd_set_mute_speaker(!alerts_preferences_dnd_get_mute_speaker());
-      break;
-#endif
-    default:
-      pbl_panic();
-  }
-  settings_menu_reload_data(SettingsMenuItemQuietTime);
+  settings_modes_push_page((DeviceMode)row);
 }
 
 static uint16_t prv_num_rows_cb(SettingsCallbacks *context) {
-  return QuietTimeItem_Count;
+  return DeviceModeCount;
 }
 
 static Window *prv_init(void) {
-  SettingsQuietTimeData *data = app_zalloc_check(sizeof(*data));
-
-  data->callbacks = (SettingsCallbacks){
-    .deinit = prv_deinit_cb,
+  SettingsCallbacks *callbacks = app_zalloc_check(sizeof(*callbacks));
+  *callbacks = (SettingsCallbacks){
+    .deinit = prv_page_deinit_cb,
     .draw_row = prv_draw_row_cb,
     .select_click = prv_select_click_cb,
     .num_rows = prv_num_rows_cb,
   };
-
-  return settings_window_create(SettingsMenuItemQuietTime, &data->callbacks);
+  return settings_window_create(SettingsMenuItemModes, callbacks);
 }
 
-const SettingsModuleMetadata *settings_quiet_time_get_info(void) {
+const SettingsModuleMetadata *settings_modes_get_info(void) {
   static const SettingsModuleMetadata s_module_info = {
-    .name = pbl_i18n_noop("Quiet Time"),
+    /// Settings page with the Normal, Quiet, Theater and Sleep modes
+    .name = pbl_i18n_noop("Modes"),
     .init = prv_init,
   };
 

@@ -3,13 +3,17 @@
 
 #include "settings.h"
 
+#include "modes.h"
+
 #include <pbl/i18n/i18n.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/util/size.h>
 
 #include <pebble/applib/app.h>
+#include <pebble/applib/app_launch_reason.h>
 #include <pebble/applib/app_malloc.h>
 #include <pebble/apps/system/settings/menu.h>
+#include <pebble/process_management/process_manager.h>
 #include <pebble/shell/normal/app_idle_timeout.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/app_window_stack.h>
@@ -30,10 +34,10 @@
 static const uint32_t SETTINGS_MENU_ICON_RESOURCES[SettingsMenuItem_Count] = {
   [SettingsMenuItemBluetooth] = RESOURCE_ID_SETTINGS_MENU_ICON_BLUETOOTH,
   [SettingsMenuItemNotifications] = RESOURCE_ID_SETTINGS_MENU_ICON_NOTIFICATIONS,
-#if defined(CONFIG_HAPTICS) || defined(CONFIG_SPEAKER)
+#ifdef CONFIG_HAPTICS
   [SettingsMenuItemVibrations] = RESOURCE_ID_SETTINGS_MENU_ICON_VIBRATIONS,
 #endif
-  [SettingsMenuItemQuietTime] = RESOURCE_ID_SETTINGS_MENU_ICON_QUIET_TIME,
+  [SettingsMenuItemModes] = RESOURCE_ID_SETTINGS_MENU_ICON_QUIET_TIME,
   [SettingsMenuItemTimeline] = RESOURCE_ID_SETTINGS_MENU_ICON_TIMELINE,
   [SettingsMenuItemQuickLaunch] = RESOURCE_ID_SETTINGS_MENU_ICON_QUICK_LAUNCH,
   [SettingsMenuItemDateTime] = RESOURCE_ID_SETTINGS_MENU_ICON_DATE_TIME,

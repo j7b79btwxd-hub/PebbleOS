@@ -204,6 +204,8 @@ void backlight_set_touch_wake(BacklightTouchWake wake);
 // touch_service_is_enabled() query returns false to apps.
 bool touch_is_globally_enabled(void);
 void touch_set_globally_enabled(bool enable);
+//! Apply the touch setting of the current mode. The preference above is the one of Normal.
+void touch_set_active(bool active);
 
 // Touch-navigation sub-pref, ANDed with the master "Touch" kill switch above
 // (touch_is_globally_enabled) for the SYSTEM experience: menus, notifications
