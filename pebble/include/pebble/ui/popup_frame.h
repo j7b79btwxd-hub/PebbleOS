@@ -31,6 +31,7 @@ typedef enum PopupColor {
   PopupColorGreen,
   PopupColorBlue,
   PopupColorPurple,
+  PopupColorAlert, //!< strong red for both themes, with white text
   PopupColorCount,
 } PopupColor;
 

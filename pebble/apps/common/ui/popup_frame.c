@@ -50,6 +50,7 @@ static const HeaderColor s_presets[PopupColorCount] = {
   [PopupColorGreen] = {SOLID(GColorMintGreen), SOLID(GColorDarkGreen)},
   [PopupColorBlue] = {SOLID(GColorCeleste), SOLID(GColorOxfordBlue)},
   [PopupColorPurple] = {SOLID(GColorRichBrilliantLavender), SOLID(GColorImperialPurple)},
+  [PopupColorAlert] = {SOLID(GColorRed), SOLID(GColorRed)},
 };
 
 //! One per accent color of the Themes settings

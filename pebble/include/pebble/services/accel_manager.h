@@ -57,7 +57,11 @@ PBL_WIRE_CHANNEL_DECLARE(accel_double_tap_chan);
  */
 PBL_WIRE_CHANNEL_DECLARE(accel_motion_backlight_chan);
 
-/** @brief Movements weaker than a shake, see accel_manager_watch_movement(). No data. */
+/**
+ * @brief Movements weaker than a shake, see accel_manager_watch_movement().
+ *
+ * The data is nonzero if reading the accelerometer may have caused it.
+ */
 PBL_WIRE_CHANNEL_DECLARE(accel_movement_chan);
 
 /**
@@ -121,15 +125,24 @@ void accel_manager_enable(bool on);
  */
 void accel_manager_set_motion_backlight_enabled(bool enabled);
 
+/** @brief Who waits for a movement. */
+typedef enum {
+  /** The light. Only while the motion backlight is enabled. */
+  AccelMovementWatcher_Light,
+  /** The lock. Only while nothing else uses movements or shakes. */
+  AccelMovementWatcher_Lock,
+} AccelMovementWatcher;
+
 /**
- * @brief Watch for the next movement, however gentle, while the motion backlight is enabled.
+ * @brief Watch for the next movement, however gentle.
  *
- * It is published once on @ref accel_movement_chan. Shakes are only detected again from then on,
- * at the motion sensitivity.
+ * It is published once on @ref accel_movement_chan, whoever asked for it. Shakes are only detected
+ * again from then on, at the motion sensitivity.
  *
+ * @param watcher Who waits for it.
  * @param on true to watch, false to stop.
  */
-void accel_manager_watch_movement(bool on);
+void accel_manager_watch_movement(AccelMovementWatcher watcher, bool on);
 
 /** @brief Set the change between samples that counts as a movement, in mm/s2. */
 void accel_manager_set_movement_threshold(int32_t mm_s2);

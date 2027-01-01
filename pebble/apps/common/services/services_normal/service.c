@@ -15,6 +15,7 @@
 #include <pebble/services/blob_db/endpoint_private.h>
 #include <pebble/services/clock.h>
 #include <pebble/services/data_logging/data_logging_service.h>
+#include <pebble/services/lock.h>
 #include <pebble/services/mic_capture.h>
 #include <pebble/services/mic_manager.h>
 #include <pebble/services/mic_stream.h>
@@ -85,6 +86,10 @@ void services_normal_init(void) {
   clock_init_prev_dst();
 
   persist_service_init();
+
+#ifdef CONFIG_SERVICE_LOCK
+  lock_service_init();
+#endif
 
   app_install_manager_init();
 
