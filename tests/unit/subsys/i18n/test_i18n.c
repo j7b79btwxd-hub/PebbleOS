@@ -138,6 +138,65 @@ PBL_TEST(i18n, unset) {
   prv_assert_english();
 }
 
+// The fixture with "Music" and its translation replaced, both of the same length
+static uint8_t s_other_mo[sizeof(s_mo)];
+
+static void prv_replace(uint8_t *mo, const char *from, const char *to) {
+  const size_t length = strlen(from);
+  pbl_test_assert_eq(strlen(to), length);
+  for (size_t i = 0; i + length < s_mo_size; i++) {
+    if (memcmp(&mo[i], from, length + 1) == 0) {
+      memcpy(&mo[i], to, length);
+      return;
+    }
+  }
+  pbl_test_assert(false);
+}
+
+PBL_TEST(i18n, fallbacks) {
+  // The first catalog loses "Music", which the other one has
+  memcpy(s_other_mo, s_mo, sizeof(s_mo));
+  prv_replace(s_other_mo, "Musique", "MUSIQUE");
+  prv_replace(s_mo, "Music", "Xusic");
+  const char *other = pbl_i18n_ctx_get("Quiet Time", "Enabled", __FILE__);
+  pbl_test_assert_str_eq(other, "Activé");
+  pbl_test_assert_str_eq(pbl_i18n_get("Music", __FILE__), "Music");
+
+  struct pbl_i18n_catalog fallback = prv_catalog();
+  fallback.data = s_other_mo;
+  pbl_test_assert_eq(pbl_i18n_set_fallbacks(&fallback, 1), 0);
+  // The miss is forgotten, not the translation that is in use
+  pbl_test_assert_str_eq(pbl_i18n_get("Music", __FILE__), "MUSIQUE");
+  pbl_test_assert(pbl_i18n_ctx_get("Quiet Time", "Enabled", __FILE__) == other);
+  pbl_test_assert_eq(pbl_i18n_get_length("Music"), strlen("MUSIQUE"));
+  char buffer[16];
+  pbl_i18n_get_with_buffer("Music", buffer, sizeof(buffer));
+  pbl_test_assert_str_eq(buffer, "MUSIQUE");
+  pbl_test_assert_str_eq(pbl_i18n_get("Untranslated", __FILE__), "Untranslated");
+
+  pbl_test_assert_eq(pbl_i18n_set_fallbacks(NULL, 0), 0);
+  pbl_test_assert_eq(pbl_i18n_get_length("Music"), strlen("Music"));
+  pbl_i18n_free_all(__FILE__);
+}
+
+PBL_TEST(i18n, fallbacks_invalid) {
+  struct pbl_i18n_catalog catalogs[PBL_I18N_MAX_FALLBACKS + 1];
+  for (size_t i = 0; i <= PBL_I18N_MAX_FALLBACKS; i++) {
+    catalogs[i] = prv_catalog();
+  }
+  pbl_test_assert_eq(pbl_i18n_set_fallbacks(catalogs, PBL_I18N_MAX_FALLBACKS + 1), -EINVAL);
+  // One that can't be used is skipped
+  catalogs[0].size = 0;
+  pbl_test_assert_eq(pbl_i18n_set_fallbacks(catalogs, 2), -EINVAL);
+  pbl_test_assert_str_eq(pbl_i18n_get("Music", __FILE__), "Musique");
+  pbl_i18n_free_all(__FILE__);
+
+  // They go with the catalog
+  pbl_test_assert_eq(pbl_i18n_set_catalog(NULL), 0);
+  pbl_test_assert_eq(pbl_i18n_set_fallbacks(&catalogs[1], 1), -EINVAL);
+  prv_assert_english();
+}
+
 PBL_TEST(i18n, invalid_catalog) {
   s_mo[0] ^= 0xff;
   const struct pbl_i18n_catalog catalog = prv_catalog();

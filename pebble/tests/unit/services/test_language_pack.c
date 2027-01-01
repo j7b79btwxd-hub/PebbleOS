@@ -290,3 +290,56 @@ PBL_TEST(language_pack, invalid_pack_remains_removable) {
   pbl_test_assert(!language_pack_is_installed(3));
   pbl_test_assert_str_eq(pbl_i18n_get_locale(), "fr_FR");
 }
+
+#define SUPPLEMENT_FIXTURE_NAME "fr_supplement.pbpack"
+
+static void prv_install(const char *fixture) {
+  const char *path = language_pack_install_begin(LANGUAGE_PACK_ADD_FILENAME);
+  pbl_test_assert(path);
+  load_resource_fixture_on_pfs(RESOURCES_FIXTURE_PATH, fixture, path);
+  language_pack_install_end(true);
+}
+
+PBL_TEST(language_pack, supplement_completes_selected_pack) {
+  const char *music = pbl_i18n_get("Music", __FILE__);
+  pbl_test_assert_str_eq(pbl_i18n_get("Folder name", __FILE__), "Folder name");
+  s_num_language_change_events = 0;
+
+  prv_install(SUPPLEMENT_FIXTURE_NAME);
+  pbl_test_assert_eq(s_num_language_change_events, 1);
+  pbl_test_assert_str_eq(pbl_i18n_get_locale(), "fr_FR");
+  pbl_test_assert_str_eq(pbl_i18n_get("Folder name", __FILE__), "Nom du dossier");
+  // Still in use
+  pbl_test_assert(pbl_i18n_get("Music", __FILE__) == music);
+  // The selected pack goes first
+  pbl_test_assert_str_eq(pbl_i18n_get("Off", __FILE__), "Désactivé");
+  pbl_i18n_free_all(__FILE__);
+
+  // The other way around too
+  shell_prefs_set_language(ShellLanguagePack1);
+  pbl_test_assert_str_eq(pbl_i18n_get_locale(), "fr");
+  pbl_test_assert_str_eq(pbl_i18n_get("Off", __FILE__), "Non");
+  pbl_test_assert_str_eq(pbl_i18n_get("Music", __FILE__), "Musique");
+  pbl_i18n_free_all(__FILE__);
+
+  shell_prefs_set_language(ShellLanguageInstalledPack);
+  pbl_test_assert(language_pack_remove(1));
+  pbl_test_assert_str_eq(pbl_i18n_get("Folder name", __FILE__), "Folder name");
+  pbl_test_assert_str_eq(pbl_i18n_get("Music", __FILE__), "Musique");
+  pbl_i18n_free_all(__FILE__);
+}
+
+PBL_TEST(language_pack, other_language_is_not_a_supplement) {
+  s_num_language_change_events = 0;
+  prv_install(CHINESE_FIXTURE_NAME);
+  pbl_test_assert_eq(s_num_language_change_events, 0);
+  pbl_test_assert_str_eq(pbl_i18n_get("Folder name", __FILE__), "Folder name");
+  pbl_i18n_free_all(__FILE__);
+}
+
+PBL_TEST(language_pack, supplement_is_not_used_in_english) {
+  prv_install(SUPPLEMENT_FIXTURE_NAME);
+  shell_prefs_set_language(ShellLanguageEnglish);
+  pbl_test_assert_str_eq(pbl_i18n_get("Folder name", __FILE__), "Folder name");
+  pbl_i18n_free_all(__FILE__);
+}
