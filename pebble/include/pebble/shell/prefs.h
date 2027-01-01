@@ -127,6 +127,10 @@ void shell_prefs_set_keyboard_layout(KeyboardLayout layout);
 //! The user picked a layout, so the keyboard does not ask for it
 bool shell_prefs_is_keyboard_layout_chosen(void);
 
+//! Suggest words while typing, from the word files that are installed
+bool shell_prefs_get_keyboard_words(void);
+void shell_prefs_set_keyboard_words(bool enabled);
+
 //! Offer the keyboard when an app asks for dictation
 bool shell_prefs_get_keyboard_in_apps(void);
 void shell_prefs_set_keyboard_in_apps(bool enabled);
