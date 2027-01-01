@@ -19,8 +19,10 @@
 #include <pebble/popups/alarm_popup.h>
 #include <pebble/services/alarms/alarm.h>
 #include <pebble/services/clock.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/services/time.h>
+#include <pebble/services/vibe_pattern.h>
 #include <pebble/services/vibes/vibe_client.h>
 #include <pebble/services/vibes/vibe_score.h>
 #include <pebble/ui/dialogs/actionable_dialog.h>
@@ -109,6 +111,11 @@ typedef struct {
 
 AlarmPopupData *s_alarm_popup_data = nullptr;
 
+//! Alarms are set to only show in this mode
+static bool prv_is_silent(void) {
+  return !device_mode_get_setting(device_mode_get(), ModeSettingAlarms);
+}
+
 static void prv_vibe(struct pbl_work *work);
 
 // Outside the popup data: stopping must not wait for prv_vibe, which can stall on the event queue
@@ -159,6 +166,9 @@ static void prv_handle_speaker_finish(void *data, void *context) {
 }
 
 static void prv_start_sound(AlarmId id, bool vibe_driving_loop) {
+  if (prv_is_silent()) {
+    return;
+  }
   if (low_power_is_active()) {
     return; // Skip sound in LPM to conserve battery; vibration still runs.
   }
@@ -223,6 +233,12 @@ static void prv_vibe_main_cb(void *callback_context) {
       PBL_LOG_DBG("Alarm vibe: play %d/%d, fixed_pulse=%d", s_alarm_popup_data->vibe_count,
                   s_alarm_popup_data->max_vibes, s_alarm_popup_data->vibe_score == nullptr);
       vibes_cancel();
+      if (prv_is_silent()) {
+        // Only the popup, until it is dismissed or times out
+        return;
+      }
+      // So that it also plays with vibrations turned off
+      vibe_pattern_set_owner(VibePatternOwner_Alarm);
       if (s_alarm_popup_data->vibe_score) {
         vibe_score_do_vibe(s_alarm_popup_data->vibe_score);
       } else {

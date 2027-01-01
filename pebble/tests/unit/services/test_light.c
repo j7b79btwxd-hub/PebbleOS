@@ -14,6 +14,7 @@
 #include <fake_rtc.h>
 #include <fake_work.h>
 #include <pbl_test.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 
 // Stubs
@@ -103,9 +104,17 @@ uint32_t s_backlight_timeout_ms;
 uint32_t backlight_get_timeout_ms(void) {
   return s_backlight_timeout_ms;
 }
-static uint32_t s_backlight_manual_timeout_ms;
-uint32_t backlight_get_manual_timeout_ms(void) {
-  return s_backlight_manual_timeout_ms;
+static ModeBrightness s_mode_brightness;
+ModeBrightness device_mode_get_brightness(void) {
+  return s_mode_brightness;
+}
+static bool s_mode_allows_button_light;
+bool device_mode_allows_button_light(void) {
+  return s_mode_allows_button_light;
+}
+static uint32_t s_light_time_ms;
+uint32_t device_mode_get_light_time_ms(DeviceMode mode) {
+  return s_light_time_ms;
 }
 void backlight_set_timeout_ms(uint32_t timeout_ms) {
   PBL_ASSERTN(timeout_ms > 0);
@@ -219,8 +228,10 @@ PBL_TEST_SETUP(light) {
   s_light_timer = light_test_get_timer();
   backlight_set_intensity(100);
   s_backlight_timeout_ms = 5000;
-  s_backlight_manual_timeout_ms = 15000;
+  s_light_time_ms = 15000;
   s_backlight_enabled = true;
+  s_mode_brightness = ModeBrightnessAuto;
+  s_mode_allows_button_light = false;
   s_backlight_color = 0;
   s_ambient_sensor_enabled = false;
   s_als_raw = 0;
@@ -650,4 +661,115 @@ PBL_TEST(light, day_night_clock_change_retints_lit_backlight) {
   prv_set_time_of_day(23, 0);
   light_handle_clock_change();
   pbl_test_assert_eq(s_backlight_color, s_night_color);
+}
+
+// Nothing lights the display in a dark mode, except for the app that may.
+PBL_TEST(light, dark_mode_blocks_every_light) {
+  s_mode_brightness = ModeBrightnessOff;
+  light_button_pressed();
+  pbl_test_assert(!light_is_on());
+  light_button_released();
+  light_enable_interaction(true);
+  pbl_test_assert(!light_is_on());
+  light_enable(true);
+  pbl_test_assert(!light_is_on());
+  light_enable(false);
+
+  light_set_lit_in_dark_modes(true);
+  light_enable_interaction(true);
+  pbl_test_assert(light_is_on());
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 1);
+
+  light_reset_user_controlled_by_task(PebbleTask_App);
+  pbl_test_assert(!light_is_on());
+  s_mode_brightness = ModeBrightnessAuto;
+}
+
+static void prv_expire_timers(void) {
+  while (fake_work_is_scheduled(s_light_timer)) {
+    fake_work_fire(s_light_timer);
+  }
+}
+
+PBL_TEST(light, button_lights_theater_mode) {
+  s_mode_brightness = ModeBrightnessOff;
+  s_mode_allows_button_light = true;
+
+  light_button_pressed();
+  pbl_test_assert_eq(s_backlight_brightness, 1);
+  light_button_released();
+  pbl_test_assert_eq(s_backlight_brightness, 1);
+  pbl_test_assert(fake_work_is_scheduled(s_light_timer));
+
+  // A touch keeps the light on, and it still ends by itself
+  light_touch_down();
+  light_touch_up();
+  pbl_test_assert_eq(s_backlight_brightness, 1);
+  prv_expire_timers();
+  check_off();
+}
+
+PBL_TEST(light, button_and_tap_use_the_time_of_the_mode) {
+  s_light_time_ms = 30000;
+  light_button_pressed();
+  light_button_released();
+  pbl_test_assert_eq(prv_time_left_ms(), 30000);
+  light_enable(false);
+
+  light_enable_interaction(true);
+  pbl_test_assert_eq(prv_time_left_ms(), 30000);
+  light_enable(false);
+
+  // Notifications and movements keep the automatic one
+  light_enable_interaction(false);
+  pbl_test_assert_eq(prv_time_left_ms(), 5000);
+}
+
+PBL_TEST(light, only_buttons_light_theater_mode) {
+  s_mode_brightness = ModeBrightnessOff;
+  s_mode_allows_button_light = true;
+
+  for (int i = 0; i < 2; i++) {
+    light_touch_down();
+    check_off();
+    light_touch_up();
+    light_enable_interaction(true);
+    check_off();
+    light_motion_wake();
+    check_off();
+    light_enable(true);
+    check_off();
+    light_enable(false);
+
+    // The same once a button has lit the display
+    light_button_pressed();
+    light_button_released();
+    prv_expire_timers();
+    check_off();
+  }
+}
+
+PBL_TEST(light, app_cannot_hold_the_light_in_theater_mode) {
+  s_mode_brightness = ModeBrightnessOff;
+  s_mode_allows_button_light = true;
+
+  light_enable(true);
+  light_button_pressed();
+  light_button_released();
+  pbl_test_assert(fake_work_is_scheduled(s_light_timer));
+  light_enable(true);
+  pbl_test_assert(fake_work_is_scheduled(s_light_timer));
+  prv_expire_timers();
+  check_off();
+  light_enable(false);
+}
+
+PBL_TEST(light, mode_brightness_max_and_min) {
+  s_mode_brightness = ModeBrightnessMax;
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 100);
+  s_mode_brightness = ModeBrightnessMin;
+  light_enable_interaction(true);
+  pbl_test_assert_eq(light_get_current_brightness_percent(), 1);
+  s_mode_brightness = ModeBrightnessAuto;
 }

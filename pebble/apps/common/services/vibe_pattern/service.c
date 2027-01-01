@@ -55,6 +55,13 @@ static PBL_MUTEX_DEFINE(s_vibe_history_mutex);
 static VibeHistory *s_vibe_history = nullptr;
 static bool s_vibe_history_enabled = false;
 static bool s_vibe_service_enabled = true;
+//! Scale of every vibration, in percent
+static uint8_t s_level = 100;
+
+//! Level for a pattern: off does not apply to alarms
+static uint8_t prv_level_for(VibePatternOwner owner) {
+  return (s_level == 0 && owner == VibePatternOwner_Alarm) ? 100 : s_level;
+}
 
 bool vibe_history_was_vibrating(uint64_t time_search) {
   bool rc = false;
@@ -343,7 +350,13 @@ static bool prv_enqueue_step(const struct pbl_haptics_step *step) {
     s_pending_owner = VibePatternOwner_Other;
   }
 
-  s_steps[s_num_steps++] = *step;
+  struct pbl_haptics_step *queued = &s_steps[s_num_steps++];
+  *queued = *step;
+  if (queued->amplitude > 0) {
+    // Off is dealt with when the pattern starts
+    const uint8_t level = PBL_MAX(prv_level_for(s_pattern_owner), 1);
+    queued->amplitude = (uint8_t)PBL_DIV_ROUND_UP(queued->amplitude * level, 100);
+  }
 
   pbl_mutex_unlock(&s_vibe_pattern_mutex);
 
@@ -390,7 +403,7 @@ bool vibe_pattern_enqueue_effect(VibeEffect effect, uint8_t scale) {
 void vibe_pattern_hold(uint32_t duration_ms, uint8_t scale) {
   static struct pbl_haptics_step s_hold_steps[2];
   static unsigned int s_hold_next;
-  const int32_t strength = s_vibe_strength_default * PBL_MIN(scale, 100) / 100;
+  const int32_t strength = s_vibe_strength_default * PBL_MIN(scale, 100) / 100 * s_level / 100;
   VibePatternOwner owner = VibePatternOwner_Other;
   struct pbl_haptics_step *step;
 
@@ -442,7 +455,8 @@ void vibe_pattern_trigger_start(void) {
               s_vibe_service_enabled);
 
 #ifdef CONFIG_HAPTICS
-  if (s_vibe_service_enabled && pbl_haptics_player_play(&s_player, s_steps, s_num_steps) == 0) {
+  if (s_vibe_service_enabled && prv_level_for(s_pattern_owner) > 0 &&
+      pbl_haptics_player_play(&s_player, s_steps, s_num_steps) == 0) {
     s_pattern_in_progress = true;
     s_pattern_is_hold = false;
   }
@@ -482,6 +496,12 @@ static void prv_clear_pattern(const VibePatternOwner *owner) {
 
   prv_free_pattern_locked();
 
+  pbl_mutex_unlock(&s_vibe_pattern_mutex);
+}
+
+void vibe_pattern_set_level(uint8_t percent) {
+  pbl_mutex_lock(&s_vibe_pattern_mutex, PBL_FOREVER);
+  s_level = PBL_MIN(percent, 100);
   pbl_mutex_unlock(&s_vibe_pattern_mutex);
 }
 

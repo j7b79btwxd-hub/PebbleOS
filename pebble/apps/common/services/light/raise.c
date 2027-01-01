@@ -8,6 +8,7 @@
 #include <pbl/util/trig.h>
 
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/shell/prefs.h>
 
@@ -33,7 +34,7 @@ static RaiseInfo s_info;
 
 static bool prv_is_enabled(void) {
   return backlight_is_enabled() && backlight_get_wake_gesture() == BacklightWakeGestureRaise &&
-         backlight_is_motion_enabled();
+         device_mode_wakes_on_motion();
 }
 
 static int16_t prv_sin_mg(uint8_t degrees) {

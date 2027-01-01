@@ -41,6 +41,7 @@
 #include <pebble/services/clock.h>
 #include <pebble/services/compositor/compositor.h>
 #include <pebble/services/debounced_connection_service.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/ecompass.h>
 #include <pebble/services/firmware_update.h>
 #include <pebble/services/language_pack.h>
@@ -172,15 +173,8 @@ static void prv_map_touch_to_app_framebuffer(TouchEvent *touch) {
 #endif
 
 static void prv_motion_backlight_shake(void *data, void *context) {
-  if (backlight_is_motion_enabled()) {
-#ifdef CONFIG_SERVICE_NOTIFICATIONS
-    const bool dnd_suppresses_backlight =
-        do_not_disturb_is_active() && !alerts_preferences_dnd_get_motion_backlight();
-    if (!dnd_suppresses_backlight)
-#endif
-    {
-      light_handle_motion();
-    }
+  if (device_mode_wakes_on_motion()) {
+    light_handle_motion();
   }
 }
 
@@ -329,7 +323,7 @@ static void prv_touch_gesture(void *data, void *context) {
     if (!dnd_suppresses_backlight)
 #endif
     {
-      light_enable_interaction(false);
+      light_enable_interaction(true);
     }
   }
 }
