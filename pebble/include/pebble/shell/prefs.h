@@ -101,9 +101,15 @@ void backlight_set_enabled(bool enabled);
 bool backlight_is_ambient_sensor_enabled(void);
 void backlight_set_ambient_sensor_enabled(bool enabled);
 
-#define DEFAULT_BACKLIGHT_TIMEOUT_MS 3000
+// Automatic lighting: notifications, motion and raising the watch. The phone app sets this one.
+#define DEFAULT_BACKLIGHT_TIMEOUT_MS 5000
 uint32_t backlight_get_timeout_ms(void);
 void backlight_set_timeout_ms(uint32_t timeout_ms);
+
+// Button and touch presses
+#define DEFAULT_BACKLIGHT_MANUAL_TIMEOUT_MS 10000
+uint32_t backlight_get_manual_timeout_ms(void);
+void backlight_set_manual_timeout_ms(uint32_t timeout_ms);
 
 uint8_t backlight_get_intensity(void);
 
@@ -132,6 +138,31 @@ void backlight_set_sunset_minute(uint16_t minute);
 #endif
 
 // The backlight motion enabled setting is used by the kernel event loop.
+// Which movement wakes the backlight, when motion wake is enabled.
+typedef enum BacklightWakeGesture {
+  BacklightWakeGestureShake = 0,
+  BacklightWakeGestureRaise,
+  BacklightWakeGestureCount,
+} BacklightWakeGesture;
+
+BacklightWakeGesture backlight_get_wake_gesture(void);
+void backlight_set_wake_gesture(BacklightWakeGesture gesture);
+
+//! How a raise is detected
+typedef struct RaiseTuning {
+  uint8_t tilt_min; //!< least tilt towards the face, in degrees
+  uint8_t side_max; //!< most tilt to a side, in degrees
+  uint8_t trigger;  //!< movement that starts a check, in steps of the accelerometer
+} RaiseTuning;
+
+//! A step of the accelerometers at their 4 g range: a 16th of a g
+#define RAISE_TRIGGER_STEP_MM_S2 613
+#define RAISE_TRIGGER_MAX        8
+#define RAISE_TUNING_DEFAULT     ((RaiseTuning){.tilt_min = 12, .side_max = 30, .trigger = 1})
+
+RaiseTuning backlight_get_raise_tuning(void);
+void backlight_set_raise_tuning(RaiseTuning tuning);
+
 bool backlight_is_motion_enabled(void);
 void backlight_set_motion_enabled(bool enable);
 
@@ -177,6 +208,10 @@ void touch_set_navigation_notifications_enabled(bool enable);
 // Buttons never play them.
 bool touch_haptics_is_enabled(void);
 void touch_set_haptics_enabled(bool enable);
+
+//! Whether covering the display with a hand also goes back to the watchface
+bool shell_prefs_get_cover_to_watchface(void);
+void shell_prefs_set_cover_to_watchface(bool enable);
 
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
 // Dynamic backlight: how aggressively brightness ramps with ambient light.

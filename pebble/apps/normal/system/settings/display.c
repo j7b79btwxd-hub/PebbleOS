@@ -5,6 +5,7 @@
 
 #include "backlight_color.h"
 #include "content_size.h"
+#include "motion_test.h"
 #include "window.h"
 
 #include <stdio.h>
@@ -170,6 +171,46 @@ static void prv_intensity_menu_push(SettingsBacklightData *data) {
                             PBL_ARRAY_SIZE(s_intensity_labels), true /* icons_enabled */,
                             s_intensity_labels, data);
 }
+
+#ifdef CONFIG_SENSOR_ACCEL
+// The movement that wakes the backlight
+enum {
+  WakeRaise,
+  WakeShake,
+  WakeOff
+};
+static const char *s_wake_labels[] = {
+  pbl_i18n_noop("Raise"), pbl_i18n_noop("Shake"), pbl_i18n_noop("Off")
+};
+
+static int prv_wake_get_selection_index(void) {
+  if (!backlight_is_motion_enabled()) {
+    return WakeOff;
+  }
+  return (backlight_get_wake_gesture() == BacklightWakeGestureRaise) ? WakeRaise : WakeShake;
+}
+
+static void prv_wake_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  if (selection != WakeOff) {
+    backlight_set_wake_gesture((selection == WakeRaise) ? BacklightWakeGestureRaise
+                                                        : BacklightWakeGestureShake);
+  }
+  backlight_set_motion_enabled(selection != WakeOff);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_wake_menu_push(SettingsDisplayData *data) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_wake_menu_select,
+  };
+  const char *title =
+      PBL_IF_RECT_ELSE(pbl_i18n_noop("WAKE GESTURE"), pbl_i18n_noop("Wake Gesture"));
+  settings_option_menu_push(title, OptionMenuContentType_SingleLine, prv_wake_get_selection_index(),
+                            &callbacks, PBL_ARRAY_SIZE(s_wake_labels), true /* icons_enabled */,
+                            s_wake_labels, data);
+}
+#endif
+
 #endif // CONFIG_BACKLIGHT
 
 #ifdef CONFIG_ORIENTATION_MANAGER
@@ -213,36 +254,66 @@ static void prv_display_orientation_menu_push(SettingsDisplayData *data) {
 // Timeout Settings
 /////////////////////////////
 
-static const uint32_t s_timeout_values[] = {3000, 5000, 8000};
-
+// Manual: button and touch presses
+static const uint32_t s_timeout_values[] = {10000, 15000, 30000, 60000};
 static const char *s_timeout_labels[] = {
+  pbl_i18n_noop("10 Seconds"), pbl_i18n_noop("15 Seconds"), pbl_i18n_noop("30 Seconds"),
+  pbl_i18n_noop("60 Seconds")
+};
+
+// Automatic: raise, motion and notifications
+static const uint32_t s_auto_timeout_values[] = {3000, 5000, 8000};
+static const char *s_auto_timeout_labels[] = {
   pbl_i18n_noop("3 Seconds"), pbl_i18n_noop("5 Seconds"), pbl_i18n_noop("8 Seconds")
 };
 
-static int prv_timeout_get_selection_index() {
-  uint32_t timeout_ms = backlight_get_timeout_ms();
-  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_timeout_values); i++) {
-    if (s_timeout_values[i] == timeout_ms) {
+static int prv_timeout_index(const uint32_t *values, size_t count, uint32_t timeout_ms) {
+  for (size_t i = 0; i < count; i++) {
+    if (values[i] == timeout_ms) {
       return i;
     }
   }
   return 0;
 }
 
+static int prv_timeout_get_selection_index() {
+  return prv_timeout_index(s_timeout_values, PBL_ARRAY_SIZE(s_timeout_values),
+                           backlight_get_manual_timeout_ms());
+}
+
+static int prv_auto_timeout_get_selection_index() {
+  return prv_timeout_index(s_auto_timeout_values, PBL_ARRAY_SIZE(s_auto_timeout_values),
+                           backlight_get_timeout_ms());
+}
+
 static void prv_timeout_menu_select(OptionMenu *option_menu, int selection, void *context) {
-  backlight_set_timeout_ms(s_timeout_values[selection]);
+  backlight_set_manual_timeout_ms(s_timeout_values[selection]);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_auto_timeout_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  backlight_set_timeout_ms(s_auto_timeout_values[selection]);
   app_window_stack_remove(&option_menu->window, true /* animated */);
 }
 
 static void prv_timeout_menu_push(SettingsBacklightData *data) {
-  int index = prv_timeout_get_selection_index();
   const OptionMenuCallbacks callbacks = {
     .select = prv_timeout_menu_select,
   };
-  const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("TIMEOUT"), pbl_i18n_noop("Timeout"));
-  settings_option_menu_push(title, OptionMenuContentType_SingleLine, index, &callbacks,
-                            PBL_ARRAY_SIZE(s_timeout_labels), true /* icons_enabled */,
-                            s_timeout_labels, data);
+  const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("MANUAL"), pbl_i18n_noop("Manual"));
+  settings_option_menu_push(
+      title, OptionMenuContentType_SingleLine, prv_timeout_get_selection_index(), &callbacks,
+      PBL_ARRAY_SIZE(s_timeout_labels), true /* icons_enabled */, s_timeout_labels, data);
+}
+
+static void prv_auto_timeout_menu_push(SettingsBacklightData *data) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_auto_timeout_menu_select,
+  };
+  const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("AUTO"), pbl_i18n_noop("Automatic"));
+  settings_option_menu_push(
+      title, OptionMenuContentType_SingleLine, prv_auto_timeout_get_selection_index(), &callbacks,
+      PBL_ARRAY_SIZE(s_auto_timeout_labels), true /* icons_enabled */, s_auto_timeout_labels, data);
 }
 
 // Touch Wake Settings
@@ -313,7 +384,7 @@ static void prv_preset_menu_select(OptionMenu *option_menu, int selection, void 
   backlight_set_preset((BacklightPreset)selection);
   if (selection != BacklightPreset_Advanced) {
     // Briefly turn the light on so the user sees the new preset's brightness.
-    light_enable_interaction();
+    light_enable_interaction(true);
   }
   // Selecting (or leaving) Advanced adds/removes the Backlight Settings row.
   settings_menu_reload_data(SettingsMenuItemDisplay);
@@ -370,13 +441,11 @@ enum SettingsBacklightItem {
   SettingsBacklightDynamicIntensity,
 #endif
   SettingsBacklightIntensity,
-#ifdef CONFIG_SENSOR_ACCEL
-  SettingsBacklightMotionWake,
-#endif
 #ifdef CONFIG_TOUCH
   SettingsBacklightTouchWake,
 #endif
   SettingsBacklightTimeout,
+  SettingsBacklightAutoTimeout,
   NumSettingsBacklightItems
 };
 
@@ -384,6 +453,7 @@ static bool prv_backlight_item_is_visible(uint16_t item) {
   switch (item) {
     case SettingsBacklightMode:
     case SettingsBacklightTimeout:
+    case SettingsBacklightAutoTimeout:
       // Always shown, even when the backlight is off.
       return true;
 #ifdef CONFIG_TOUCH
@@ -418,11 +488,6 @@ static void prv_backlight_select_click_cb(SettingsCallbacks *context, uint16_t r
     case SettingsBacklightMode:
       light_toggle_enabled();
       break;
-#ifdef CONFIG_SENSOR_ACCEL
-    case SettingsBacklightMotionWake:
-      backlight_set_motion_enabled(!backlight_is_motion_enabled());
-      break;
-#endif
 #ifdef CONFIG_TOUCH
     case SettingsBacklightTouchWake:
       prv_touch_wake_menu_push(data);
@@ -443,6 +508,9 @@ static void prv_backlight_select_click_cb(SettingsCallbacks *context, uint16_t r
       break;
     case SettingsBacklightTimeout:
       prv_timeout_menu_push(data);
+      break;
+    case SettingsBacklightAutoTimeout:
+      prv_auto_timeout_menu_push(data);
       break;
     default:
       pbl_panic();
@@ -476,12 +544,6 @@ static void prv_backlight_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
         subtitle = pbl_i18n_ctx_noop("DeviceState", "Off");
       }
       break;
-#ifdef CONFIG_SENSOR_ACCEL
-    case SettingsBacklightMotionWake:
-      title = pbl_i18n_noop("Wake on motion");
-      subtitle = backlight_is_motion_enabled() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
-      break;
-#endif
 #ifdef CONFIG_TOUCH
     case SettingsBacklightTouchWake:
       title = pbl_i18n_noop("Wake on touch");
@@ -517,8 +579,12 @@ static void prv_backlight_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       subtitle = s_intensity_labels[prv_intensity_get_selection_index()];
       break;
     case SettingsBacklightTimeout:
-      title = pbl_i18n_noop("Timeout");
+      title = pbl_i18n_noop("Manual timeout");
       subtitle = s_timeout_labels[prv_timeout_get_selection_index()];
+      break;
+    case SettingsBacklightAutoTimeout:
+      title = pbl_i18n_noop("Auto timeout");
+      subtitle = s_auto_timeout_labels[prv_auto_timeout_get_selection_index()];
       break;
     default:
       pbl_panic();
@@ -789,12 +855,17 @@ enum SettingsDisplayItem {
 #ifdef CONFIG_BACKLIGHT
   SettingsDisplayBacklight,
   SettingsDisplayBacklightSettings,
+#ifdef CONFIG_SENSOR_ACCEL
+  SettingsDisplayWake,
+  SettingsDisplayMotionTest,
+#endif
 #ifdef CONFIG_BACKLIGHT_HAS_COLOR
   SettingsDisplayBacklightColor,
 #endif
 #endif
 #ifdef CONFIG_TOUCH
   SettingsDisplayTouch,
+  SettingsDisplayCover,
 #endif
 #ifdef CONFIG_ORIENTATION_MANAGER
   SettingsDisplayOrientation,
@@ -814,6 +885,11 @@ static bool prv_display_item_is_visible(uint16_t item) {
   if (item == SettingsDisplayBacklightSettings) {
     return backlight_get_preset() == BacklightPreset_Advanced;
   }
+#ifdef CONFIG_SENSOR_ACCEL
+  if (item == SettingsDisplayWake || item == SettingsDisplayMotionTest) {
+    return backlight_is_enabled();
+  }
+#endif
 #endif
   return true;
 }
@@ -841,6 +917,14 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
     case SettingsDisplayBacklightSettings:
       prv_backlight_submenu_push();
       break;
+#ifdef CONFIG_SENSOR_ACCEL
+    case SettingsDisplayWake:
+      prv_wake_menu_push((SettingsDisplayData *)context);
+      break;
+    case SettingsDisplayMotionTest:
+      settings_motion_test_push();
+      break;
+#endif
 #ifdef CONFIG_BACKLIGHT_HAS_COLOR
     case SettingsDisplayBacklightColor:
       settings_backlight_color_push();
@@ -850,6 +934,9 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
 #ifdef CONFIG_TOUCH
     case SettingsDisplayTouch:
       prv_touch_submenu_push();
+      break;
+    case SettingsDisplayCover:
+      shell_prefs_set_cover_to_watchface(!shell_prefs_get_cover_to_watchface());
       break;
 #endif
 #ifdef CONFIG_ORIENTATION_MANAGER
@@ -890,6 +977,15 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
     case SettingsDisplayBacklightSettings:
       title = pbl_i18n_noop("Backlight Settings");
       break;
+#ifdef CONFIG_SENSOR_ACCEL
+    case SettingsDisplayWake:
+      title = pbl_i18n_noop("Wake Gesture");
+      subtitle = s_wake_labels[prv_wake_get_selection_index()];
+      break;
+    case SettingsDisplayMotionTest:
+      title = pbl_i18n_noop("Motion Test");
+      break;
+#endif
 #ifdef CONFIG_BACKLIGHT_HAS_COLOR
     case SettingsDisplayBacklightColor:
       title = pbl_i18n_noop("Backlight Color");
@@ -899,6 +995,11 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
 #ifdef CONFIG_TOUCH
     case SettingsDisplayTouch:
       title = pbl_i18n_noop("Touch Settings");
+      break;
+    case SettingsDisplayCover:
+      title = pbl_i18n_noop("Hand Cover");
+      subtitle = shell_prefs_get_cover_to_watchface() ? pbl_i18n_noop("Go to Watchface")
+                                                      : pbl_i18n_noop("Light Off");
       break;
 #endif
 #ifdef CONFIG_ORIENTATION_MANAGER

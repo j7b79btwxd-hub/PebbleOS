@@ -80,7 +80,15 @@ static int s_num_buttons_down;
 
 //! The current app is forcing the light on and off, don't muck with it.
 static bool s_user_controlled_state;
+// True when the last light-up came from a button or touch (manual timeout)
+static bool s_user_lit;
+// The watch is held up to be read, which keeps the light on
+static bool s_raised;
 static PebbleTask s_user_controlled_task;
+
+//! Until then, neither a touch nor a movement lights the display, as a hand covered it
+static uint64_t s_covered_until;
+#define COVER_HOLDOFF_MS 1500
 
 //! True while a touch is holding the backlight on. Lets app teardown release a
 //! touch whose liftoff was never delivered. Main-only.
@@ -324,7 +332,13 @@ static bool prv_als_is_light(void) {
 
 static void light_timer_callback(struct pbl_work *work) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
-  prv_change_state(LIGHT_STATE_ON_FADING);
+  if (s_raised && s_light_state == LIGHT_STATE_ON_TIMED) {
+    // Still held up: from here on it is the raise that keeps the light on
+    s_user_lit = false;
+    prv_change_state(LIGHT_STATE_ON_TIMED);
+  } else {
+    prv_change_state(LIGHT_STATE_ON_FADING);
+  }
   pbl_mutex_unlock(&s_mutex);
 }
 
@@ -558,6 +572,10 @@ static uint8_t prv_build_fade_ladder(uint8_t from, uint8_t *levels) {
   return count;
 }
 
+static uint32_t prv_timed_duration_ms(void) {
+  return s_user_lit ? backlight_get_manual_timeout_ms() : backlight_get_timeout_ms();
+}
+
 static void prv_change_state(BacklightState new_state) {
   BacklightState old_state = s_light_state;
   s_light_state = new_state;
@@ -574,8 +592,7 @@ static void prv_change_state(BacklightState new_state) {
       new_brightness = prv_backlight_get_intensity();
 
       // Schedule the timer to move us from the ON_TIMED state to the ON_FADING state
-      pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_timer,
-                                  PBL_MSEC(backlight_get_timeout_ms()));
+      pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_timer, PBL_MSEC(prv_timed_duration_ms()));
       break;
     case LIGHT_STATE_ON_FADING:
       // Build the fade ladder only when we first enter fading state. Pacing
@@ -653,6 +670,7 @@ void light_init(void) {
   s_dark_threshold = CONFIG_SERVICE_LIGHT_DARK_THRESHOLD;
 #endif
   s_light_state = LIGHT_STATE_OFF;
+  s_covered_until = 0;
   s_current_brightness = 0;
   s_num_buttons_down = 0;
   s_user_controlled_state = false;
@@ -675,10 +693,15 @@ void light_init(void) {
 #endif
 }
 
+static bool prv_is_covered(void) {
+  return pbl_uptime_ticks() < s_covered_until;
+}
+
 static void prv_button_pressed(bool touch) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
 
   s_touch_lit = touch;
+  s_user_lit = true;
   s_num_buttons_down++;
   if (s_num_buttons_down > 4) {
     PBL_LOG_ERR("More buttons were pressed than have been released.");
@@ -688,7 +711,7 @@ static void prv_button_pressed(bool touch) {
   prv_als_prime_for_interaction();
 
   // set the state to be on; releasing buttons will start the timer counting down
-  if (prv_light_allowed()) {
+  if (!(touch && prv_is_covered()) && prv_light_allowed()) {
     // A touch alone only lights for the timeout, so a resting contact can't keep it on
     const bool timed = touch && s_num_buttons_down == 1 && !s_user_controlled_state;
     prv_change_state(timed ? LIGHT_STATE_ON_TIMED : LIGHT_STATE_ON);
@@ -731,7 +754,7 @@ void light_touch_moved(void) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
 
   if (s_touch_holding && s_num_buttons_down == 1 && !s_user_controlled_state &&
-      s_light_state != LIGHT_STATE_ON && prv_light_allowed()) {
+      s_light_state != LIGHT_STATE_ON && !prv_is_covered() && prv_light_allowed()) {
     prv_change_state(LIGHT_STATE_ON_TIMED);
   }
 
@@ -746,10 +769,28 @@ void light_touch_up(void) {
   light_button_released();
 }
 
-void light_enable_interaction(void) {
+void light_handle_cover(void) {
+  light_touch_up();
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  s_covered_until = pbl_uptime_ticks() + pbl_ms_to_ticks(COVER_HOLDOFF_MS);
+  s_user_controlled_state = false;
+  // Even with a button down, as the hand may rest on it
+  prv_change_state(LIGHT_STATE_OFF);
+  pbl_mutex_unlock(&s_mutex);
+}
+
+static void prv_light_up(bool user_initiated) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
 
+  // Automatic light never cuts short the time that a button or touch gives
+  if (!user_initiated && s_user_lit && s_light_state == LIGHT_STATE_ON_TIMED &&
+      pbl_ticks_to_ms(pbl_delayed_work_remaining(&s_timer)) > backlight_get_timeout_ms()) {
+    pbl_mutex_unlock(&s_mutex);
+    return;
+  }
+
   s_touch_lit = false;
+  s_user_lit = user_initiated;
 
   // if some buttons are held or light_enable is asserted, do nothing
   if (s_num_buttons_down > 0 || s_light_state == LIGHT_STATE_ON) {
@@ -764,6 +805,36 @@ void light_enable_interaction(void) {
   }
 
   pbl_mutex_unlock(&s_mutex);
+}
+
+void light_enable_interaction(bool user_initiated) {
+  prv_light_up(user_initiated);
+}
+
+void light_motion_wake(void) {
+  if (!prv_is_covered()) {
+    prv_light_up(false /* user_initiated */);
+  }
+}
+
+bool light_set_raised(bool raised) {
+  if (raised && !prv_is_covered()) {
+    prv_light_up(false /* user_initiated */);
+  }
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  const bool lit = (s_light_state != LIGHT_STATE_OFF);
+  s_raised = raised && lit;
+  if (!raised && s_light_state == LIGHT_STATE_ON_TIMED) {
+    if (!s_user_lit) {
+      prv_change_state(LIGHT_STATE_ON_FADING);
+    } else if (pbl_ticks_to_ms(pbl_delayed_work_remaining(&s_timer)) > backlight_get_timeout_ms()) {
+      // No longer looked at: a button or touch only gets the automatic time from here on
+      pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_timer,
+                                  PBL_MSEC(backlight_get_timeout_ms()));
+    }
+  }
+  pbl_mutex_unlock(&s_mutex);
+  return lit;
 }
 
 void light_enable(bool enable) {
@@ -949,7 +1020,7 @@ PBL_SYSCALL(bool, sys_light_is_on) {
 }
 
 PBL_SYSCALL(void, sys_light_enable_interaction) {
-  light_enable_interaction();
+  light_enable_interaction(false);
 }
 
 PBL_SYSCALL(void, sys_light_enable, (VAL, bool, enable)) {

@@ -93,6 +93,26 @@ void pbl_touch_get_last(const struct pbl_touch *touch, struct pbl_touch_sample *
   pbl_touch_unlock(touch);
 }
 
+int pbl_touch_check_awake(const struct pbl_touch *touch) {
+  int ret = -ENODEV;
+
+  if (!pbl_device_is_ready(&touch->dev)) {
+    return -ENODEV;
+  }
+
+  if (touch->ops->check_awake == nullptr) {
+    return -ENOTSUP;
+  }
+
+  pbl_touch_lock(touch);
+  if (touch->state->users != 0U) {
+    ret = touch->ops->check_awake(touch);
+  }
+  pbl_touch_unlock(touch);
+
+  return ret;
+}
+
 static void prv_apply_props(const struct pbl_touch_props *props, uint16_t *x, uint16_t *y) {
   uint16_t tmp;
 

@@ -38,6 +38,22 @@ static int prv_disable(const struct pbl_touch *touch) {
   return 0;
 }
 
+static bool s_resting;
+
+static int prv_check_awake(const struct pbl_touch *touch) {
+  return s_resting ? -EAGAIN : 0;
+}
+
+static const struct pbl_touch_ops s_rest_ops = {
+  .init = prv_init,
+  .enable = prv_enable,
+  .disable = prv_disable,
+  .check_awake = prv_check_awake,
+};
+
+PBL_TOUCH_STATE_DEFINE(s_rest);
+static const struct pbl_touch s_rest = PBL_TOUCH_INIT(s_rest, "rest", nullptr, &s_rest_ops);
+
 static const struct pbl_touch_ops s_ops = {
   .init = prv_init,
   .enable = prv_enable,
@@ -113,6 +129,22 @@ PBL_TEST(touch_class, not_ready) {
   pbl_test_assert_eq(pbl_touch_enable(&s_absent), -ENODEV);
   pbl_test_assert_eq(pbl_touch_disable(&s_absent), -ENODEV);
   pbl_test_assert_eq(s_enable_count, 0);
+}
+
+PBL_TEST(touch_class, check_awake) {
+  pbl_test_assert_eq(pbl_device_init(&s_rest.dev), 0);
+  pbl_test_assert_eq(pbl_touch_check_awake(&s_rest), -ENODEV);
+
+  pbl_test_assert_eq(pbl_touch_enable(&s_rest), 0);
+  pbl_test_assert_eq(pbl_touch_check_awake(&s_rest), 0);
+  s_resting = true;
+  pbl_test_assert_eq(pbl_touch_check_awake(&s_rest), -EAGAIN);
+  s_resting = false;
+  pbl_test_assert_eq(pbl_touch_disable(&s_rest), 0);
+}
+
+PBL_TEST(touch_class, check_awake_is_optional) {
+  pbl_test_assert_eq(pbl_touch_check_awake(&s_plain), -ENOTSUP);
 }
 
 PBL_TEST(touch_class, report) {

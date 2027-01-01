@@ -103,6 +103,10 @@ uint32_t s_backlight_timeout_ms;
 uint32_t backlight_get_timeout_ms(void) {
   return s_backlight_timeout_ms;
 }
+static uint32_t s_backlight_manual_timeout_ms;
+uint32_t backlight_get_manual_timeout_ms(void) {
+  return s_backlight_manual_timeout_ms;
+}
 void backlight_set_timeout_ms(uint32_t timeout_ms) {
   PBL_ASSERTN(timeout_ms > 0);
   s_backlight_timeout_ms = timeout_ms;
@@ -214,6 +218,8 @@ PBL_TEST_SETUP(light) {
   light_allow(true);
   s_light_timer = light_test_get_timer();
   backlight_set_intensity(100);
+  s_backlight_timeout_ms = 5000;
+  s_backlight_manual_timeout_ms = 15000;
   s_backlight_enabled = true;
   s_backlight_color = 0;
   s_ambient_sensor_enabled = false;
@@ -255,7 +261,7 @@ PBL_TEST(light, button_press_and_release) {
 }
 
 PBL_TEST(light, light_enable_interaction) {
-  light_enable_interaction();
+  light_enable_interaction(true);
   check_on_timed_and_consume();
 }
 
@@ -268,7 +274,7 @@ PBL_TEST(light, ambient_gate_ignores_screen_compensation) {
 
   pbl_test_assert_eq(light_get_ambient_lux(), 1200);
   pbl_test_assert_eq(light_get_ambient_gate_lux(), 100);
-  light_enable_interaction();
+  light_enable_interaction(true);
   check_on_timed_and_consume();
 }
 
@@ -294,7 +300,40 @@ PBL_TEST(light, ambient_gate_blocks_bright_room) {
   light_set_dark_threshold(150);
   s_als_raw = 200;
 
-  light_enable_interaction();
+  light_enable_interaction(true);
+  check_off();
+}
+
+PBL_TEST(light, cover_turns_off) {
+  fake_rtc_set_ticks(1000);
+  light_enable_interaction(true);
+  check_on_timed();
+  light_handle_cover();
+  check_off();
+
+  // The hand causes touches and movements
+  light_touch_down();
+  light_touch_moved();
+  light_motion_wake();
+  pbl_test_assert(!light_set_raised(true));
+  light_touch_up();
+  check_off();
+
+  // A button still works, and a movement does later
+  light_button_pressed();
+  check_on();
+  light_handle_cover();
+  light_button_released();
+  check_off();
+  fake_rtc_set_ticks(1000 + 2 * PBL_TICK_HZ);
+  light_motion_wake();
+  check_on_timed_and_consume();
+}
+
+PBL_TEST(light, cover_ends_light_of_an_app) {
+  light_enable(true);
+  check_on();
+  light_handle_cover();
   check_off();
 }
 
@@ -316,13 +355,13 @@ PBL_TEST(light, light_enable_plus_wrist_shake) {
   light_enable(true);
   check_on();
 
-  light_enable_interaction();
+  light_enable_interaction(true);
   check_on();
 
   light_enable(false);
   check_off();
 
-  light_enable_interaction();
+  light_enable_interaction(true);
   check_on_timed_and_consume();
 }
 
@@ -379,8 +418,42 @@ PBL_TEST(light, interaction_during_fading) {
   light_button_released();
   check_on_timed_and_consume_partial();
 
-  light_enable_interaction();
+  light_enable_interaction(true);
   check_on_timed_and_consume();
+}
+
+static uint32_t prv_time_left_ms(void) {
+  return pbl_ticks_to_ms(pbl_delayed_work_remaining(s_light_timer));
+}
+
+PBL_TEST(light, lowering_ends_the_light_of_a_raise) {
+  light_set_raised(true);
+  check_on_timed();
+  light_set_raised(false);
+  pbl_test_assert(s_backlight_brightness < get_expected_brightness());
+}
+
+PBL_TEST(light, lowering_shortens_the_light_of_a_button) {
+  light_set_raised(true);
+  light_button_pressed();
+  light_button_released();
+  pbl_test_assert_eq(prv_time_left_ms(), 15000);
+
+  light_set_raised(false);
+  pbl_test_assert_eq(prv_time_left_ms(), 5000);
+  check_on_timed();
+
+  // The next button gets all of its time again
+  light_button_pressed();
+  light_button_released();
+  pbl_test_assert_eq(prv_time_left_ms(), 15000);
+}
+
+PBL_TEST(light, lowering_keeps_the_light_of_a_held_button) {
+  light_set_raised(true);
+  light_button_pressed();
+  light_set_raised(false);
+  check_on();
 }
 
 PBL_TEST(light, touch_down_and_up) {
@@ -479,7 +552,7 @@ PBL_TEST(light, touch_lit_period_is_tracked) {
   pbl_test_assert(light_is_lit_by_touch());
 
   // A deliberate wake takes the lit period over from touch.
-  light_enable_interaction();
+  light_enable_interaction(true);
   pbl_test_assert(!light_is_lit_by_touch());
 
   light_touch_down();

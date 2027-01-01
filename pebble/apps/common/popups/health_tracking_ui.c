@@ -44,7 +44,7 @@ static void prv_push_enable_in_mobile_dialog(void *context) {
 
   expandable_dialog_push(expandable_dialog, modal_manager_get_window_stack(ModalPriorityAlert));
 
-  light_enable_interaction();
+  light_enable_interaction(false);
 
   pbl_free(data);
 }

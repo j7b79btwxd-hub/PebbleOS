@@ -8,3 +8,4 @@
 PBL_WEAK struct pbl_wire_channel accel_shake_chan;
 PBL_WEAK struct pbl_wire_channel accel_double_tap_chan;
 PBL_WEAK struct pbl_wire_channel accel_motion_backlight_chan;
+PBL_WEAK struct pbl_wire_channel accel_movement_chan;

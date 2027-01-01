@@ -8,6 +8,8 @@
 #include <pebble/process_management/app_install_types.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/services/compositor/compositor_transitions.h>
+#include <pebble/shell/normal/watchface.h>
+#include <pebble/shell/prefs.h>
 #include <pebble/shell/system_shell.h>
 #include <pebble/shell/system_theme.h>
 
@@ -142,4 +144,11 @@ const CompositorTransition *shell_get_open_compositor_animation(AppInstallId cur
 done:
   pbl_free(app_entry);
   return res;
+}
+
+void shell_handle_cover(void) {
+  // Music stays, so that a covered watch can go on controlling it
+  if (shell_prefs_get_cover_to_watchface() && app_manager_get_current_app_id() != APP_ID_MUSIC) {
+    watchface_launch_default(shell_get_watchface_compositor_animation(true));
+  }
 }

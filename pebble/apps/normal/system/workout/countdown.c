@@ -128,7 +128,7 @@ static void prv_icon_layer_update_proc(Layer *layer, GContext *ctx) {
 }
 
 static void prv_start_number(WorkoutCountdownWindow *window) {
-  light_enable_interaction();
+  light_enable_interaction(false);
   window->phase = CountdownPhase_Number;
   layer_set_hidden(&window->icon_layer, true);
   window->timer =

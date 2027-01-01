@@ -9,6 +9,7 @@
   PREFS_MACRO(PREF_KEY_BACKLIGHT_ENABLED, s_backlight_enabled)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_AMBIENT_SENSOR_ENABLED, s_backlight_ambient_sensor_enabled)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_TIMEOUT_MS, s_backlight_timeout_ms)
+  PREFS_MACRO(PREF_KEY_BACKLIGHT_MANUAL_TIMEOUT_MS, s_backlight_manual_timeout_ms)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_INTENSITY, s_backlight_intensity)
 #ifdef CONFIG_BACKLIGHT_HAS_COLOR
   PREFS_MACRO(PREF_KEY_BACKLIGHT_COLOR, s_backlight_color)
@@ -18,11 +19,14 @@
   PREFS_MACRO(PREF_KEY_BACKLIGHT_COLOR_SUNSET_MINUTE, s_backlight_color_sunset_minute)
 #endif
   PREFS_MACRO(PREF_KEY_BACKLIGHT_MOTION, s_backlight_motion_enabled)
+  PREFS_MACRO(PREF_KEY_BACKLIGHT_WAKE_GESTURE, s_backlight_wake_gesture)
+  PREFS_MACRO(PREF_KEY_BACKLIGHT_RAISE_TUNING, s_backlight_raise_tuning)
   PREFS_MACRO(PREF_KEY_BACKLIGHT_TOUCH, s_backlight_touch_wake)
   PREFS_MACRO(PREF_KEY_TOUCH_ENABLED, s_touch_enabled)
   PREFS_MACRO(PREF_KEY_TOUCH_NAVIGATION_MENU, s_touch_navigation_menu_enabled)
   PREFS_MACRO(PREF_KEY_TOUCH_NAVIGATION_NOTIFICATIONS, s_touch_navigation_notifications_enabled)
   PREFS_MACRO(PREF_KEY_TOUCH_HAPTICS, s_touch_haptics_enabled)
+  PREFS_MACRO(PREF_KEY_COVER_TO_WATCHFACE, s_cover_to_watchface)
   PREFS_MACRO(PREF_KEY_MOTION_SENSITIVITY, s_motion_sensitivity)
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
   PREFS_MACRO(PREF_KEY_BACKLIGHT_DYNAMIC_MODE, s_backlight_dynamic_mode)

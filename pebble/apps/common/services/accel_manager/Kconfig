@@ -31,6 +31,14 @@ config SERVICE_ACCEL_MANAGER_SHAKE_THRESHOLD_MAX
     help
       Shake threshold at a motion sensitivity of 0%.
 
+config SERVICE_ACCEL_MANAGER_MOVEMENT_THRESHOLD
+    int "Movement threshold, in mm/s2"
+    range 0 1000000
+    default 613
+    help
+      Change between samples that counts as a movement, e.g. of a wrist being
+      raised. Not affected by the motion sensitivity.
+
 config SERVICE_ACCEL_MANAGER_BATCH_SAMPLES
     int "Max accel samples batched per callback"
     default 125 if SENSOR_IMU_LSM6DSO || SENSOR_IMU_BMI160
