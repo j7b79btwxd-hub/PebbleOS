@@ -12,6 +12,7 @@ An unofficial fork of [PebbleOS](https://github.com/coredevices/PebbleOS), made 
 - [Why this fork](#why-this-fork)
 - [Supported watches](#supported-watches)
 - [New features](#new-features)
+- [Language packs](#language-packs)
 - [Battery life](#battery-life)
 - [Try it](#try-it)
 - [Test and contribute](#test-and-contribute)
@@ -203,6 +204,39 @@ A watchface with seconds only refreshes every 15 seconds while you are not using
 
 $\color{red}{\textsf{Seconds can look frozen for a moment.}}$ They come back when you raise your wrist or touch the watch. To turn it off: Settings > Experimental > Idle Watchface Refresh > 1 Second.
 
+## Language packs
+
+The official language packs don't know the text of the new features, so it would stay in English. An **extra pack** adds it, next to the official pack of the same language.
+
+| Language | Extra pack |
+| --- | --- |
+| French | `fr-extra.pbl` |
+| Spanish | `es-extra.pbl` |
+| German | `de-extra.pbl` |
+| Italian | `it-extra.pbl` |
+| Portuguese | `pt-extra.pbl` |
+| Dutch | `nl-extra.pbl` |
+
+<p>
+  <img src="docs/_static/images/fork/french-control-center.png" width="170" alt="Control center in French">
+  <img src="docs/_static/images/fork/french-screen-settings.png" width="170" alt="Screen settings in French">
+  <img src="docs/_static/images/fork/french-brightness.png" width="170" alt="Brightness slider in French">
+</p>
+
+1. Install the firmware of this fork first. The original firmware can't combine two packs.
+2. Install the official pack of your language with the Pebble app, and choose that language.
+3. Make the extra packs. This needs `msgfmt`, from GNU gettext:
+
+   ```shell
+   python pebble/tools/make_language_packs.py --output-dir build/lang
+   ```
+
+4. Send the one of your language to your phone, and open it with the Pebble app. Keep the official pack installed.
+
+$\color{red}{\textsf{Not tested with the phone app yet.}}$ It may replace your official pack instead of adding the extra one. The rest of the watch would then be in English, and installing the official pack again should bring it back.
+
+An AI wrote the translations. Only the French screens were looked at, in the emulator and the simulator, so text may sound odd or be cut in the other languages. Names of apps and folders are not translated. To fix a translation, edit its file in `pebble/apps/normal/lang`.
+
 ## Battery life
 
 **We don't know how long the battery lasts yet.** The code changes all the time, so it is hard to measure. We expect less than with the original firmware, and hope to get as close to it as possible.
@@ -243,9 +277,9 @@ Recent apps and watchface previews mostly use storage. We expect them to have li
 There is no ready-made firmware to download yet, so you have to build it.
 
 > [!NOTE]
-> The new features are not in the `main` branch yet. They are in the [open pull requests](https://github.com/j7b79btwxd-hub/PebbleOS/pulls), which are numbered and build on each other. The branch `clean/16-readme` has all of them.
+> The new features are not in the `main` branch yet. They are in the [open pull requests](https://github.com/j7b79btwxd-hub/PebbleOS/pulls), which are numbered and build on each other. The branch `claude/project-thread-u6ww1s` has all of them, with the language packs.
 
-1. Follow the [getting started guide](docs/getting_started/index.md) of PebbleOS, but clone this repository and check out the branch `clean/16-readme`.
+1. Follow the [getting started guide](docs/getting_started/index.md) of PebbleOS, but clone this repository and check out the branch `claude/project-thread-u6ww1s`.
 2. Try it in the emulator first, with the screen of a Round 2:
 
    ```shell
@@ -264,6 +298,7 @@ You are welcome here, whether you write code or not.
 
 - **Test it.** Wear it and tell us what breaks, what feels wrong and how long the battery lasts. Reports from a Pebble Time 2 would help the most, as we don't have one.
 - **Report a bug.** [Open an issue](https://github.com/j7b79btwxd-hub/PebbleOS/issues) with your watch model, the version, and the steps to see it again.
+- **Check a translation.** Tell us which text sounds wrong in your language, or does not fit on the screen.
 - **Suggest a feature.** Tell us what you miss on your watch.
 - **Send code.** Open a pull request on this repository, with one feature or fix in each, and say how you tested it. Code written with AI is fine, as long as you say so.
 - **Review the code.** Most of it has never been read by an experienced firmware developer. If you are one, your eyes are precious.
