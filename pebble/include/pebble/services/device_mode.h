@@ -54,6 +54,18 @@ void device_mode_handle_calendar_change(void);
 bool device_mode_is_calendar_aware(DeviceMode mode);
 void device_mode_set_calendar_aware(DeviceMode mode, bool aware);
 
+//! Called every minute with what the activity service detects. Sleep mode follows its changes.
+void device_mode_handle_sleep(bool asleep);
+
+//! Falling asleep turns Sleep mode on, on by default
+bool device_mode_is_auto_sleep_enabled(void);
+void device_mode_set_auto_sleep_enabled(bool enabled);
+
+//! Waking up turns Sleep mode off, unless its schedule goes on, on by default. This includes a
+//! Sleep mode that the user turned on.
+bool device_mode_is_auto_wake_enabled(void);
+void device_mode_set_auto_wake_enabled(bool enabled);
+
 //! Schedules that turn a mode on at the start of a period, and off at its end if it is still on.
 //! Of two modes, the one that starts last stays on, then the other comes back if it is not over.
 //! @param index Below DND_NUM_SCHEDULE_SLOTS

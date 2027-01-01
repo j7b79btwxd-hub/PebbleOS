@@ -303,6 +303,9 @@ typedef enum {
   /** Minutes spent in heart rate zone 3 today. */
   ActivityMetricHeartRateZone3Minutes,
 
+  /** Seconds from going to bed to falling asleep, 0 if unknown. Has history. */
+  ActivityMetricSleepLatencySeconds,
+
   // KEEP THIS AT THE END
   /** Number of metrics. */
   ActivityMetricNumMetrics,
@@ -584,6 +587,26 @@ bool activity_stop_tracking(void);
 bool activity_tracking_on(void);
 
 /**
+ * @brief Tell when the user goes to bed, for @ref ActivityMetricSleepLatencySeconds.
+ *
+ * It does not change the detected sleep.
+ *
+ * @param utc UTC time, 0 if the user got up. Ignored then if they are asleep.
+ */
+void activity_set_bedtime(time_t utc);
+
+/** @brief Tell that the user got up. Ends the sleep in progress, if one is detected. */
+void activity_end_sleep(void);
+
+/**
+ * @brief Tell that the user is still in bed after the end of a sleep.
+ *
+ * They count as asleep for Sleep mode until they walk, or until the end of their next sleep. The
+ * recorded sleep does not change.
+ */
+void activity_resume_sleep(void);
+
+/**
  * @brief Activity tracking starting and stopping.
  *
  * Data: whether tracking started (true) or stopped (false), as a @c uintptr_t.
@@ -625,6 +648,12 @@ void activity_prefs_tracking_set_enabled(bool enable);
  * @return true if enabled.
  */
 bool activity_prefs_tracking_is_enabled(void);
+
+/** @return true if a screen shows the sleep once it ends. */
+bool activity_prefs_morning_screen_is_enabled(void);
+
+/** @brief Turn the screen that shows the sleep once it ends on or off. */
+void activity_prefs_morning_screen_set_enabled(bool enable);
 
 /**
  * @brief Get the sleep algorithm.

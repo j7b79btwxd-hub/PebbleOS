@@ -523,6 +523,12 @@ PBL_TEST(shell_prefs, touch_navigation_needs_both_prefs) {
 // Other prefs
 ///////////////////////////////////////////////////////////
 
+PBL_TEST(shell_prefs, morning_screen) {
+  pbl_test_assert(activity_prefs_morning_screen_is_enabled());
+  activity_prefs_morning_screen_set_enabled(false);
+  pbl_test_assert(!activity_prefs_morning_screen_is_enabled());
+}
+
 PBL_TEST(shell_prefs, wrist_flick) {
   pbl_test_assert(shell_prefs_get_wrist_flick());
   shell_prefs_set_wrist_flick(false);

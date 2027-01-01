@@ -1109,7 +1109,8 @@ static void prv_push_nap_session(time_t now_utc, ActivitySession *session) {
 // -----------------------------------------------------------------------------------------
 static void prv_do_sleep_notification(time_t now_utc, time_t sleep_exit_utc,
                                       int32_t sleep_total_seconds) {
-  if (!activity_prefs_sleep_insights_are_enabled()) {
+  // The morning screen already tells it
+  if (!activity_prefs_sleep_insights_are_enabled() || activity_prefs_morning_screen_is_enabled()) {
     return;
   }
 

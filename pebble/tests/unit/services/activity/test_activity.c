@@ -7,6 +7,7 @@
 #include <pbl/fs/fs.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/compiler.h>
+#include <pbl/kernel/malloc.h>
 #include <pbl/kernel/time.h>
 #include <pbl/kernel/types.h>
 #include <pbl/logging/logging.h>
@@ -20,6 +21,7 @@
 #include <pebble/applib/data_logging.h>
 #include <pebble/applib/health_service.h>
 #include <pebble/applib/health_service_private.h>
+#include <pebble/popups/morning_ui.h>
 #include <pebble/services/activity/activity.h>
 #include <pebble/services/activity/activity_algorithm.h>
 #include <pebble/services/activity/activity_private.h>
@@ -438,6 +440,15 @@ static void prv_activity_algorithm_erase_minute_data(void) {
 }
 
 void activity_algorithm_early_deinit(void) {
+}
+
+void activity_algorithm_end_sleep(void) {
+  for (uint32_t i = 0; i < s_test_alg_state.minute_data.num_sessions_created; i++) {
+    s_test_alg_state.minute_data.sessions[i].ongoing = false;
+    activity_sessions_prv_add_activity_session(&s_test_alg_state.minute_data.sessions[i]);
+  }
+  s_test_alg_state.minute_data.num_sessions_created = 0;
+  s_test_alg_state.minute_data.sleep_current_container_idx = -1;
 }
 
 bool activity_algorithm_deinit(void) {
@@ -1521,6 +1532,133 @@ PBL_TEST(activity, sleep_derived_metrics) {
   activity_get_metric(ActivityMetricSleepExitAtSeconds, 1, &value);
   pbl_test_assert_eq(value, 2 * PBL_SEC_PER_HOUR + 20 * PBL_SEC_PER_MIN
                      /* 2:20am in minutes */);
+}
+
+// ---------------------------------------------------------------------------------------
+static bool s_reported_asleep;
+
+void device_mode_handle_sleep(bool asleep) {
+  s_reported_asleep = asleep;
+}
+
+static int32_t prv_get_latency(int day) {
+  int32_t values[2];
+  activity_get_metric(ActivityMetricSleepLatencySeconds, 2, values);
+  return values[day];
+}
+
+// The time to fall asleep needs the user to tell when they go to bed
+PBL_TEST(activity, sleep_latency) {
+  activity_start_tracking(false /*test_mode*/);
+  fake_sys_work_callbacks_invoke_pending();
+
+  // In bed at 10pm, asleep at 10:30pm
+  prv_feed_canned_accel_data(5 * PBL_SEC_PER_HOUR, 50, ActivitySleepStateAwake);
+  activity_set_bedtime(pbl_realtime());
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 5, ActivitySleepStateAwake);
+  pbl_test_assert(!s_reported_asleep);
+  pbl_test_assert_eq(prv_get_latency(0), 0);
+  prv_feed_canned_accel_data(80 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
+  pbl_test_assert(s_reported_asleep);
+
+  // After midnight, it is part of the new day. Getting up does not clear it.
+  prv_feed_canned_accel_data(120 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
+  pbl_test_assert_eq(prv_get_latency(0), 30 * PBL_SEC_PER_MIN);
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 50, ActivitySleepStateAwake);
+  pbl_test_assert(!s_reported_asleep);
+  activity_set_bedtime(0);
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 50, ActivitySleepStateAwake);
+  pbl_test_assert_eq(prv_get_latency(0), 30 * PBL_SEC_PER_MIN);
+
+  // The next night has none if the user got up again before the sleep
+  prv_feed_canned_accel_data(20 * PBL_SEC_PER_HOUR, 50, ActivitySleepStateAwake);
+  activity_set_bedtime(pbl_realtime());
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 50, ActivitySleepStateAwake);
+  activity_set_bedtime(0);
+  prv_feed_canned_accel_data(4 * PBL_SEC_PER_HOUR, 0, ActivitySleepStateLightSleep);
+  pbl_test_assert_eq(prv_get_latency(0), 0);
+  pbl_test_assert_eq(prv_get_latency(1), 30 * PBL_SEC_PER_MIN);
+
+  // The end of the sleep is not seen once the tracking stops
+  pbl_test_assert(s_reported_asleep);
+  activity_stop_tracking();
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(!s_reported_asleep);
+}
+
+// ---------------------------------------------------------------------------------------
+static int s_num_shown;
+static int s_num_hidden;
+static SleepSummary s_shown;
+
+void morning_ui_show(SleepSummary *summary) {
+  s_num_shown++;
+  s_shown = *summary;
+  pbl_free(summary);
+}
+
+void morning_ui_hide(void) {
+  s_num_hidden++;
+}
+
+// Every end of a sleep is shown, unless the user is still in bed
+PBL_TEST(activity, morning_screen) {
+  s_num_shown = 0;
+  s_num_hidden = 0;
+  activity_start_tracking(false /*test_mode*/);
+  fake_sys_work_callbacks_invoke_pending();
+  prv_feed_canned_accel_data(PBL_SEC_PER_HOUR, 50, ActivitySleepStateAwake);
+
+  // The user gets up
+  const time_t start = pbl_realtime();
+  prv_feed_canned_accel_data(90 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
+  prv_feed_canned_accel_data(30 * PBL_SEC_PER_MIN, 0, ActivitySleepStateRestfulSleep);
+  pbl_test_assert(s_reported_asleep);
+  pbl_test_assert_eq(s_num_shown, 0);
+  prv_feed_canned_accel_data(10 * PBL_SEC_PER_MIN, 0, ActivitySleepStateAwake);
+  pbl_test_assert(!s_reported_asleep);
+  pbl_test_assert_eq(s_num_shown, 1);
+  pbl_test_assert_eq(s_shown.num_sessions, 2);
+  pbl_test_assert(PBL_ABS(s_shown.start_utc - start) <= 2 * PBL_SEC_PER_MIN);
+  pbl_test_assert(PBL_ABS((int)s_shown.total_min - 120) <= 2);
+  pbl_test_assert(!s_shown.is_nap);
+
+  // Still in bed, until they walk
+  activity_resume_sleep();
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(s_reported_asleep);
+  pbl_test_assert_eq(s_num_hidden, 2);
+  prv_feed_canned_accel_data(20 * PBL_SEC_PER_MIN, 1, ActivitySleepStateAwake);
+  pbl_test_assert(s_reported_asleep);
+  prv_feed_canned_accel_data(5 * PBL_SEC_PER_MIN, 50, ActivitySleepStateAwake);
+  pbl_test_assert(!s_reported_asleep);
+  pbl_test_assert_eq(s_num_shown, 2);
+
+  // The end can come from the user
+  prv_feed_canned_accel_data(70 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
+  pbl_test_assert(s_reported_asleep);
+  activity_end_sleep();
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(!s_reported_asleep);
+  pbl_test_assert_eq(s_num_shown, 3);
+  pbl_test_assert(PBL_ABS((int)s_shown.total_min - 190) <= 3);
+  int32_t state;
+  activity_get_metric(ActivityMetricSleepState, 1, &state);
+  pbl_test_assert_eq(state, ActivitySleepStateAwake);
+
+  // Nothing to end while awake
+  prv_feed_canned_accel_data(10 * PBL_SEC_PER_MIN, 0, ActivitySleepStateAwake);
+  activity_end_sleep();
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert_eq(s_num_shown, 3);
+
+  // Turned off
+  activity_prefs_morning_screen_set_enabled(false);
+  prv_feed_canned_accel_data(70 * PBL_SEC_PER_MIN, 0, ActivitySleepStateLightSleep);
+  prv_feed_canned_accel_data(10 * PBL_SEC_PER_MIN, 0, ActivitySleepStateAwake);
+  pbl_test_assert(!s_reported_asleep);
+  pbl_test_assert_eq(s_num_shown, 3);
+  activity_prefs_morning_screen_set_enabled(true);
 }
 
 // ---------------------------------------------------------------------------------------

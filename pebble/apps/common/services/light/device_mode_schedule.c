@@ -34,6 +34,20 @@ static struct {
 //! The mode that calendar events turn on, or DeviceModeCount. Quiet has a preference instead.
 static uint8_t s_calendar_mode;
 
+//! Each a bool, or UINT8_MAX until it is set
+static struct {
+  uint8_t sleep;
+  uint8_t wake;
+} s_auto;
+
+static struct {
+  bool asleep;
+  // Changes that prv_update() has not handled yet
+  bool fell_asleep;
+  bool woke_up;
+  bool in_period; //!< turned Sleep on, and the end of the sleep turns it off
+} s_sleep;
+
 static void prv_update(bool at_boot);
 
 static void prv_update_work([[maybe_unused]] void *data) {
@@ -49,6 +63,16 @@ static void prv_update(bool at_boot) {
   struct pbl_tm now;
   clock_get_time_tm(&now);
 
+  const bool fell_asleep = s_sleep.fell_asleep && device_mode_is_auto_sleep_enabled();
+  const bool woke_up = s_sleep.woke_up;
+  s_sleep.fell_asleep = false;
+  s_sleep.woke_up = false;
+  if (fell_asleep) {
+    s_sleep.in_period = device_mode_is_auto_wake_enabled();
+  } else if (woke_up) {
+    s_sleep.in_period = false;
+  }
+
   bool started[NUM_MODES];
   bool resume = false;
   for (size_t m = 0; m < NUM_MODES; m++) {
@@ -61,8 +85,16 @@ static void prv_update(bool at_boot) {
         in_period |= schedule_slot_is_in_period(slot, &now);
       }
     }
+    in_period |= s_modes[m] == DeviceModeSleep && s_sleep.in_period;
     started[m] = in_period && !s_schedules[m].in_period;
-    const bool ended = !in_period && s_schedules[m].in_period;
+    bool ended = !in_period && s_schedules[m].in_period;
+    if (s_modes[m] == DeviceModeSleep) {
+      started[m] |= fell_asleep;
+      if (woke_up && !in_period) {
+        // Also ends a Sleep mode that the user turned on
+        ended = device_mode_is_auto_wake_enabled();
+      }
+    }
     s_schedules[m].in_period = in_period;
     if (ended) {
       PBL_LOG_DBG("Mode %d ends", s_modes[m]);
@@ -103,6 +135,10 @@ void device_mode_schedule_init(void) {
   if (!device_mode_store_get(CALENDAR_MODE_KEY, &s_calendar_mode, sizeof(s_calendar_mode))) {
     s_calendar_mode = DeviceModeCount;
   }
+  if (!device_mode_store_get(AUTO_SLEEP_KEY, &s_auto, sizeof(s_auto))) {
+    memset(&s_auto, UINT8_MAX, sizeof(s_auto));
+  }
+  memset(&s_sleep, 0, sizeof(s_sleep));
   for (size_t m = 0; m < NUM_MODES; m++) {
     if (!device_mode_store_get(SCHEDULE_KEY + s_modes[m], s_schedules[m].slots,
                                sizeof(ScheduleSlots))) {
@@ -119,6 +155,34 @@ void device_mode_handle_clock_change(void) {
 
 void device_mode_handle_calendar_change(void) {
   pbl_sys_work_call(prv_update_work, nullptr);
+}
+
+void device_mode_handle_sleep(bool asleep) {
+  if (asleep == s_sleep.asleep) {
+    return;
+  }
+  s_sleep.asleep = asleep;
+  s_sleep.fell_asleep = asleep;
+  s_sleep.woke_up = !asleep;
+  pbl_sys_work_call(prv_update_work, nullptr);
+}
+
+bool device_mode_is_auto_sleep_enabled(void) {
+  return s_auto.sleep != 0;
+}
+
+void device_mode_set_auto_sleep_enabled(bool enabled) {
+  s_auto.sleep = enabled;
+  device_mode_store_set(AUTO_SLEEP_KEY, &s_auto, sizeof(s_auto));
+}
+
+bool device_mode_is_auto_wake_enabled(void) {
+  return s_auto.wake != 0;
+}
+
+void device_mode_set_auto_wake_enabled(bool enabled) {
+  s_auto.wake = enabled;
+  device_mode_store_set(AUTO_SLEEP_KEY, &s_auto, sizeof(s_auto));
 }
 
 bool device_mode_is_calendar_aware(DeviceMode mode) {

@@ -232,6 +232,7 @@ bool health_db_get_typical_value(ActivityMetric metric, enum pbl_weekday day, in
     case ActivityMetricActiveKCalories:
     case ActivityMetricDistanceMeters:
     case ActivityMetricSleepStateSeconds:
+    case ActivityMetricSleepLatencySeconds:
     case ActivityMetricLastVMC:
     case ActivityMetricHeartRateRawBPM:
     case ActivityMetricHeartRateRawConfidence:

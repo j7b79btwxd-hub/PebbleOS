@@ -34,6 +34,10 @@ void PBL_WEAK activity_metrics_prv_set_metric(ActivityMetric metric, enum pbl_we
                                               int32_t value) {
 }
 
+bool PBL_WEAK activity_prefs_morning_screen_is_enabled(void) {
+  return false;
+}
+
 bool PBL_WEAK activity_prefs_tracking_is_enabled(void) {
   return false;
 }
