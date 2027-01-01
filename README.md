@@ -233,9 +233,9 @@ The official language packs don't know the text of the new features, so it would
 
 4. Send the one of your language to your phone, and open it with the Pebble app. Keep the official pack installed.
 
-$\color{red}{\textsf{Not tested with the phone app yet.}}$ It may replace your official pack instead of adding the extra one. The rest of the watch would then be in English, and installing the official pack again should bring it back.
+$\color{red}{\textsf{Only tried in French, on one Round 2 PV2.}}$ There, the extra pack installed with the Pebble app and the official pack stayed. The other languages and watches are untested. If the rest of your watch turns to English, installing the official pack again should bring it back.
 
-An AI wrote the translations. Only the French screens were looked at, in the emulator and the simulator, so text may sound odd or be cut in the other languages. Names of apps and folders are not translated. To fix a translation, edit its file in `pebble/apps/normal/lang`.
+An AI wrote the translations. Only the French screens were looked at, so text may sound odd or be cut in the other languages. Names of apps and folders are not translated. To fix a translation, edit its file in `pebble/apps/normal/lang`.
 
 ## Battery life
 
