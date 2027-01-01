@@ -529,6 +529,18 @@ PBL_TEST(shell_prefs, smooth_brightness) {
   pbl_test_assert(!backlight_is_smooth());
 }
 
+PBL_TEST(shell_prefs, idle_watchface_s) {
+  pbl_test_assert_eq(shell_prefs_get_idle_watchface_s(), IDLE_WATCHFACE_S_DEFAULT);
+  static const uint8_t s_valid[] = {1, 2, 5, 10, 15, 20, 30};
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_valid); i++) {
+    shell_prefs_set_idle_watchface_s(s_valid[i]);
+    pbl_test_assert_eq(shell_prefs_get_idle_watchface_s(), s_valid[i]);
+  }
+  // Minutes would not change on time
+  shell_prefs_set_idle_watchface_s(7);
+  pbl_test_assert_eq(shell_prefs_get_idle_watchface_s(), IDLE_WATCHFACE_S_DEFAULT);
+}
+
 PBL_TEST(shell_prefs, sleep_auto_lock) {
   pbl_test_assert_eq(shell_prefs_get_sleep_auto_lock(), SleepAutoLockLessLikely);
   shell_prefs_set_sleep_auto_lock(SleepAutoLockNever);

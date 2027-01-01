@@ -441,6 +441,9 @@ static uint8_t s_sleep_auto_lock = SleepAutoLockLessLikely;
 #define PREF_KEY_AUTO_LOCK_MINS "autoLockMins"
 static uint8_t s_auto_lock_mins = AUTO_LOCK_MINS_DEFAULT;
 
+#define PREF_KEY_IDLE_WATCHFACE_S "idleFaceSecs"
+static uint8_t s_idle_watchface_s = IDLE_WATCHFACE_S_DEFAULT;
+
 #define PREF_KEY_ROUNDED_SEPARATOR "roundedSeparator"
 static bool s_rounded_separator = false;
 #define DEFAULT_DARK_MODE_SCHEDULE {.from_hour = 19, .from_minute = 0, .to_hour = 7, .to_minute = 0}
@@ -562,7 +565,7 @@ static bool prv_backlight_intensity_is_valid(uint8_t intensity) {
 static bool prv_set_s_vibe_level(uint8_t *percent) {
   const bool valid = (*percent <= 100);
   s_vibe_level = valid ? *percent : 100;
-  vibe_pattern_set_level(s_vibe_level);
+  vibe_pattern_set_level(device_mode_limit_vibration(s_vibe_level));
   device_mode_changed();
   return valid;
 }
@@ -1252,6 +1255,12 @@ static bool prv_set_s_sleep_auto_lock(uint8_t *choice) {
 static bool prv_set_s_auto_lock_mins(uint8_t *mins) {
   const bool valid = (*mins <= AUTO_LOCK_MINS_MAX);
   s_auto_lock_mins = valid ? *mins : AUTO_LOCK_MINS_DEFAULT;
+  return valid;
+}
+
+static bool prv_set_s_idle_watchface_s(uint8_t *seconds) {
+  const bool valid = (*seconds != 0 && 60 % *seconds == 0);
+  s_idle_watchface_s = valid ? *seconds : IDLE_WATCHFACE_S_DEFAULT;
   return valid;
 }
 
@@ -2922,6 +2931,14 @@ uint8_t shell_prefs_get_auto_lock_mins(void) {
 
 void shell_prefs_set_auto_lock_mins(uint8_t mins) {
   prv_pref_set(PREF_KEY_AUTO_LOCK_MINS, &mins, sizeof(mins));
+}
+
+uint8_t shell_prefs_get_idle_watchface_s(void) {
+  return s_idle_watchface_s;
+}
+
+void shell_prefs_set_idle_watchface_s(uint8_t seconds) {
+  prv_pref_set(PREF_KEY_IDLE_WATCHFACE_S, &seconds, sizeof(seconds));
 }
 
 bool shell_prefs_get_rounded_separator(void) {

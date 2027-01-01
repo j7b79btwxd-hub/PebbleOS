@@ -633,8 +633,6 @@ enum SettingsDisplayItem {
 #ifdef CONFIG_BACKLIGHT
   SettingsDisplayBacklight,
   SettingsDisplayBacklightSettings,
-  SettingsDisplayFineLevels,
-  SettingsDisplayLowLevels,
 #ifdef CONFIG_SENSOR_ACCEL
   SettingsDisplayWake,
   SettingsDisplayMotionTest,
@@ -673,12 +671,6 @@ static bool prv_display_item_is_visible(uint16_t item) {
   // the presets cover everything it contains.
   if (item == SettingsDisplayBacklightSettings) {
     return backlight_get_preset() == BacklightPreset_Advanced;
-  }
-  if (item == SettingsDisplayFineLevels) {
-    return backlight_is_enabled() && light_can_set_fine_levels();
-  }
-  if (item == SettingsDisplayLowLevels) {
-    return backlight_is_enabled() && light_can_set_fine_levels() && backlight_has_fine_levels();
   }
 #ifdef CONFIG_SENSOR_ACCEL
   if (item == SettingsDisplayWake || item == SettingsDisplayMotionTest) {
@@ -752,12 +744,6 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
       break;
     case SettingsDisplayBacklightSettings:
       prv_backlight_submenu_push();
-      break;
-    case SettingsDisplayFineLevels:
-      backlight_set_fine_levels(!backlight_has_fine_levels());
-      break;
-    case SettingsDisplayLowLevels:
-      backlight_set_low_levels(!backlight_has_low_levels());
       break;
 #ifdef CONFIG_SENSOR_ACCEL
     case SettingsDisplayWake:
@@ -837,16 +823,6 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       break;
     case SettingsDisplayBacklightSettings:
       title = pbl_i18n_noop("Backlight Settings");
-      break;
-    case SettingsDisplayFineLevels:
-      title = pbl_i18n_noop("Finer Brightness");
-      subtitle = backlight_has_fine_levels() ? pbl_i18n_ctx_noop("DeviceState", "On")
-                                             : pbl_i18n_ctx_noop("DeviceState", "Off");
-      break;
-    case SettingsDisplayLowLevels:
-      title = pbl_i18n_noop("Low Brightness");
-      subtitle = backlight_has_low_levels() ? pbl_i18n_ctx_noop("DeviceState", "On")
-                                            : pbl_i18n_ctx_noop("DeviceState", "Off");
       break;
 #ifdef CONFIG_SENSOR_ACCEL
     case SettingsDisplayWake:

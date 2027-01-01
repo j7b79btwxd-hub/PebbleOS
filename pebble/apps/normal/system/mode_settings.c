@@ -34,6 +34,8 @@ typedef struct {
   //! Optional, for an item that depends on another one
   bool (*is_shown)(void);
   ModeSetting setting;
+  //! Optional, for a value that low power mode may limit
+  bool (*is_limited)(void);
 } Item;
 
 typedef struct {
@@ -57,6 +59,18 @@ static const char *prv_on_off(bool on) {
 //! The mode whose settings the open popup changes
 static DeviceMode s_edited_mode;
 
+//! Low power mode was on for that mode when the popup opened
+static bool s_low_power;
+
+//! It overrides an item of the popup, which starts with a notice about it
+static bool s_has_notice;
+
+static bool prv_notice_is_shown(void) {
+  return s_has_notice;
+}
+
+#define NOTICE_ITEM {.label = "", .get_value = prv_no_value, .is_shown = prv_notice_is_shown}
+
 //! The popup is not in Settings, so it has an item that goes there
 static bool s_has_advanced;
 
@@ -64,7 +78,7 @@ static bool prv_advanced_is_shown(void) {
   return s_has_advanced;
 }
 
-static const char *prv_advanced_value(void) {
+static const char *prv_no_value(void) {
   return "";
 }
 
@@ -76,8 +90,8 @@ static void prv_advanced_open(void) {
   });
 }
 
-#define ADVANCED_ITEM                                                                \
-  {s_line, "Advanced", .get_value = prv_advanced_value, .change = prv_advanced_open, \
+#define ADVANCED_ITEM                                                          \
+  {s_line, "Advanced", .get_value = prv_no_value, .change = prv_advanced_open, \
    .is_shown = prv_advanced_is_shown}
 
 static uint8_t prv_get(ModeSetting setting) {
@@ -172,8 +186,18 @@ static uint8_t prv_light_time(void) {
 
 static const char *prv_light_time_value(void) {
   static char s_value[8];
-  snprintf(s_value, sizeof(s_value), "%u s", prv_light_time());
+  uint32_t time_ms = device_mode_get_light_time_ms(s_edited_mode);
+  if (s_low_power) {
+    time_ms = device_mode_limit_light_time_ms(time_ms);
+  }
+  snprintf(s_value, sizeof(s_value), "%u s", (uint8_t)(time_ms / 1000));
   return s_value;
+}
+
+static bool prv_light_time_is_limited(void) {
+  // No choice is left at the limit either
+  return device_mode_limit_light_time_ms(UINT32_MAX) <=
+         device_mode_get_light_time_ms(s_edited_mode);
 }
 
 static void prv_light_time_change(void) {
@@ -222,11 +246,15 @@ static void prv_dark_hours_change(void) {
 }
 
 static const Item s_screen_items[] = {
+  NOTICE_ITEM,
   {.label = "Brightness", .get_value = prv_brightness_value, .change = prv_brightness_change},
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
   {.label = "Auto curve", .get_value = prv_curve_value, .change = prv_curve_change},
 #endif
-  {.label = "Light timeout", .get_value = prv_light_time_value, .change = prv_light_time_change},
+  {.label = "Light timeout",
+   .get_value = prv_light_time_value,
+   .change = prv_light_time_change,
+   .is_limited = prv_light_time_is_limited},
   {s_line, "Dark mode", .get_value = prv_dark_mode_value, .change = prv_dark_mode_change},
   {s_line, "Hours", .get_value = prv_dark_hours_value, .change = prv_dark_hours_change,
    .is_shown = prv_dark_hours_are_shown},
@@ -253,10 +281,18 @@ static const struct {
   const char *name;
 } s_vibe_levels[] = {{0, "Off"}, {40, "Low"}, {60, "Medium"}, {100, "High"}};
 
+static bool prv_vibration_is_limited(void) {
+  const uint8_t level = prv_get(ModeSettingVibration);
+  return s_low_power && device_mode_limit_vibration(level) < level;
+}
+
 static size_t prv_vibe_level_index(void) {
+  uint8_t level = prv_get(ModeSettingVibration);
+  if (s_low_power) {
+    level = device_mode_limit_vibration(level);
+  }
   size_t i = 0;
-  while (i + 1 < PBL_ARRAY_SIZE(s_vibe_levels) &&
-         s_vibe_levels[i].percent < prv_get(ModeSettingVibration)) {
+  while (i + 1 < PBL_ARRAY_SIZE(s_vibe_levels) && s_vibe_levels[i].percent < level) {
     i++;
   }
   return i;
@@ -269,6 +305,10 @@ static const char *prv_vibration_value(void) {
 static void prv_vibration_change(void) {
   const size_t next = (prv_vibe_level_index() + 1) % PBL_ARRAY_SIZE(s_vibe_levels);
   prv_set(ModeSettingVibration, s_vibe_levels[next].percent);
+  if (prv_vibration_is_limited()) {
+    // Past the strongest one in low power
+    prv_set(ModeSettingVibration, s_vibe_levels[0].percent);
+  }
   if (prv_is_current()) {
     // Feel the new level
     vibes_short_pulse();
@@ -292,7 +332,11 @@ static void prv_volume_change(void) {
 #endif
 
 static const Item s_noise_items[] = {
-  {.label = "Vibration", .get_value = prv_vibration_value, .change = prv_vibration_change},
+  NOTICE_ITEM,
+  {.label = "Vibration",
+   .get_value = prv_vibration_value,
+   .change = prv_vibration_change,
+   .is_limited = prv_vibration_is_limited},
 #ifdef CONFIG_SPEAKER
   {.label = "Volume", .get_value = prv_volume_value, .change = prv_volume_change},
 #endif
@@ -334,9 +378,31 @@ static const char *prv_get_label(uint16_t index, void *context) {
   return item->get_label ? item->get_label() : item->label;
 }
 
+static bool prv_item_is_overridden(const Item *item) {
+  const bool affected = item->get_value ? (item->is_limited && item->is_limited())
+                                        : device_mode_is_off_in_low_power(item->setting);
+  return s_low_power && affected;
+}
+
+static bool prv_is_overridden(uint16_t index, void *context) {
+  return prv_item_is_overridden(prv_get_item(index, context));
+}
+
+static const PopupNotice *prv_get_notice([[maybe_unused]] void *context) {
+  static const PopupNotice s_notice = {
+    .title = "Low power mode enabled",
+    .text = "Some settings are overridden in low power mode",
+  };
+  return s_has_notice ? &s_notice : nullptr;
+}
+
 static const char *prv_get_value(uint16_t index, void *context) {
   const Item *item = prv_get_item(index, context);
-  return item->get_value ? item->get_value() : prv_on_off(prv_get(item->setting));
+  if (item->get_value) {
+    return item->get_value();
+  }
+  const bool on = prv_get(item->setting);
+  return (on && prv_is_overridden(index, context)) ? "Paused" : prv_on_off(on);
 }
 
 static const char *prv_get_header(uint16_t index, void *context) {
@@ -412,6 +478,8 @@ static void prv_push(DeviceMode mode, const Page *page) {
     .get_label = prv_get_label,
     .get_value = prv_get_value,
     .get_header = prv_get_header,
+    .is_overridden = prv_is_overridden,
+    .get_notice = prv_get_notice,
     .select = prv_select,
     .get_count = prv_get_count,
   };
@@ -421,6 +489,11 @@ static void prv_push(DeviceMode mode, const Page *page) {
     .draw_processed = prv_icon_draw,
   };
   s_edited_mode = mode;
+  s_low_power = prv_is_current() && device_mode_is_low_power();
+  s_has_notice = false;
+  for (uint16_t i = 0; i < page->count; i++) {
+    s_has_notice = s_has_notice || prv_item_is_overridden(&page->items[i]);
+  }
   popup_menu_push(page->name, kino_reel_custom_create(&s_icon_impl, (void *)page), page->count,
                   &s_config, (void *)page);
 }

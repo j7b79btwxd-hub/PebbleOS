@@ -601,6 +601,15 @@ PBL_WIRE_CHANNEL_DECLARE(activity_tracking_chan);
  */
 void activity_set_enabled(bool enable);
 
+/**
+ * @brief Pause tracking whatever the run level is, e.g. to save power.
+ *
+ * Tracking resumes afterwards if it was started. May be called before activity_init().
+ *
+ * @param paused Whether tracking waits.
+ */
+void activity_set_paused(bool paused);
+
 // Functions for getting and setting the activity preferences (defined in shell/normal/prefs.c)
 
 /**

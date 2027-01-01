@@ -87,6 +87,8 @@ pebble_unit_test(test_tick_timer
   SOURCES
     pebble/apps/common/services/tick_timer/service.c
   FUZZ
+  DEFINES
+    CONFIG_SERVICE_TICK_TIMER_IDLE
 )
 
 pebble_unit_test(test_cron
@@ -190,7 +192,7 @@ pebble_unit_test(test_device_mode
     subsys/cron/cron.c
     tests/unit/support/fakes/fake_rtc.c
     pebble/tests/unit/support/fakes/fake_tz_storage.c
-  DEFINES CONFIG_DYNAMIC_BACKLIGHT
+  DEFINES CONFIG_DYNAMIC_BACKLIGHT CONFIG_TOUCH
 )
 
 pebble_unit_test(test_light_curve

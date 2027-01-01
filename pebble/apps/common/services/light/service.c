@@ -786,7 +786,7 @@ static void prv_ramp_callback(struct pbl_work *work) {
 }
 
 static bool prv_is_smooth(void) {
-  return s_smooth && !low_power_is_active();
+  return s_smooth && !device_mode_is_low_power() && !low_power_is_active();
 }
 
 //! Change the brightness gradually, from what is shown now
@@ -840,6 +840,7 @@ static uint8_t prv_build_fade_ladder(uint8_t from, uint8_t *levels) {
 //! Time before the light turns off. A gradual turn off starts earlier by half of its duration, as
 //! it still gives light.
 static uint32_t prv_get_on_time_ms(uint32_t time_ms) {
+  time_ms = device_mode_limit_light_time_ms(time_ms);
   return prv_is_smooth() ? time_ms - PBL_MIN(SMOOTH_OFF_MS / 2U, time_ms / 2U) : time_ms;
 }
 
@@ -1445,6 +1446,7 @@ void light_reset_user_controlled_by_task(PebbleTask task) {
     light_set_live_ambient(false);
     light_set_preview(0);
     light_set_lit_in_dark_modes(false);
+    device_mode_set_touch_in_low_power(false);
   }
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
 

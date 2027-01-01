@@ -30,6 +30,14 @@ uint32_t device_mode_get_light_time_ms(DeviceMode mode) {
   return backlight_get_manual_timeout_ms();
 }
 
+uint32_t device_mode_limit_light_time_ms(uint32_t time_ms) {
+  return time_ms;
+}
+
+uint8_t device_mode_limit_vibration(uint8_t percent) {
+  return percent;
+}
+
 ModeCurve device_mode_get_curve(DeviceMode mode, const LightCurve **custom) {
   *custom = nullptr;
 #if defined(CONFIG_DYNAMIC_BACKLIGHT) && defined(CONFIG_SHELL_PREFS)
@@ -48,4 +56,7 @@ bool device_mode_wakes_on_motion(void) {
 }
 
 void device_mode_handle_clock_change(void) {
+}
+
+void device_mode_set_touch_in_low_power(bool on) {
 }

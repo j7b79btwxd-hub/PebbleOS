@@ -71,6 +71,7 @@
 #include <pebble/services/app_fetch_endpoint.h>
 #include <pebble/services/runlevel.h>
 #include <pebble/services/stationary.h>
+#include <pebble/services/tick_timer.h>
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/services/wakeup.h>
 #include <pebble/shell/normal/app_idle_timeout.h>
@@ -208,6 +209,7 @@ static bool prv_handle_edge_swipe([[maybe_unused]] const TouchEvent *touch,
 
 static void prv_motion_backlight_shake(void *data, void *context) {
   if (device_mode_wakes_on_motion()) {
+    tick_timer_set_in_view();
     light_handle_motion();
   }
 }
@@ -259,6 +261,9 @@ static void prv_touch_raw(void *data, void *context) {
     if (armed && backlight_driven && prv_touch_drives_light() &&
         touch_service_is_globally_enabled()) {
       light_touch_down();
+    }
+    if (armed) {
+      tick_timer_set_in_view();
     }
     gate = (TouchWakeGateResult){.latch = !armed};
     if (!armed) {
@@ -356,6 +361,7 @@ static void prv_touch_gesture(void *data, void *context) {
     // The wake gesture is the deliberate act that opens the touch session;
     // arm even when the mode keeps the light off, so touch still works.
     touch_session_arm(TouchSessionArmSource_WakeGesture);
+    tick_timer_set_in_view();
     if (prv_touch_drives_light()) {
       light_enable_interaction(true);
     }
@@ -443,6 +449,7 @@ void launcher_handle_button(void *data) {
     // Deliberate interaction: open the touch session so touch may navigate.
     touch_session_arm(TouchSessionArmSource_Button);
 #endif
+    tick_timer_set_in_view();
     light_button_pressed();
   } else {
     if (button_id == BUTTON_ID_BACK) {

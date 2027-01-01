@@ -38,6 +38,14 @@ uint32_t PBL_WEAK device_mode_get_light_time_ms(DeviceMode mode) {
   return 15000;
 }
 
+uint32_t PBL_WEAK device_mode_limit_light_time_ms(uint32_t time_ms) {
+  return time_ms;
+}
+
+uint8_t PBL_WEAK device_mode_limit_vibration(uint8_t percent) {
+  return percent;
+}
+
 void PBL_WEAK device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {
 }
 
@@ -85,4 +93,21 @@ void PBL_WEAK device_mode_handle_calendar_change(void) {
 }
 
 void PBL_WEAK device_mode_handle_clock_change(void) {
+}
+
+bool PBL_WEAK device_mode_is_low_power(void) {
+  return false;
+}
+
+void PBL_WEAK device_mode_set_low_power(bool on) {
+}
+
+void PBL_WEAK device_mode_set_touch_in_low_power(bool on) {
+}
+
+void PBL_WEAK device_mode_handle_workout_change(void) {
+}
+
+bool PBL_WEAK device_mode_is_off_in_low_power(ModeSetting setting) {
+  return false;
 }
