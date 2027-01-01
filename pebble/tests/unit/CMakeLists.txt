@@ -118,6 +118,13 @@ function(_pebble_test_platform platform out_defines out_bitdepth)
     list(APPEND defines CONFIG_GRAPHICS_DRAW_FORMAT_8BIT_CIRCULAR=1 CONFIG_GRAPHICS_DISPLAY_ROUND=1)
   endif()
   # The graphics subsystem's options, as the application defaults them from its platform
+  if(platform MATCHES "^(emery|gabbro)$")
+    list(APPEND defines CONFIG_GRAPHICS_TEXT_GLYPH_CACHE_SIZE=128
+      CONFIG_GRAPHICS_TEXT_GLYPH_CACHE_BITMAP_SIZE=40)
+  else()
+    list(APPEND defines CONFIG_GRAPHICS_TEXT_GLYPH_CACHE_SIZE=30
+      CONFIG_GRAPHICS_TEXT_GLYPH_CACHE_BITMAP_SIZE=0)
+  endif()
   foreach(pair DISPLAY_WIDTH:DISPLAY_WIDTH DISPLAY_HEIGHT:DISPLAY_HEIGHT
           MAX_FONT_GLYPH_SIZE:TEXT_MAX_GLYPH_SIZE
           ANIMATION_FRAME_INTERVAL_MS:ANIMATION_FRAME_INTERVAL_MS

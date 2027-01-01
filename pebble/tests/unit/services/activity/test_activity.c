@@ -655,8 +655,8 @@ bool activity_algorithm_get_minute_history(HealthMinuteData *minute_data, uint32
   // Return the data now
   uint32_t num_records_requested = *num_records;
 
-  // Start on next minute boundary
-  *utc_start = PBL_DIV_ROUND_UP(*utc_start, PBL_SEC_PER_MIN) * PBL_SEC_PER_MIN;
+  // Start on the minute containing the requested time
+  *utc_start -= *utc_start % PBL_SEC_PER_MIN;
 
   int num_records_returned;
   time_t record_start_time = *utc_start;
@@ -1776,6 +1776,40 @@ PBL_TEST(activity, get_minute_history) {
 }
 
 // ---------------------------------------------------------------------------------------
+PBL_TEST(activity, get_minute_history_pagination) {
+  activity_start_tracking(false /*test_mode*/);
+  fake_sys_work_callbacks_invoke_pending();
+  stub_pebble_tasks_set_current(PebbleTask_App);
+
+  HealthMinuteData page[61];
+  time_t base = pbl_realtime() - (64 + 2 * ALG_MINUTES_PER_FILE_RECORD) * PBL_SEC_PER_MIN;
+  base -= base % PBL_SEC_PER_MIN;
+  const int offsets[] = {0, 1, 59};
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(offsets); i++) {
+    time_t start = base + offsets[i];
+    const time_t limit = base + 63 * PBL_SEC_PER_MIN + offsets[i];
+    time_t end = limit;
+    uint32_t count = health_service_get_minute_history(page, PBL_ARRAY_SIZE(page), &start, &end);
+    pbl_test_assert_eq(count, 61);
+    pbl_test_assert_eq(start, base);
+    pbl_test_assert_eq(end, base + 61 * PBL_SEC_PER_MIN);
+    for (uint32_t j = 0; j < count; j++) {
+      pbl_test_assert_eq(page[j].steps, (base + j * PBL_SEC_PER_MIN) % 255);
+    }
+
+    start = end;
+    end = limit;
+    count = health_service_get_minute_history(page, PBL_ARRAY_SIZE(page), &start, &end);
+    pbl_test_assert_eq(count, offsets[i] ? 3 : 2);
+    pbl_test_assert_eq(start, base + 61 * PBL_SEC_PER_MIN);
+    pbl_test_assert_eq(end, base + (61 + count) * PBL_SEC_PER_MIN);
+    for (uint32_t j = 0; j < count; j++) {
+      pbl_test_assert_eq(page[j].steps, (base + (61 + j) * PBL_SEC_PER_MIN) % 255);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------
 // Requests larger than one kernel chunk are returned in full and in order
 PBL_TEST(activity, get_minute_history_chunked) {
   activity_start_tracking(false /*test_mode*/);
@@ -2115,6 +2149,60 @@ PBL_TEST(activity, migrate_settings_v2) {
   pbl_test_assert_eq(loaded_sessions[0].type, ActivitySessionType_Walk);
   pbl_test_assert_eq(loaded_sessions[0].step_data.steps, 4200);
   pbl_test_assert_eq(loaded_sessions[0].step_data.distance_meters, 3000);
+}
+
+PBL_TEST(activity, load_unknown_session_type) {
+  typedef struct PBL_PACKED {
+    uint32_t start_utc;
+    uint16_t length_min;
+    uint8_t type;
+    uint8_t flags;
+    ActivitySessionDataStepping step_data;
+  } ActivitySessionV1;
+
+  pbl_fs_unlink(ACTIVITY_SETTINGS_FILE_NAME);
+  struct pbl_settings_file file;
+  pbl_test_assert_eq(
+      pbl_settings_open(&file, ACTIVITY_SETTINGS_FILE_NAME, ACTIVITY_SETTINGS_FILE_LEN), 0);
+  ActivitySettingsKey key = ActivitySettingsKeyVersion;
+  const uint16_t version = ACTIVITY_SETTINGS_CURRENT_VERSION;
+  pbl_test_assert_eq(pbl_settings_set(&file, &key, sizeof(key), &version, sizeof(version)), 0);
+
+  // A later firmware stored a session of a type this one doesn't have, between two it does
+  const uint32_t now = pbl_realtime();
+  ActivitySessionV1 sessions[ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT] = {};
+  sessions[0] = (ActivitySessionV1){
+    .start_utc = now - 60 * PBL_SEC_PER_MIN,
+    .length_min = 15,
+    .type = ActivitySessionType_Walk,
+    .step_data = {.steps = 3000},
+  };
+  sessions[1] = (ActivitySessionV1){
+    .start_utc = now - 40 * PBL_SEC_PER_MIN,
+    .length_min = 15,
+    .type = ActivitySessionTypeCount,
+    .step_data = {.steps = 100},
+  };
+  sessions[2] = (ActivitySessionV1){
+    .start_utc = now - 20 * PBL_SEC_PER_MIN,
+    .length_min = 15,
+    .type = ActivitySessionType_Run,
+    .step_data = {.steps = 5000},
+  };
+  key = ActivitySettingsKeyStoredActivities;
+  pbl_test_assert_eq(pbl_settings_set(&file, &key, sizeof(key), sessions, sizeof(sessions)), 0);
+  pbl_settings_close(&file);
+
+  // It is left out, the others are kept
+  prv_activity_init_and_set_enabled(true);
+  uint32_t session_entries = ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT;
+  ActivitySession loaded_sessions[ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT];
+  pbl_test_assert(activity_get_sessions(&session_entries, loaded_sessions));
+  pbl_test_assert_eq(session_entries, 2);
+  pbl_test_assert_eq(loaded_sessions[0].type, ActivitySessionType_Walk);
+  pbl_test_assert_eq(loaded_sessions[0].step_data.steps, 3000);
+  pbl_test_assert_eq(loaded_sessions[1].type, ActivitySessionType_Run);
+  pbl_test_assert_eq(loaded_sessions[1].step_data.steps, 5000);
 }
 
 PBL_TEST(activity, load_32_bit_times) {

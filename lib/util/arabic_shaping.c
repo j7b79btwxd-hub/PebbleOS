@@ -50,7 +50,7 @@ typedef struct PBL_PACKED {
 
 // Shaping lookup table for Arabic letters
 // Sorted by base codepoint for potential binary search optimization
-// Total size: 36 entries * 6 bytes = 216 bytes ROM
+// Total size: 44 entries * 6 bytes = 264 bytes ROM
 static const ArabicShapingEntry s_shaping_table[] = {
   // Hamza (standalone, no connection)
   {0x0621, 0xFE80, PACK_OFFSETS(0, 0, 0), JOIN_NONE},
@@ -162,6 +162,27 @@ static const ArabicShapingEntry s_shaping_table[] = {
 
   // Yeh
   {0x064A, 0xFEF1, DUAL_JOIN_OFFSETS, JOIN_DUAL},
+
+  // Peh (Persian, Urdu)
+  {0x067E, 0xFB56, DUAL_JOIN_OFFSETS, JOIN_DUAL},
+
+  // Tcheh (Persian, Urdu)
+  {0x0686, 0xFB7A, DUAL_JOIN_OFFSETS, JOIN_DUAL},
+
+  // Jeh (non-connecting; Persian, Urdu)
+  {0x0698, 0xFB8A, RIGHT_JOIN_OFFSETS, JOIN_RIGHT_ONLY},
+
+  // Keheh (Persian Kaf)
+  {0x06A9, 0xFB8E, DUAL_JOIN_OFFSETS, JOIN_DUAL},
+
+  // Gaf (Persian, Urdu)
+  {0x06AF, 0xFB92, DUAL_JOIN_OFFSETS, JOIN_DUAL},
+
+  // Heh with Yeh above (non-connecting; Persian)
+  {0x06C0, 0xFBA4, RIGHT_JOIN_OFFSETS, JOIN_RIGHT_ONLY},
+
+  // Farsi Yeh
+  {0x06CC, 0xFBFC, DUAL_JOIN_OFFSETS, JOIN_DUAL},
 };
 
 #define SHAPING_TABLE_SIZE (sizeof(s_shaping_table) / sizeof(s_shaping_table[0]))
@@ -170,11 +191,11 @@ static const ArabicShapingEntry s_shaping_table[] = {
 // Returns NULL if not found
 static const ArabicShapingEntry *prv_find_shaping_entry(uint32_t cp) {
   // Quick bounds check
-  if (cp < 0x0621 || cp > 0x064A) {
+  if (cp < 0x0621 || cp > 0x06CC) {
     return nullptr;
   }
 
-  // Linear search (table is small, ~37 entries)
+  // Linear search (table is small, ~44 entries)
   for (size_t i = 0; i < SHAPING_TABLE_SIZE; i++) {
     if (s_shaping_table[i].base == cp) {
       return &s_shaping_table[i];
@@ -259,6 +280,21 @@ uint32_t pbl_arabic_shape_codepoint(uint32_t prev_cp, uint32_t curr_cp, uint32_t
   }
 
   return prv_get_shaped_codepoint(entry, form);
+}
+
+uint32_t pbl_arabic_base_codepoint(uint32_t cp) {
+  if (cp < 0xFB50 || cp > 0xFEFC) {
+    return cp;
+  }
+  for (size_t i = 0; i < SHAPING_TABLE_SIZE; i++) {
+    const ArabicShapingEntry *entry = &s_shaping_table[i];
+    for (ArabicForm form = ARABIC_FORM_ISOLATED; form <= ARABIC_FORM_MEDIAL; form++) {
+      if (prv_get_shaped_codepoint(entry, form) == cp) {
+        return entry->base;
+      }
+    }
+  }
+  return cp;
 }
 
 // Lam-Alef mandatory ligatures: Lam (0x0644) followed by an Alef variant

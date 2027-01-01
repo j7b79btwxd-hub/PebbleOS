@@ -12,6 +12,7 @@
 #include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
 #include <pbl/util/bits.h>
+#include <pbl/util/byteorder.h>
 #include <pbl/util/math.h>
 #include <pbl/util/misc.h>
 #include <pbl/util/size.h>
@@ -27,6 +28,7 @@ PBL_LOG_MODULE_DEFINE(driver_disk_mmc, CONFIG_DRIVER_DISK_LOG_LEVEL);
 #define SD_SELECT_CARD          7U
 #define SD_SEND_IF_COND         8U
 #define SD_SEND_CSD             9U
+#define SD_SEND_CID             10U
 #define SD_STOP_TRANSMISSION    12U
 #define SD_SEND_STATUS          13U
 #define SD_SET_BLOCKLEN         16U
@@ -35,6 +37,8 @@ PBL_LOG_MODULE_DEFINE(driver_disk_mmc, CONFIG_DRIVER_DISK_LOG_LEVEL);
 #define SD_WRITE_BLOCK          24U
 #define SD_WRITE_MULTIPLE_BLOCK 25U
 #define SD_APP_CMD              55U
+#define SD_SPI_READ_OCR         58U
+#define SD_SPI_CRC_ON_OFF       59U
 #define SD_APP_SET_BUS_WIDTH    6U
 #define SD_APP_SEND_OP_COND     41U
 
@@ -59,7 +63,10 @@ PBL_LOG_MODULE_DEFINE(driver_disk_mmc, CONFIG_DRIVER_DISK_LOG_LEVEL);
 #define R1_OUT_OF_RANGE   PBL_BIT(31)
 #define R1_READY_FOR_DATA PBL_BIT(8)
 #define R1_STATE_MASK     PBL_GENMASK(12, 9)
+#define R1_STATE_IDLE     0U
 #define R1_STATE_TRAN     4U
+
+#define REG_LEN 16U
 
 #define CSD_CCC_SWITCH PBL_BIT(10)
 
@@ -80,6 +87,8 @@ static const uint32_t s_init_hz[] = {400000U, 300000U, 200000U, 100000U};
 #define BUSY_POLL_MAX_US 32000U
 // Looking for a card on a host that cannot tell whether it has one
 #define POLL_PERIOD PBL_SEC(1U)
+// From the last transfer to powering the card off, on a host that may
+#define IDLE_DELAY PBL_SEC(3U)
 
 static const struct pbl_disk_mmc *prv_mmc(const struct pbl_disk *disk) {
   return PBL_CONTAINER_OF(disk, const struct pbl_disk_mmc, disk);
@@ -291,10 +300,122 @@ static int prv_op_cond(const struct pbl_disk_mmc *mmc, bool v2) {
   }
 }
 
+static bool prv_is_spi(const struct pbl_disk_mmc *mmc) {
+  struct pbl_mmc_caps caps;
+
+  pbl_mmc_get_caps(mmc->host, &caps);
+
+  return (caps.flags & PBL_MMC_CAP_SPI) != 0U;
+}
+
+// In the SPI mode the card tells its power-up in its status, its OCR with a command of its own and
+// its CSD as a block, has no address and is always selected
+// An SPI card sends its 16-byte registers as data
+static int prv_read_reg_spi(const struct pbl_disk_mmc *mmc, uint8_t opcode, uint32_t reg[4]) {
+  uint8_t *buf = mmc->state->switch_status;
+  struct pbl_mmc_cmd cmd = {.opcode = opcode, .flags = PBL_MMC_RSP_R1};
+  const struct pbl_mmc_data data = {.buf = buf, .blksz = REG_LEN, .blocks = 1U};
+  int ret;
+
+  ret = pbl_mmc_request(mmc->host, &cmd, &data);
+  if (ret != 0) {
+    return ret;
+  }
+
+  for (uint32_t i = 0U; i < 4U; i++) {
+    reg[i] = pbl_get_be32(&buf[i * 4U]);
+  }
+
+  return 0;
+}
+
+static int prv_identify_spi(const struct pbl_disk_mmc *mmc, bool v2, uint32_t csd[4]) {
+  struct pbl_disk_mmc_state *state = mmc->state;
+  const uint64_t start = pbl_uptime_ms();
+  uint32_t resp;
+  int ret;
+
+  ret = prv_cmd_r1(mmc, SD_SPI_CRC_ON_OFF, 1U, PBL_MMC_RSP_R1, R1_ERRORS, nullptr);
+  if (ret != 0) {
+    return ret;
+  }
+
+  while (true) {
+    const bool expired = pbl_uptime_ms() - start > OP_COND_TIMEOUT_MS;
+
+    ret = prv_app_cmd(mmc, SD_APP_SEND_OP_COND, v2 ? OCR_HCS : 0U, PBL_MMC_RSP_R1, &resp);
+    if (ret != 0) {
+      return ret;
+    }
+
+    if (PBL_FIELD_GET(R1_STATE_MASK, resp) != R1_STATE_IDLE) {
+      break;
+    }
+
+    if (expired) {
+      return -ETIMEDOUT;
+    }
+
+    pbl_sleep_ms(OP_COND_POLL_MS);
+  }
+
+  ret = prv_cmd(mmc, SD_SPI_READ_OCR, 0U, PBL_MMC_RSP_R3, &resp);
+  if (ret != 0) {
+    return ret;
+  }
+  state->high_capacity = (resp & OCR_HCS) != 0U;
+
+  ret = prv_read_reg_spi(mmc, SD_SEND_CID, state->cid);
+  if (ret != 0) {
+    return ret;
+  }
+
+  return prv_read_reg_spi(mmc, SD_SEND_CSD, csd);
+}
+
+static int prv_identify_native(const struct pbl_disk_mmc *mmc, bool v2, uint32_t csd[4]) {
+  struct pbl_disk_mmc_state *state = mmc->state;
+  struct pbl_mmc_cmd cmd;
+  uint32_t resp;
+  int ret;
+
+  ret = prv_op_cond(mmc, v2);
+  if (ret != 0) {
+    return ret;
+  }
+
+  cmd = (struct pbl_mmc_cmd){.opcode = SD_ALL_SEND_CID, .flags = PBL_MMC_RSP_R2};
+  ret = pbl_mmc_request(mmc->host, &cmd, nullptr);
+  if (ret != 0) {
+    return ret;
+  }
+  memcpy(state->cid, cmd.resp, sizeof(state->cid));
+
+  ret = prv_cmd(mmc, SD_SEND_RELATIVE_ADDR, 0U, PBL_MMC_RSP_R6, &resp);
+  if (ret != 0) {
+    return ret;
+  }
+  state->rca = (uint16_t)(resp >> 16);
+
+  cmd = (struct pbl_mmc_cmd){
+    .opcode = SD_SEND_CSD,
+    .arg = (uint32_t)state->rca << 16,
+    .flags = PBL_MMC_RSP_R2,
+  };
+  ret = pbl_mmc_request(mmc->host, &cmd, nullptr);
+  if (ret != 0) {
+    return ret;
+  }
+  memcpy(csd, cmd.resp, sizeof(cmd.resp));
+
+  return prv_cmd_r1(mmc, SD_SELECT_CARD, (uint32_t)state->rca << 16, PBL_MMC_RSP_R1B, R1_ERRORS,
+                    nullptr);
+}
+
 static int prv_identify(const struct pbl_disk_mmc *mmc, uint32_t init_hz) {
   struct pbl_disk_mmc_state *state = mmc->state;
   struct pbl_mmc_caps caps;
-  struct pbl_mmc_cmd cmd;
+  uint32_t csd[4];
   uint32_t resp;
   bool v2;
   int ret;
@@ -329,39 +450,11 @@ static int prv_identify(const struct pbl_disk_mmc *mmc, uint32_t init_hz) {
   }
   v2 = (ret == 0);
 
-  ret = prv_op_cond(mmc, v2);
+  ret = prv_is_spi(mmc) ? prv_identify_spi(mmc, v2, csd) : prv_identify_native(mmc, v2, csd);
   if (ret != 0) {
     return ret;
   }
-
-  cmd = (struct pbl_mmc_cmd){.opcode = SD_ALL_SEND_CID, .flags = PBL_MMC_RSP_R2};
-  ret = pbl_mmc_request(mmc->host, &cmd, nullptr);
-  if (ret != 0) {
-    return ret;
-  }
-
-  ret = prv_cmd(mmc, SD_SEND_RELATIVE_ADDR, 0U, PBL_MMC_RSP_R6, &resp);
-  if (ret != 0) {
-    return ret;
-  }
-  state->rca = (uint16_t)(resp >> 16);
-
-  cmd = (struct pbl_mmc_cmd){
-    .opcode = SD_SEND_CSD,
-    .arg = (uint32_t)state->rca << 16,
-    .flags = PBL_MMC_RSP_R2,
-  };
-  ret = pbl_mmc_request(mmc->host, &cmd, nullptr);
-  if (ret != 0) {
-    return ret;
-  }
-  state->sector_count = prv_csd_sectors(cmd.resp);
-
-  ret = prv_cmd_r1(mmc, SD_SELECT_CARD, (uint32_t)state->rca << 16, PBL_MMC_RSP_R1B, R1_ERRORS,
-                   nullptr);
-  if (ret != 0) {
-    return ret;
-  }
+  state->sector_count = prv_csd_sectors(csd);
 
   ret = prv_wait_ready(mmc, R1_ERRORS);
   if (ret != 0) {
@@ -392,7 +485,7 @@ static int prv_identify(const struct pbl_disk_mmc *mmc, uint32_t init_hz) {
     }
   }
 
-  ret = prv_set_ios(mmc, prv_high_speed(mmc, cmd.resp), PBL_MIN(caps.bus_width, 4U));
+  ret = prv_set_ios(mmc, prv_high_speed(mmc, csd), PBL_MIN(caps.bus_width, 4U));
   if (ret != 0) {
     return ret;
   }
@@ -407,6 +500,65 @@ static void prv_power_off(const struct pbl_disk_mmc *mmc) {
   (void)pbl_mmc_set_ios(mmc->host, &(const struct pbl_mmc_ios){.bus_width = 1U});
 }
 
+static void prv_idle_restart(const struct pbl_disk_mmc *mmc) {
+  struct pbl_mmc_caps caps;
+
+  pbl_mmc_get_caps(mmc->host, &caps);
+  if ((caps.flags & (PBL_MMC_CAP_POWER_OFF_CARD | PBL_MMC_CAP_NEEDS_POLL)) ==
+      PBL_MMC_CAP_POWER_OFF_CARD) {
+    (void)pbl_delayed_work_reschedule(&pbl_sys_workq, &mmc->state->idle, IDLE_DELAY);
+  }
+}
+
+static void prv_idle(struct pbl_work *work) {
+  struct pbl_delayed_work *dwork = PBL_CONTAINER_OF(work, struct pbl_delayed_work, work);
+  struct pbl_disk_mmc_state *state = PBL_CONTAINER_OF(dwork, struct pbl_disk_mmc_state, idle);
+  const struct pbl_disk_mmc *mmc = state->mmc;
+
+  if (pbl_mmc_claim(mmc->host) != 0) {
+    return;
+  }
+
+  // Not if a transfer came in while this waited for the host
+  if (state->present && !state->off && !pbl_delayed_work_is_pending(dwork)) {
+    prv_power_off(mmc);
+    state->off = true;
+    // Look for the card going, for want of an interrupt
+    if (pbl_mmc_set_cd_saving(mmc->host, true) == 0) {
+      (void)pbl_delayed_work_schedule(&pbl_sys_workq, &state->rescan, POLL_PERIOD);
+    }
+  }
+
+  pbl_mmc_release(mmc->host);
+}
+
+static int prv_wake(const struct pbl_disk_mmc *mmc) {
+  struct pbl_disk_mmc_state *state = mmc->state;
+  uint32_t cid[4];
+  int ret;
+
+  if (!state->off) {
+    return 0;
+  }
+
+  state->off = false;
+  (void)pbl_mmc_set_cd_saving(mmc->host, false);
+
+  memcpy(cid, state->cid, sizeof(cid));
+  ret = prv_identify(mmc, state->init_hz);
+  if (ret != 0) {
+    return ret;
+  }
+
+  // Another card: the rescan after a failed transfer takes it as a new medium
+  if (memcmp(cid, state->cid, sizeof(cid)) != 0) {
+    state->present = false;
+    return -ENXIO;
+  }
+
+  return 0;
+}
+
 // Check that the card still answers, and look for one otherwise: a card that stopped answering
 // may be another one. Returns whether the medium changed.
 static bool prv_rescan_locked(const struct pbl_disk_mmc *mmc, int *err) {
@@ -417,6 +569,14 @@ static bool prv_rescan_locked(const struct pbl_disk_mmc *mmc, int *err) {
   *err = 0;
 
   if (state->present) {
+    // The next transfer finds out whether a card that is off is still the same one
+    if (cd != 0 && state->off) {
+      if (pbl_mmc_set_cd_saving(mmc->host, true) == 0) {
+        (void)pbl_delayed_work_schedule(&pbl_sys_workq, &state->rescan, POLL_PERIOD);
+      }
+      return false;
+    }
+
     if (cd != 0 && prv_cmd_r1(mmc, SD_SEND_STATUS, (uint32_t)state->rca << 16, PBL_MMC_RSP_R1, 0U,
                               nullptr) == 0) {
       return false;
@@ -424,6 +584,8 @@ static bool prv_rescan_locked(const struct pbl_disk_mmc *mmc, int *err) {
 
     PBL_LOG_DBG("%s: card removed", mmc->disk.dev.name);
     state->present = false;
+    state->off = false;
+    (void)pbl_mmc_set_cd_saving(mmc->host, false);
     changed = true;
   }
 
@@ -432,6 +594,8 @@ static bool prv_rescan_locked(const struct pbl_disk_mmc *mmc, int *err) {
       *err = prv_identify(mmc, s_init_hz[i]);
       if (*err == 0) {
         state->present = true;
+        state->init_hz = s_init_hz[i];
+        prv_idle_restart(mmc);
         return true;
       }
     }
@@ -487,7 +651,9 @@ static int prv_init(const struct pbl_disk *disk) {
   state->mmc = mmc;
   state->present = false;
   state->listener.card_detect_changed = prv_card_detect_changed;
+  state->off = false;
   pbl_delayed_work_init(&state->rescan, prv_rescan);
+  pbl_delayed_work_init(&state->idle, prv_idle);
 
   ret = pbl_mmc_claim(mmc->host);
   if (ret != 0) {
@@ -582,7 +748,8 @@ static int prv_transfer_locked(const struct pbl_disk_mmc *mmc, uint32_t sector, 
     }
 
     ret = pbl_mmc_request(mmc->host, &cmd, &data);
-    if (blocks > 1U) {
+    // An SPI host ends the writes itself
+    if (blocks > 1U && !(write && prv_is_spi(mmc))) {
       stop_ret = prv_cmd_r1(mmc, SD_STOP_TRANSMISSION, 0U, PBL_MMC_RSP_R1B, errors, nullptr);
     }
     if (ret == 0) {
@@ -625,7 +792,11 @@ static int prv_transfer(const struct pbl_disk *disk, uint32_t sector, uint32_t c
     return -ENXIO;
   }
 
-  ret = prv_transfer_locked(mmc, sector, count, buf, write);
+  ret = prv_wake(mmc);
+  if (ret == 0) {
+    ret = prv_transfer_locked(mmc, sector, count, buf, write);
+  }
+  prv_idle_restart(mmc);
   pbl_mmc_release(mmc->host);
 
   // The card may be gone

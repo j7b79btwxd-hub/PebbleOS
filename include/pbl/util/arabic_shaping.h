@@ -14,7 +14,7 @@
  */
 
 /**
- * @brief Check whether a code point is a shapeable Arabic letter (U+0621-U+064A).
+ * @brief Check whether a code point is a shapeable Arabic or Persian letter.
  *
  * Diacritics, numerals and other non-letters are not shapeable.
  *
@@ -45,6 +45,17 @@ bool pbl_arabic_is_transparent(uint32_t cp);
  * @return Contextual presentation form of @p curr_cp.
  */
 uint32_t pbl_arabic_shape_codepoint(uint32_t prev_cp, uint32_t curr_cp, uint32_t next_cp);
+
+/**
+ * @brief Get the letter a contextual form belongs to.
+ *
+ * Code points that are not a contextual form of a single letter, Lam-Alef ligatures included, are
+ * returned unchanged.
+ *
+ * @param cp Code point.
+ * @return Base letter of @p cp.
+ */
+uint32_t pbl_arabic_base_codepoint(uint32_t cp);
 
 /**
  * @brief Shape a code point, resolving a Lam-Alef ligature.

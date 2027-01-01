@@ -19,6 +19,10 @@ host with `broken-cd` cannot tell, or has a pin that is only read, as is one
 that cannot interrupt: the driver of the card then looks for one every
 second. A `non-removable` card is only looked for at boot.
 
+A host with `cap-power-off-card` lets the driver of the card power it off while
+it is not used. The pull-up of the card detect pin, which takes current with a
+card in the slot, is then only on while the driver looks at the pin.
+
 A host may have an SDIO card instead, as a Wi-Fi controller, with
 `CONFIG_MMC_SDIO`: `pbl/drivers/mmc/sdio.h` identifies it, brings its bus up
 and reaches the registers of its functions for the driver of the card, a
@@ -42,6 +46,7 @@ structure and its operations.
 | Driver | Compatible | Kconfig |
 | --- | --- | --- |
 | ARM PL18x MMCI (ST SDMMC) | `arm,pl18x` | `CONFIG_MMC_PL18X` |
+| SD card on SPI | `mmc-spi-slot` | `CONFIG_MMC_SPI` |
 | SiFli SF32LB57 SDMMC | `sifli,sf32lb57-sdmmc` | `CONFIG_MMC_SF32LB57` |
 
 The SF32LB57 SDMMC takes up to 127 blocks per request and a 1 or 4-bit bus,
@@ -53,3 +58,6 @@ The PL18x driver handles the ST SDMMC variant of the PrimeCell MMCI, which the
 `arm,primecell-periphid` property selects. It moves up to 255 blocks per
 request with the internal DMA of the controller, on a 1, 4 or 8-bit bus, and
 waits for the end of the busy signal after R1b responses.
+
+The SPI driver talks to SD cards in their SPI mode, through any SPI controller.
+Such a host sets `PBL_MMC_CAP_SPI`, as identifying a card differs in that mode.
