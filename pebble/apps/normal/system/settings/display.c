@@ -591,6 +591,7 @@ static const char *s_keyboard_labels[KeyboardLayoutCount] = {
   [KeyboardLayoutAlphabetical] = pbl_i18n_noop("Alphabetical"),
   [KeyboardLayoutQwerty] = "QWERTY",
   [KeyboardLayoutAzerty] = "AZERTY",
+  [KeyboardLayoutT9] = "T9",
 };
 
 static void prv_keyboard_menu_select(OptionMenu *option_menu, int selection, void *context) {

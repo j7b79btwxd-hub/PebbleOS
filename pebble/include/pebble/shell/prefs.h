@@ -119,6 +119,7 @@ typedef enum KeyboardLayout {
   KeyboardLayoutAlphabetical = 0,
   KeyboardLayoutQwerty,
   KeyboardLayoutAzerty,
+  KeyboardLayoutT9,
   KeyboardLayoutCount,
 } KeyboardLayout;
 
