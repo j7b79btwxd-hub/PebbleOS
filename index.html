@@ -219,6 +219,13 @@ const Core = (() => {
     return c;
   }
 
+  // Complete words first. After 1 or 2 keys they only get a bonus, and acronyms none, to keep room for longer words.
+  function score(w, typed) {
+    if (w.key.length !== typed) return w.freq;
+    if (typed > 2) return w.freq + 256;
+    return w.freq + (w.word.length > 1 && w.word === w.word.toUpperCase() ? 0 : 40);
+  }
+
   const align = n => (n + 3) & ~3;
   const levels = (base, depth) => { let n = 0; for (let d = 1, p = base; d <= depth; d++, p *= base) n += p; return n; };
   // Row of a start in its shortcut table: shorter starts first, then in order
@@ -246,14 +253,14 @@ const Core = (() => {
       prev = w.bytes; maxBytes = Math.max(maxBytes, w.bytes.length); maxKey = Math.max(maxKey, w.key.length);
     });
 
-    const nd = levels(8, o.dDepth), nl = levels(26, o.lDepth), cuts = new Uint16Array((nd + nl) * o.per).fill(EMPTY), fill = new Uint8Array(nd + nl);
-    const order = words.map((_, i) => i).sort((a, b) => words[b].freq - words[a].freq || a - b);
-    const put = (r, i) => { if (fill[r] < o.per) cuts[r * o.per + fill[r]++] = i; };
-    for (const i of order) {
-      const w = words[i], dc = digitCodes(w.key.slice(0, o.dDepth)), lc = letterCodes(w.letters.slice(0, o.lDepth));
-      for (let d = 1; d <= dc.length; d++) put(row(dc.slice(0, d), 8), i);
-      for (let d = 1; d <= lc.length; d++) put(nd + row(lc.slice(0, d), 26), i);
-    }
+    const nd = levels(8, o.dDepth), nl = levels(26, o.lDepth), cuts = new Uint16Array((nd + nl) * o.per).fill(EMPTY);
+    const rows = Array.from({length: nd + nl}, () => []);
+    words.forEach((w, i) => {
+      const dc = digitCodes(w.key.slice(0, o.dDepth)), lc = letterCodes(w.letters.slice(0, o.lDepth));
+      for (let d = 1; d <= dc.length; d++) rows[row(dc.slice(0, d), 8)].push([score(w, d), i]);
+      for (let d = 1; d <= lc.length; d++) rows[nd + row(lc.slice(0, d), 26)].push([score(w, d), i]);
+    });
+    rows.forEach((list, r) => list.sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, o.per).forEach((x, i) => { cuts[r * o.per + i] = x[1]; }));
 
     const charsAt = HEADER, indexAt = charsAt + table.length * 4, cutsAt = indexAt + index.length * 4,
       wordsAt = align(cutsAt + cuts.length * 2), size = align(wordsAt + data.length);
@@ -323,7 +330,7 @@ const Core = (() => {
         for (let i = 0; i < n; i++) { const id = this.v.getUint16(this.cutsAt + (r * this.per + i) * 2, true); this.cost += 2; if (id !== EMPTY) words.push(this.word(id)); }
       } else {
         for (const w of this.range(num ? s : digits(s))) if (hits(w)) words.push(w);
-        words.sort((a, b) => (b.key.length === s.length) - (a.key.length === s.length) || b.freq - a.freq);
+        words.sort((a, b) => score(b, s.length) - score(a, s.length) || a.id - b.id);
         words = words.slice(0, n);
       }
       if (!num) {
