@@ -19,6 +19,8 @@
 
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/app_timer.h>
+#include <pebble/apps/system/auto_curve.h>
+#include <pebble/apps/system/brightness_slider.h>
 #include <pebble/apps/system/settings/menu.h>
 #include <pebble/apps/system/settings/option_menu.h>
 #include <pebble/process_state/app_state/app_state.h>
@@ -50,7 +52,8 @@ typedef struct SettingsBacklightData {
   char als_value_buffer[16]; // Buffer for ALS value display
 #endif
   char backlight_percent_buffer[16]; // Buffer for backlight percentage display
-  AppTimer *update_timer;            // Timer for live updating debug values
+  char intensity_buffer[8];
+  AppTimer *update_timer; // Timer for live updating debug values
 #ifdef CONFIG_ALS
   bool als_primed; // Whether we currently hold a pbl_als_prime() ref
 #endif
@@ -138,45 +141,25 @@ static void prv_use_auto_brightness(void) {
 // Intensity Settings
 /////////////////////////////
 
-static const uint32_t s_intensity_values[] = {10, 25, 50, 100};
-
-static const char *s_intensity_labels[] = {
-  pbl_i18n_noop("Low"), pbl_i18n_noop("Medium"), pbl_i18n_noop("High"), pbl_i18n_noop("Blinding")
-};
-
-#define BACKLIGHT_SCALE_GRANULARITY 5
-// Normalize the result from light get brightness as it sometimes
-// will round down/up by a %
-static uint8_t prv_get_scaled_brightness(void) {
-  return BACKLIGHT_SCALE_GRANULARITY *
-         PBL_DIV_ROUND_UP(backlight_get_intensity(), BACKLIGHT_SCALE_GRANULARITY);
-}
-
-static int prv_intensity_get_selection_index() {
-  const uint8_t intensity = prv_get_scaled_brightness();
-  for (int i = 0; i < (int)PBL_ARRAY_SIZE(s_intensity_values); i++) {
-    if (s_intensity_values[i] == intensity) {
-      return i;
-    }
-  }
-  return 0;
-}
-
-static void prv_intensity_menu_select(OptionMenu *option_menu, int selection, void *context) {
+static void prv_intensity_save(uint8_t intensity, [[maybe_unused]] bool is_auto) {
   prv_use_auto_brightness();
-  backlight_set_intensity(s_intensity_values[selection]);
-  app_window_stack_remove(&option_menu->window, true /*animated*/);
+  backlight_set_intensity(intensity);
+  settings_menu_mark_dirty(SettingsMenuItemDisplay);
 }
 
-static void prv_intensity_menu_push(SettingsBacklightData *data) {
-  const int index = prv_intensity_get_selection_index();
-  const OptionMenuCallbacks callbacks = {
-    .select = prv_intensity_menu_select,
-  };
-  const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("INTENSITY"), pbl_i18n_noop("Intensity"));
-  settings_option_menu_push(title, OptionMenuContentType_SingleLine, index, &callbacks,
-                            PBL_ARRAY_SIZE(s_intensity_labels), true /* icons_enabled */,
-                            s_intensity_labels, data);
+static const char *prv_intensity_title(void) {
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+  if (backlight_is_dynamic_intensity_enabled()) {
+    return pbl_i18n_noop("Max Intensity");
+  }
+#endif
+  return pbl_i18n_noop("Intensity");
+}
+
+static void prv_intensity_slider_push(SettingsBacklightData *data) {
+  static const BrightnessSliderConfig s_config = {.save = prv_intensity_save};
+  brightness_slider_push(pbl_i18n_get(prv_intensity_title(), data), nullptr,
+                         backlight_get_intensity(), false /* is_auto */, &s_config);
 }
 
 #ifdef CONFIG_SENSOR_ACCEL
@@ -353,21 +336,29 @@ static void prv_touch_wake_menu_push(SettingsBacklightData *data) {
 // Dynamic Backlight Settings
 /////////////////////////////
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
-static const char *s_dynamic_mode_labels[BacklightDynamicModeCount] = {
+static const char *s_dynamic_mode_labels[ModeCurveCount] = {
   [BacklightDynamicMode_Off] = pbl_i18n_ctx_noop("DynBacklight", "Off"),
   [BacklightDynamicMode_Bright] = pbl_i18n_noop("Bright"),
   [BacklightDynamicMode_Standard] = pbl_i18n_noop("Standard"),
   [BacklightDynamicMode_Dim] = pbl_i18n_noop("Dim"),
+  [ModeCurveCustom] = pbl_i18n_noop("Custom"),
 };
 
 static void prv_dynamic_mode_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  if (selection == ModeCurveCustom) {
+    auto_curve_editor_push(DeviceModeNormal);
+    app_window_stack_remove(&option_menu->window, false /* animated */);
+    return;
+  }
   prv_use_auto_brightness();
-  light_set_dynamic_mode((BacklightDynamicMode)selection);
+  device_mode_set_curve_choice(DeviceModeNormal, (ModeCurve)selection);
+  // Show it
+  light_enable_interaction(true);
   app_window_stack_remove(&option_menu->window, true /* animated */);
 }
 
 static void prv_dynamic_mode_menu_push(SettingsBacklightData *data) {
-  const int index = (int)backlight_get_dynamic_mode();
+  const int index = (int)device_mode_get_curve_choice(DeviceModeNormal);
   const OptionMenuCallbacks callbacks = {
     .select = prv_dynamic_mode_menu_select,
   };
@@ -450,6 +441,9 @@ enum SettingsBacklightItem {
   SettingsBacklightDynamicIntensity,
 #endif
   SettingsBacklightIntensity,
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+  SettingsBacklightMaxScales,
+#endif
 #ifdef CONFIG_TOUCH
   SettingsBacklightTouchWake,
 #endif
@@ -471,6 +465,10 @@ static bool prv_backlight_item_is_visible(uint16_t item) {
     // don't see a dangling backlight option that can't do anything.
     case SettingsBacklightTouchWake:
       return backlight_is_enabled() && touch_is_globally_enabled();
+#endif
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+    case SettingsBacklightMaxScales:
+      return backlight_is_enabled() && backlight_is_dynamic_intensity_enabled();
 #endif
     default:
       return backlight_is_enabled();
@@ -513,8 +511,14 @@ static void prv_backlight_select_click_cb(SettingsCallbacks *context, uint16_t r
       break;
 #endif
     case SettingsBacklightIntensity:
-      prv_intensity_menu_push(data);
+      prv_intensity_slider_push(data);
       break;
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+    case SettingsBacklightMaxScales:
+      backlight_set_max_scales(!backlight_max_scales());
+      light_enable_interaction(true);
+      break;
+#endif
     case SettingsBacklightTimeout:
       prv_timeout_menu_push(data);
       break;
@@ -575,18 +579,21 @@ static void prv_backlight_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
     case SettingsBacklightDynamicIntensity:
       title = pbl_i18n_noop("Dynamic Backlight");
-      subtitle = s_dynamic_mode_labels[backlight_get_dynamic_mode()];
+      subtitle = s_dynamic_mode_labels[device_mode_get_curve_choice(DeviceModeNormal)];
       break;
 #endif
     case SettingsBacklightIntensity:
-#ifdef CONFIG_DYNAMIC_BACKLIGHT
-      title = backlight_is_dynamic_intensity_enabled() ? pbl_i18n_noop("Max Intensity")
-                                                       : pbl_i18n_noop("Intensity");
-#else
-      title = pbl_i18n_noop("Intensity");
-#endif
-      subtitle = s_intensity_labels[prv_intensity_get_selection_index()];
+      title = prv_intensity_title();
+      snprintf(data->intensity_buffer, sizeof(data->intensity_buffer), "%u%%",
+               brightness_slider_get_percent(backlight_get_intensity()));
+      subtitle = data->intensity_buffer;
       break;
+#ifdef CONFIG_DYNAMIC_BACKLIGHT
+    case SettingsBacklightMaxScales:
+      title = pbl_i18n_noop("Maximum Works As");
+      subtitle = auto_curve_get_max_name();
+      break;
+#endif
     case SettingsBacklightTimeout:
       title = pbl_i18n_noop("Manual timeout");
       subtitle = s_timeout_labels[prv_timeout_get_selection_index()];
@@ -864,6 +871,8 @@ enum SettingsDisplayItem {
 #ifdef CONFIG_BACKLIGHT
   SettingsDisplayBacklight,
   SettingsDisplayBacklightSettings,
+  SettingsDisplayFineLevels,
+  SettingsDisplayLowLevels,
 #ifdef CONFIG_SENSOR_ACCEL
   SettingsDisplayWake,
   SettingsDisplayMotionTest,
@@ -893,6 +902,12 @@ static bool prv_display_item_is_visible(uint16_t item) {
   // the presets cover everything it contains.
   if (item == SettingsDisplayBacklightSettings) {
     return backlight_get_preset() == BacklightPreset_Advanced;
+  }
+  if (item == SettingsDisplayFineLevels) {
+    return backlight_is_enabled() && light_can_set_fine_levels();
+  }
+  if (item == SettingsDisplayLowLevels) {
+    return backlight_is_enabled() && light_can_set_fine_levels() && backlight_has_fine_levels();
   }
 #ifdef CONFIG_SENSOR_ACCEL
   if (item == SettingsDisplayWake || item == SettingsDisplayMotionTest) {
@@ -925,6 +940,12 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
       break;
     case SettingsDisplayBacklightSettings:
       prv_backlight_submenu_push();
+      break;
+    case SettingsDisplayFineLevels:
+      backlight_set_fine_levels(!backlight_has_fine_levels());
+      break;
+    case SettingsDisplayLowLevels:
+      backlight_set_low_levels(!backlight_has_low_levels());
       break;
 #ifdef CONFIG_SENSOR_ACCEL
     case SettingsDisplayWake:
@@ -985,6 +1006,16 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       break;
     case SettingsDisplayBacklightSettings:
       title = pbl_i18n_noop("Backlight Settings");
+      break;
+    case SettingsDisplayFineLevels:
+      title = pbl_i18n_noop("Finer Brightness");
+      subtitle = backlight_has_fine_levels() ? pbl_i18n_ctx_noop("DeviceState", "On")
+                                             : pbl_i18n_ctx_noop("DeviceState", "Off");
+      break;
+    case SettingsDisplayLowLevels:
+      title = pbl_i18n_noop("Low Brightness");
+      subtitle = backlight_has_low_levels() ? pbl_i18n_ctx_noop("DeviceState", "On")
+                                            : pbl_i18n_ctx_noop("DeviceState", "Off");
       break;
 #ifdef CONFIG_SENSOR_ACCEL
     case SettingsDisplayWake:

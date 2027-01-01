@@ -165,6 +165,7 @@ pebble_unit_test(test_compass_cal
 
 pebble_unit_test(test_light
   SOURCES
+    pebble/apps/common/services/light/light_curve.c
     pebble/apps/common/services/light/service.c
     subsys/cron/cron.c
     tests/unit/support/fakes/fake_rtc.c
@@ -172,6 +173,7 @@ pebble_unit_test(test_light
   MODULES time
   DEFINES
     CONFIG_BACKLIGHT_HAS_COLOR
+    CONFIG_DYNAMIC_BACKLIGHT
     CONFIG_ALS_SCREEN_COMPENSATION
     CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT=25
     CONFIG_SERVICE_LIGHT_DARK_THRESHOLD=0
@@ -181,6 +183,11 @@ pebble_unit_test(test_light
 
 pebble_unit_test(test_device_mode
   SOURCES pebble/apps/common/services/light/device_mode.c
+  DEFINES CONFIG_DYNAMIC_BACKLIGHT
+)
+
+pebble_unit_test(test_light_curve
+  SOURCES pebble/apps/common/services/light/light_curve.c
 )
 
 pebble_unit_test(test_als_screen_compensation

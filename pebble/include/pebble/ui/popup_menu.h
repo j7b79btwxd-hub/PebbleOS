@@ -18,6 +18,10 @@ typedef struct PopupMenuConfig {
   //! An item was selected.
   //! @return True to close the popup, false to keep it open, e.g. to change the value again
   bool (*select)(uint16_t index, void *context);
+  //! Optional. @return How many items there are now, when a selection can change it
+  uint16_t (*get_count)(void *context);
+  //! Optional. Back was pressed. @return False to keep the popup open, e.g. to ask something first
+  bool (*can_close)(void *context);
   //! Optional. The popup closed, with or without a selection: free the context.
   void (*closed)(void *context);
   //! Optional. Color of the header, made from the accent color if not set.

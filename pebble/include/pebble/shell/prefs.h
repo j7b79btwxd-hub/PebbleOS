@@ -152,6 +152,15 @@ typedef enum BacklightWakeGesture {
 BacklightWakeGesture backlight_get_wake_gesture(void);
 void backlight_set_wake_gesture(BacklightWakeGesture gesture);
 
+//! Levels between the ones of the backlight, see light_set_fine_levels()
+bool backlight_has_fine_levels(void);
+void backlight_set_fine_levels(bool enable);
+
+//! What the maximum intensity does to the automatic brightness: scale all of it, or only cut what
+//! is above
+bool backlight_max_scales(void);
+void backlight_set_max_scales(bool enable);
+
 //! How a raise is detected
 typedef struct RaiseTuning {
   uint8_t tilt_min; //!< least tilt towards the face, in degrees
@@ -166,6 +175,14 @@ typedef struct RaiseTuning {
 
 RaiseTuning backlight_get_raise_tuning(void);
 void backlight_set_raise_tuning(RaiseTuning tuning);
+
+//! The darkest fine levels, see light_set_low_levels()
+bool backlight_has_low_levels(void);
+void backlight_set_low_levels(bool enable);
+
+//! Change the brightness gradually, see light_set_smooth()
+bool backlight_is_smooth(void);
+void backlight_set_smooth(bool enable);
 
 bool backlight_is_motion_enabled(void);
 void backlight_set_motion_enabled(bool enable);

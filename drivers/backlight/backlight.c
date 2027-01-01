@@ -64,6 +64,37 @@ uint8_t pbl_backlight_get_level(const struct pbl_backlight *bl, uint8_t brightne
   return bl->ops->get_level(bl, brightness);
 }
 
+bool pbl_backlight_can_dither(const struct pbl_backlight *bl) {
+  return bl->ops->set_dithered != nullptr;
+}
+
+int pbl_backlight_set_dithered(const struct pbl_backlight *bl, uint16_t brightness) {
+  int ret;
+
+  if (!pbl_device_is_ready(&bl->dev)) {
+    return -ENODEV;
+  }
+
+  if (bl->ops->set_dithered == nullptr) {
+    return -ENOTSUP;
+  }
+
+  brightness = PBL_MIN(brightness, PBL_BACKLIGHT_DITHERED_MAX);
+
+  prv_lock(bl);
+  ret = bl->ops->set_dithered(bl, brightness);
+  if (ret == 0) {
+    bl->state->brightness = PBL_DIV_ROUND_UP(brightness, 100U);
+  }
+  prv_unlock(bl);
+
+  return ret;
+}
+
+uint16_t pbl_backlight_get_dithered_level(const struct pbl_backlight *bl, uint16_t brightness) {
+  return bl->ops->get_dithered_level(bl, PBL_MIN(brightness, PBL_BACKLIGHT_DITHERED_MAX));
+}
+
 int pbl_backlight_refresh(const struct pbl_backlight *bl) {
   int ret;
 

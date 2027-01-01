@@ -7,6 +7,7 @@ pbl_library_sources(
   als_screen_compensation_math.c
   als_screen_compensation_region.c
   console.c
+  light_curve.c
   service.c
   raise.c
   raise_core.c
