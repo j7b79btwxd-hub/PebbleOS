@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <pbl/util/uuid.h>
 #include <pbl/wire/wire.h>
 
 #include <pebble/services/notifications/do_not_disturb.h>
@@ -183,6 +184,12 @@ ModeCurve device_mode_get_curve(DeviceMode mode, const LightCurve **custom);
 //! The hours that DarkModeScheduled uses in a mode. The same as Normal until they are set.
 void device_mode_get_dark_mode_schedule(DeviceMode mode, DarkModeSchedule *schedule_out);
 void device_mode_set_dark_mode_schedule(DeviceMode mode, const DarkModeSchedule *schedule);
+
+//! The watchface of a mode other than Normal, by app UUID. It may not be installed anymore.
+//! @return False if the mode follows Normal, the default
+bool device_mode_get_watchface(DeviceMode mode, Uuid *uuid);
+//! @param uuid NULL to follow Normal
+void device_mode_set_watchface(DeviceMode mode, const Uuid *uuid);
 
 //! @return The brightness of the current mode
 ModeBrightness device_mode_get_brightness(void);

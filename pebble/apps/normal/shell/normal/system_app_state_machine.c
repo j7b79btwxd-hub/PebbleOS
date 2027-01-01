@@ -11,6 +11,7 @@
 #include <pebble/apps/watch/low_power/face.h>
 #include <pebble/core/low_power.h>
 #include <pebble/process_management/app_manager.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/services/battery/battery_monitor.h>
 #include <pebble/services/lock.h>
 #include <pebble/shell/normal/watchface.h>
@@ -110,7 +111,7 @@ const PebbleProcessMd *system_app_state_machine_get_default_app(void) {
 void system_app_state_machine_register_app_launch(AppInstallId app_id) {
   if (app_id == APP_ID_LAUNCHER_MENU) {
     s_rooted_in_watchface = false;
-  } else if (app_install_is_watchface(app_id)) {
+  } else if (app_install_is_watchface(app_id) && !watchface_previews_is_generating()) {
     s_rooted_in_watchface = true;
   }
 

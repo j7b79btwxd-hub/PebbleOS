@@ -147,6 +147,16 @@ typedef enum {
 SleepAutoLock shell_prefs_get_sleep_auto_lock(void);
 void shell_prefs_set_sleep_auto_lock(SleepAutoLock choice);
 
+//! How the menus that change the watchface show them
+typedef enum {
+  WatchfaceMenuStyleList,
+  WatchfaceMenuStyleSmall, //!< pictures at half the size, side by side
+  WatchfaceMenuStyleFullScreen,
+  WatchfaceMenuStyleCount,
+} WatchfaceMenuStyle;
+WatchfaceMenuStyle shell_prefs_get_watchface_menu_style(void);
+void shell_prefs_set_watchface_menu_style(WatchfaceMenuStyle style);
+
 //! Minutes without movement or use before the watch locks, once a passcode is set. 0 for never.
 #define AUTO_LOCK_MINS_MAX     60
 #define AUTO_LOCK_MINS_DEFAULT 5

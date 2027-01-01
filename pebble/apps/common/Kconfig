@@ -345,6 +345,13 @@ config SETTINGS_ICONS
     help
       Show icons next to entries in the system Settings menu.
 
+config WATCHFACE_PREVIEWS
+    def_bool SHELL_NORMAL && (PLATFORM_EMERY || PLATFORM_GABBRO)
+    help
+      Pictures of the watchfaces in the menu that changes them. The watch
+      takes one of each watchface once it is used, all at the same time of
+      day.
+
 config SETTINGS_EXPERIMENTAL
     def_bool SERVICE_TICK_TIMER_IDLE || SERVICE_WRIST_FLICK
     help

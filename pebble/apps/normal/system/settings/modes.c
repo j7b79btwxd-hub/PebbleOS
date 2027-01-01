@@ -3,6 +3,7 @@
 
 #include "modes.h"
 
+#include "mode_watchface_menu.h"
 #include "window.h"
 
 #include <stdio.h>
@@ -18,10 +19,12 @@
 #include <pebble/apps/system/settings/menu.h>
 #include <pebble/graphics/ui/action_menu_window_private.h>
 #include <pebble/graphics/ui/menu_layer.h>
+#include <pebble/process_management/app_install_manager.h>
 #include <pebble/services/alarms/alarm.h>
 #include <pebble/services/clock.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/notifications/do_not_disturb.h>
+#include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/app_window_stack.h>
@@ -60,6 +63,7 @@ typedef enum {
   ModeItemAutoWake,
   ModeItemScreen,
   ModeItemNoise,
+  ModeItemWatchface,
   ModeItemAutoDismiss,
   ModeItemCount,
 } ModeItem;
@@ -492,13 +496,22 @@ static void prv_page_draw_row_cb(SettingsCallbacks *context, GContext *ctx, cons
     [ModeItemAutoWake] = pbl_i18n_noop("When Awake"),
     [ModeItemScreen] = pbl_i18n_noop("Screen"),
     [ModeItemNoise] = pbl_i18n_noop("Noise"),
+    [ModeItemWatchface] = pbl_i18n_noop("Watchface"),
     [ModeItemAutoDismiss] = pbl_i18n_noop("Auto Dismiss"),
   };
   const ModeItem item = prv_page_get_item(context, row);
   const char *subtitle = nullptr;
+  AppInstallEntry watchface;
   bool on;
   if (prv_page_get_switch(data->mode, item, &on)) {
     subtitle = on ? pbl_i18n_get("On", data) : pbl_i18n_get("Off", data);
+  } else if (item == ModeItemWatchface) {
+    const AppInstallId id = watchface_get_for_mode(data->mode);
+    if (id == INSTALL_ID_INVALID) {
+      subtitle = pbl_i18n_get(MODE_WATCHFACE_SAME, data);
+    } else if (app_install_get_entry_for_install_id(id, &watchface)) {
+      subtitle = watchface.name;
+    }
   }
   menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get(s_titles[item], data), subtitle, nullptr);
 }
@@ -523,6 +536,9 @@ static void prv_page_select_click_cb(SettingsCallbacks *context, uint16_t row) {
       break;
     case ModeItemNoise:
       mode_settings_push_noise(mode, false /* has_advanced */);
+      break;
+    case ModeItemWatchface:
+      mode_watchface_menu_push(mode);
       break;
     case ModeItemAutoDismiss:
       device_mode_set_setting(mode, ModeSettingAutoDismiss,

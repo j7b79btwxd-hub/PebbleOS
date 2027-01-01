@@ -14,3 +14,13 @@ void PBL_WEAK watchface_set_default_install_id(const AppInstallId app_id) {
 
 void PBL_WEAK watchface_launch_default(const CompositorTransition *animation) {
 }
+
+AppInstallId PBL_WEAK watchface_get_for_mode(DeviceMode mode) {
+  return INSTALL_ID_INVALID;
+}
+
+void PBL_WEAK watchface_set_for_mode(DeviceMode mode, AppInstallId id) {
+}
+
+void PBL_WEAK watchface_handle_picked(AppInstallId id) {
+}

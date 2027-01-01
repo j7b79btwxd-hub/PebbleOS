@@ -21,7 +21,7 @@
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/shell/prefs.h>
 
-#define MAX_KEYS 32
+#define MAX_KEYS 40
 
 static struct {
   size_t len;
@@ -824,4 +824,22 @@ PBL_TEST(device_mode, an_app_can_keep_touch_in_low_power) {
   device_mode_set_setting(DeviceModeNormal, ModeSettingTouch, true);
   device_mode_set_touch_in_low_power(false);
   pbl_test_assert(!s_touch_active);
+}
+
+PBL_TEST(device_mode, watchface_of_each_mode_is_kept) {
+  const Uuid watchface = {.byte0 = 7};
+  Uuid uuid;
+  for (DeviceMode mode = 0; mode < DeviceModeCount; mode++) {
+    pbl_test_assert(!device_mode_get_watchface(mode, &uuid));
+  }
+
+  device_mode_set_watchface(DeviceModeTheater, &watchface);
+  device_mode_init();
+  pbl_test_assert(device_mode_get_watchface(DeviceModeTheater, &uuid));
+  pbl_test_assert(uuid_equal(&uuid, &watchface));
+  pbl_test_assert(!device_mode_get_watchface(DeviceModeSleep, &uuid));
+
+  device_mode_set_watchface(DeviceModeTheater, nullptr);
+  device_mode_init();
+  pbl_test_assert(!device_mode_get_watchface(DeviceModeTheater, &uuid));
 }

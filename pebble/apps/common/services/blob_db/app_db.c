@@ -17,6 +17,7 @@
 #include <pebble/process_management/app_install_manager_private.h>
 #include <pebble/process_management/launch_history.h>
 #include <pebble/process_management/pebble_process_info.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/services/app_fetch_endpoint.h>
 #include <pebble/services/blob_db/app_db.h>
 #include <pebble/services/blob_db/util.h>
@@ -387,6 +388,9 @@ int app_db_insert(const uint8_t *key, int key_len, const uint8_t *val, int val_l
     }
     // Permission-only updates must not terminate or invalidate the cached app.
     if (!permissions_only) {
+      if (!new_install) {
+        watchface_previews_forget(&incoming.uuid);
+      }
       if (new_install && !(incoming.info_flags & PROCESS_INFO_WATCH_FACE)) {
         launch_history_record_install(&incoming.uuid);
       }
@@ -463,6 +467,7 @@ int app_db_delete(const uint8_t *key, int key_len) {
   if (rv == 0) {
     prv_permissions_changed((const Uuid *)key, 0);
     launch_history_forget((const Uuid *)key);
+    watchface_previews_forget((const Uuid *)key);
     // uuid will be free'd by app_install_manager
     Uuid *uuid_copy = pbl_malloc_check(sizeof(Uuid));
     memcpy(uuid_copy, key, sizeof(Uuid));

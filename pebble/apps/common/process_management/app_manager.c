@@ -33,6 +33,7 @@
 #include <pebble/process_management/launch_history.h>
 #include <pebble/process_management/pebble_process_md.h>
 #include <pebble/process_management/recent_apps.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/resource/resource.h>
 #include <pebble/services/app_fetch_endpoint.h>
@@ -419,7 +420,7 @@ static bool prv_app_start(const PebbleProcessMd *app_md, const void *args,
       return false;
     }
     if (app_install_entry_is_watchface(&entry) && !app_install_entry_is_hidden(&entry)) {
-      watchface_set_default_install_id(entry.install_id);
+      watchface_handle_picked(entry.install_id);
     }
   }
 
@@ -700,6 +701,7 @@ static bool prv_app_switch(bool gracefully) {
 #endif
 
   // Kill the current app
+  watchface_previews_app_closing();
   prv_app_cleanup();
 
   if (crashed) {
@@ -738,12 +740,15 @@ static bool prv_app_switch(bool gracefully) {
     prv_app_start(system_app_state_machine_system_start(), nullptr, APP_LAUNCH_SYSTEM);
   }
 
-  compositor_transition(s_next_app.common.transition);
+  // Behind the window that asks to wait, there is nothing to animate
+  compositor_transition(watchface_previews_is_generating() ? nullptr
+                                                           : s_next_app.common.transition);
 
   // Display the crash dialog if appropriate
-  if (crashed) {
+  if (crashed && !watchface_previews_is_generating()) {
     prv_app_show_crash_ui(old_install_id);
   }
+  watchface_previews_app_started(s_app_task_context.install_id, crashed);
 
   // Clear for next time.
   s_next_app = (NextApp){};

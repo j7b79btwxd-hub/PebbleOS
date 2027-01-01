@@ -503,4 +503,11 @@ const char *clock_get_relative_daypart_string(time_t current_timestamp,
  */
 void clock_hour_and_minute_add(int *hour, int *minute, int delta_minutes);
 
+/**
+ * @brief Make the clock of the running app stand still, while a picture of it is taken.
+ *
+ * @param time What the app gets as the current time, 0 for the real time.
+ */
+void clock_set_app_pose(time_t time);
+
 /** @} */

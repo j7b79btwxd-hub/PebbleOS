@@ -20,6 +20,7 @@
 
 #include <pebble/core/pebble_tasks.h>
 #include <pebble/process_management/app_manager.h>
+#include <pebble/process_management/watchface_previews.h>
 #include <pebble/process_management/worker_manager.h>
 #include <pebble/services/app_cache.h>
 #include <pebble/services/process_management/app_file.h>
@@ -63,8 +64,8 @@ PBL_LOG_MODULE_DEFINE(service_app_cache, CONFIG_SERVICE_APP_CACHE_LOG_LEVEL);
 #define LAUNCH_BONUS_PER_LAUNCH_S (24 * 60 * 60)
 #define LAUNCH_BONUS_MAX_LAUNCHES (30)
 
-// 8 quick launch apps, 1 default watchface, 1 default worker
-#define DO_NOT_EVICT_LIST_SIZE (14)
+// 12 quick launch apps, 4 watchfaces of the modes, 1 current watchface, 1 default worker
+#define DO_NOT_EVICT_LIST_SIZE (18)
 
 // the running app, running worker, and an optional newly added entry
 #define NEVER_EVICT_LIST_SIZE (3)
@@ -357,6 +358,13 @@ static int prv_free_up_space(uint32_t bytes_needed, AppInstallId protect_id) {
     return -EINVAL;
   }
 
+  // The watch can take these again without the phone
+  const uint32_t freed = watchface_previews_free_up_space(bytes_needed);
+  if (freed >= bytes_needed) {
+    return 0;
+  }
+  bytes_needed -= freed;
+
   int rv;
   pbl_mutex_lock(&s_app_cache_mutex, PBL_FOREVER);
   {
@@ -384,6 +392,10 @@ static int prv_free_up_space(uint32_t bytes_needed, AppInstallId protect_id) {
             quick_launch_double_click_get_app(BUTTON_ID_BACK),
             quick_launch_combo_back_up_get_app(),
             quick_launch_combo_up_down_get_app(),
+            watchface_get_for_mode(DeviceModeNormal),
+            watchface_get_for_mode(DeviceModeQuiet),
+            watchface_get_for_mode(DeviceModeTheater),
+            watchface_get_for_mode(DeviceModeSleep),
 #endif
             watchface_get_default_install_id(),
             worker_preferences_get_default_worker(),

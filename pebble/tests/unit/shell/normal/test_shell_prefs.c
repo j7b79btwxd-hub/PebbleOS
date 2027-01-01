@@ -80,8 +80,11 @@ static bool prv_get_entry(AppInstallId id, AppInstallEntry *entry) {
   return id != 99;
 }
 
+#define MODE_FACE_ID 10
+
 static bool prv_entry_is_watchface(const AppInstallEntry *entry) {
-  return entry->install_id == WATCHFACE_ID || entry->install_id == HIDDEN_FACE_ID;
+  return entry->install_id == WATCHFACE_ID || entry->install_id == MODE_FACE_ID ||
+         entry->install_id == HIDDEN_FACE_ID;
 }
 
 static bool prv_entry_is_hidden(const AppInstallEntry *entry) {
@@ -559,6 +562,14 @@ PBL_TEST(shell_prefs, sleep_auto_lock) {
   pbl_test_assert_eq(shell_prefs_get_sleep_auto_lock(), SleepAutoLockNever);
 }
 
+PBL_TEST(shell_prefs, watchface_menu_style) {
+  pbl_test_assert_eq(shell_prefs_get_watchface_menu_style(), WatchfaceMenuStyleSmall);
+  shell_prefs_set_watchface_menu_style(WatchfaceMenuStyleList);
+  pbl_test_assert_eq(shell_prefs_get_watchface_menu_style(), WatchfaceMenuStyleList);
+  shell_prefs_set_watchface_menu_style(WatchfaceMenuStyleCount);
+  pbl_test_assert_eq(shell_prefs_get_watchface_menu_style(), WatchfaceMenuStyleSmall);
+}
+
 PBL_TEST(shell_prefs, auto_lock_mins) {
   pbl_test_assert_eq(shell_prefs_get_auto_lock_mins(), AUTO_LOCK_MINS_DEFAULT);
   shell_prefs_set_auto_lock_mins(30);
@@ -801,6 +812,75 @@ PBL_TEST(shell_prefs, default_worker_and_watchface) {
   // uninstalled
   watchface_set_default_install_id(99);
   pbl_test_assert_eq(watchface_get_default_install_id(), WATCHFACE_ID);
+}
+
+// Watchfaces of the modes, kept by the device mode service
+static DeviceMode s_mode;
+static Uuid s_mode_faces[DeviceModeCount];
+static bool s_mode_has_face[DeviceModeCount];
+
+DeviceMode device_mode_get(void) {
+  return s_mode;
+}
+
+bool device_mode_get_watchface(DeviceMode mode, Uuid *uuid) {
+  *uuid = s_mode_faces[mode];
+  return s_mode_has_face[mode];
+}
+
+void device_mode_set_watchface(DeviceMode mode, const Uuid *uuid) {
+  s_mode_has_face[mode] = (uuid != nullptr);
+  s_mode_faces[mode] = uuid ? *uuid : UUID_INVALID;
+}
+
+static void prv_reset_modes(void) {
+  s_mode = DeviceModeNormal;
+  memset(s_mode_has_face, 0, sizeof(s_mode_has_face));
+}
+
+PBL_TEST(shell_prefs, watchface_of_a_mode) {
+  prv_reset_modes();
+  watchface_set_for_mode(DeviceModeNormal, WATCHFACE_ID);
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeSleep), INSTALL_ID_INVALID);
+  s_mode = DeviceModeSleep;
+  pbl_test_assert_eq(watchface_get_default_install_id(), WATCHFACE_ID);
+
+  watchface_set_for_mode(DeviceModeSleep, MODE_FACE_ID);
+  pbl_test_assert_eq(watchface_get_default_install_id(), MODE_FACE_ID);
+  s_mode = DeviceModeNormal;
+  pbl_test_assert_eq(watchface_get_default_install_id(), WATCHFACE_ID);
+
+  // uninstalled: as Normal
+  watchface_set_for_mode(DeviceModeSleep, 99);
+  s_mode = DeviceModeSleep;
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeSleep), INSTALL_ID_INVALID);
+  pbl_test_assert_eq(watchface_get_default_install_id(), WATCHFACE_ID);
+  prv_reset_modes();
+}
+
+PBL_TEST(shell_prefs, broken_watchface_of_a_mode) {
+  prv_reset_modes();
+  watchface_set_for_mode(DeviceModeNormal, WATCHFACE_ID);
+  watchface_set_for_mode(DeviceModeSleep, MODE_FACE_ID);
+  watchface_set_for_mode(DeviceModeTheater, MODE_FACE_ID);
+  watchface_set_for_mode(DeviceModeQuiet, WATCHFACE_ID);
+
+  s_mode = DeviceModeSleep;
+  watchface_set_default_install_id(INSTALL_ID_INVALID);
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeSleep), INSTALL_ID_INVALID);
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeTheater), INSTALL_ID_INVALID);
+  // The others are fine
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeQuiet), WATCHFACE_ID);
+  pbl_test_assert_eq(app_install_enumerate_entries_fake.call_count, 0);
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeNormal), WATCHFACE_ID);
+  pbl_test_assert_eq(app_install_enumerate_entries_fake.call_count, 0);
+
+  // Now the mode shows the one of Normal
+  watchface_set_default_install_id(INSTALL_ID_INVALID);
+  pbl_test_assert_eq(watchface_get_for_mode(DeviceModeQuiet), INSTALL_ID_INVALID);
+  watchface_get_for_mode(DeviceModeNormal);
+  pbl_test_assert_eq(app_install_enumerate_entries_fake.call_count, 1);
+  prv_reset_modes();
 }
 
 // Activity

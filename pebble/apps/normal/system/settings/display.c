@@ -629,6 +629,35 @@ static void prv_recent_apps_menu_push(SettingsDisplayData *data) {
       PBL_ARRAY_SIZE(s_recent_apps_labels), true /* icons_enabled */, s_recent_apps_labels, data);
 }
 
+#ifdef CONFIG_WATCHFACE_PREVIEWS
+/////////////////////////////
+// Watchface Menu Settings
+/////////////////////////////
+
+static const char *s_watchface_menu_labels[WatchfaceMenuStyleCount] = {
+  [WatchfaceMenuStyleList] = pbl_i18n_noop("List"),
+  [WatchfaceMenuStyleSmall] = pbl_i18n_noop("Small Preview"),
+  [WatchfaceMenuStyleFullScreen] = pbl_i18n_noop("Full Screen"),
+};
+
+static void prv_watchface_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  shell_prefs_set_watchface_menu_style((WatchfaceMenuStyle)selection);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_watchface_menu_push(SettingsDisplayData *data) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_watchface_menu_select,
+  };
+  const char *title =
+      PBL_IF_RECT_ELSE(pbl_i18n_noop("WATCHFACE MENU"), pbl_i18n_noop("Watchface Menu"));
+  settings_option_menu_push(title, OptionMenuContentType_SingleLine,
+                            shell_prefs_get_watchface_menu_style(), &callbacks,
+                            PBL_ARRAY_SIZE(s_watchface_menu_labels), true /* icons_enabled */,
+                            s_watchface_menu_labels, data);
+}
+#endif
+
 enum SettingsDisplayItem {
 #ifdef CONFIG_BACKLIGHT
   SettingsDisplayBacklight,
@@ -659,6 +688,9 @@ enum SettingsDisplayItem {
   SettingsDisplayKeyboardInApps,
 #endif
   SettingsDisplayRecentApps,
+#ifdef CONFIG_WATCHFACE_PREVIEWS
+  SettingsDisplayWatchfaceMenu,
+#endif
 #ifdef CONFIG_APP_SCALING
   SettingsDisplayLegacyAppMode,
 #endif
@@ -797,6 +829,11 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
     case SettingsDisplayRecentApps:
       prv_recent_apps_menu_push((SettingsDisplayData *)context);
       break;
+#ifdef CONFIG_WATCHFACE_PREVIEWS
+    case SettingsDisplayWatchfaceMenu:
+      prv_watchface_menu_push((SettingsDisplayData *)context);
+      break;
+#endif
 #ifdef CONFIG_APP_SCALING
     case SettingsDisplayLegacyAppMode:
       prv_legacy_app_mode_menu_push((SettingsDisplayData *)context);
@@ -894,6 +931,13 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       title = pbl_i18n_noop("Recent Apps");
       subtitle = s_recent_apps_labels[shell_prefs_get_recent_apps_count()];
       break;
+#ifdef CONFIG_WATCHFACE_PREVIEWS
+    case SettingsDisplayWatchfaceMenu:
+      /// Settings item: how the menu that changes the watchface shows them
+      title = pbl_i18n_noop("Watchface Menu");
+      subtitle = s_watchface_menu_labels[shell_prefs_get_watchface_menu_style()];
+      break;
+#endif
 #ifdef CONFIG_APP_SCALING
     case SettingsDisplayLegacyAppMode:
       title = pbl_i18n_noop("Legacy Apps");
