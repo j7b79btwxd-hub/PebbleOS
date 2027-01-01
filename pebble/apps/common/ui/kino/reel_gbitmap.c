@@ -1,14 +1,13 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include "reel_gbitmap.h"
-
 #include <pbl/util/struct.h>
 
 #include <pebble/applib/applib_malloc.h>
 #include <pebble/applib/graphics/bitmap.h>
 #include <pebble/applib/graphics/gtypes.h>
 #include <pebble/syscalls.h>
+#include <pebble/ui/kino/reel_gbitmap.h>
 #include <pebble/ui/kino/reel_gbitmap_private.h>
 
 static void prv_destructor(KinoReel *reel) {

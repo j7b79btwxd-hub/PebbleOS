@@ -109,6 +109,10 @@ uint8_t backlight_get_intensity(void);
 
 void backlight_set_intensity(uint8_t intensity);
 
+// Shape of the edge under the header of the launcher and of popups.
+bool shell_prefs_get_rounded_separator(void);
+void shell_prefs_set_rounded_separator(bool rounded);
+
 #ifdef CONFIG_BACKLIGHT_HAS_COLOR
 // Packed 0x00RRGGBB. Matches the BACKLIGHT_COLOR_* constants in drivers/backlight.h.
 uint32_t backlight_get_default_color(void);

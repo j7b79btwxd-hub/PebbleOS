@@ -30,6 +30,9 @@ void PBL_WEAK modal_manager_set_enabled(bool enabled) {
   return;
 }
 
+void PBL_WEAK modal_manager_set_hidden(ModalPriority priority, bool hidden) {
+}
+
 ModalProperty PBL_WEAK modal_manager_get_properties(void) {
   return ModalPropertyDefault;
 }

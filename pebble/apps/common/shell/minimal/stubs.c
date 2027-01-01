@@ -63,6 +63,10 @@ uint32_t backlight_get_timeout_ms(void) {
   return DEFAULT_BACKLIGHT_TIMEOUT_MS;
 }
 
+bool shell_prefs_get_rounded_separator(void) {
+  return true;
+}
+
 uint8_t backlight_get_intensity(void) {
   return 100U;
 }

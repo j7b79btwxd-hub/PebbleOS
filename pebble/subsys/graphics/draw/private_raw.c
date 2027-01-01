@@ -142,6 +142,9 @@ PBL_T_STATIC void prv_assign_vertical_line_raw(GContext *ctx, int16_t x, Fixed_S
                                               (uint8_t)(FIXED_S16_3_ONE.raw_value - y1.fraction));
     }
     y1.integer++;
+    if (y1.integer >= framebuffer->bounds.size.h) {
+      return; // the line ends at the last row, which has no row after it
+    }
     data_row_info = gbitmap_get_data_row_info(framebuffer, y1.integer);
     output = (GColor8 *)(data_row_info.data + x);
   }
@@ -153,6 +156,9 @@ PBL_T_STATIC void prv_assign_vertical_line_raw(GContext *ctx, int16_t x, Fixed_S
       prv_set_color(ctx, output, data_row_offset, x, 1, color);
     }
     y1.integer++;
+    if (y1.integer >= framebuffer->bounds.size.h) {
+      return; // the line ends at the last row, which has no row after it
+    }
     data_row_info = gbitmap_get_data_row_info(framebuffer, y1.integer);
     output = (GColor8 *)(data_row_info.data + x);
   }

@@ -6,8 +6,8 @@
 #include <pebble/graphics/draw/raw_image.h>
 #include <pebble/ui/kino/reel.h>
 #include <pebble/ui/kino/reel_custom.h>
+#include <pebble/ui/kino/reel_gbitmap.h>
 #include <pebble/ui/kino/reel_pdci.h>
-#include <ui/kino/reel_gbitmap.h>
 #include <ui/kino/reel_gbitmap_sequence.h>
 #include <ui/kino/reel_pdcs.h>
 
