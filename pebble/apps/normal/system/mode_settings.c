@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 
+#include <pbl/i18n/i18n.h>
 #include <pbl/util/size.h>
 #include <pbl/util/trig.h>
 
@@ -46,14 +47,14 @@ typedef struct {
 } Page;
 
 static const char s_line[] = "";
-static const char s_light_for[] = "Turn light on for";
-static const char s_vibrate_for[] = "Vibrate for";
+static const char s_light_for[] = pbl_i18n_noop("Turn light on for");
+static const char s_vibrate_for[] = pbl_i18n_noop("Vibrate for");
 #ifdef CONFIG_SPEAKER
-static const char s_sound_for[] = "Sound for";
+static const char s_sound_for[] = pbl_i18n_noop("Sound for");
 #endif
 
 static const char *prv_on_off(bool on) {
-  return on ? "On" : "Off";
+  return on ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
 }
 
 //! The mode whose settings the open popup changes
@@ -90,8 +91,8 @@ static void prv_advanced_open(void) {
   });
 }
 
-#define ADVANCED_ITEM                                                          \
-  {s_line, "Advanced", .get_value = prv_no_value, .change = prv_advanced_open, \
+#define ADVANCED_ITEM                                                                         \
+  {s_line, pbl_i18n_noop("Advanced"), .get_value = prv_no_value, .change = prv_advanced_open, \
    .is_shown = prv_advanced_is_shown}
 
 static uint8_t prv_get(ModeSetting setting) {
@@ -131,10 +132,10 @@ static const char *prv_brightness_value(void) {
   static char s_value[8];
   const uint8_t intensity = prv_brightness_intensity();
   if (prv_brightness_is_auto()) {
-    return "Auto";
+    return pbl_i18n_noop("Auto");
   }
   if (intensity == 0) {
-    return "Off";
+    return pbl_i18n_noop("Off");
   }
   snprintf(s_value, sizeof(s_value), "%u%%", brightness_slider_get_percent(intensity));
   return s_value;
@@ -156,14 +157,14 @@ static void prv_brightness_change(void) {
     .has_auto = true,
     .has_off = true,
   };
-  brightness_slider_push("Brightness", nullptr, prv_brightness_intensity(),
+  brightness_slider_push(pbl_i18n_noop("Brightness"), nullptr, prv_brightness_intensity(),
                          prv_brightness_is_auto(), &s_config);
 }
 
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
 static const char *prv_curve_value(void) {
   return prv_brightness_is_auto() ? auto_curve_get_name(device_mode_get_curve_choice(s_edited_mode))
-                                  : "Not used";
+                                  : pbl_i18n_noop("Not used");
 }
 
 static void prv_curve_change(void) {
@@ -174,7 +175,8 @@ static void prv_curve_change(void) {
 #ifdef CONFIG_SENSOR_ACCEL
 //! The gesture is chosen in the settings
 static const char *prv_wake_label(void) {
-  return (backlight_get_wake_gesture() == BacklightWakeGestureRaise) ? "Wrist raise" : "Shake";
+  return (backlight_get_wake_gesture() == BacklightWakeGestureRaise) ? pbl_i18n_noop("Wrist raise")
+                                                                     : pbl_i18n_noop("Shake");
 }
 #endif
 
@@ -218,9 +220,9 @@ static void prv_light_time_change(void) {
 
 static const char *prv_dark_mode_value(void) {
   static const char *const s_names[] = {
-    [DarkModeOff] = "Off",
-    [DarkModeOn] = "On",
-    [DarkModeScheduled] = "Schedule",
+    [DarkModeOff] = pbl_i18n_noop("Off"),
+    [DarkModeOn] = pbl_i18n_noop("On"),
+    [DarkModeScheduled] = pbl_i18n_noop("Schedule"),
   };
   return s_names[device_mode_get_dark_mode(s_edited_mode)];
 }
@@ -247,39 +249,47 @@ static void prv_dark_hours_change(void) {
 
 static const Item s_screen_items[] = {
   NOTICE_ITEM,
-  {.label = "Brightness", .get_value = prv_brightness_value, .change = prv_brightness_change},
+  {.label = pbl_i18n_noop("Brightness"),
+   .get_value = prv_brightness_value,
+   .change = prv_brightness_change},
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
-  {.label = "Auto curve", .get_value = prv_curve_value, .change = prv_curve_change},
+  {.label = pbl_i18n_noop("Auto curve"), .get_value = prv_curve_value, .change = prv_curve_change},
 #endif
-  {.label = "Light timeout",
+  {.label = pbl_i18n_noop("Light timeout"),
    .get_value = prv_light_time_value,
    .change = prv_light_time_change,
    .is_limited = prv_light_time_is_limited},
-  {s_line, "Dark mode", .get_value = prv_dark_mode_value, .change = prv_dark_mode_change},
-  {s_line, "Hours", .get_value = prv_dark_hours_value, .change = prv_dark_hours_change,
-   .is_shown = prv_dark_hours_are_shown},
+  {s_line, pbl_i18n_noop("Dark mode"), .get_value = prv_dark_mode_value,
+   .change = prv_dark_mode_change},
+  {s_line, pbl_i18n_noop("Hours"), .get_value = prv_dark_hours_value,
+   .change = prv_dark_hours_change, .is_shown = prv_dark_hours_are_shown},
 #ifdef CONFIG_TOUCH
-  {s_line, "Touch", .setting = ModeSettingTouch},
+  {s_line, pbl_i18n_noop("Touch"), .setting = ModeSettingTouch},
 #endif
-  {s_line, "Notifications", .setting = ModeSettingShowNotifications},
+  {s_line, pbl_i18n_noop("Notifications"), .setting = ModeSettingShowNotifications},
 #ifdef CONFIG_SENSOR_ACCEL
   {s_light_for, .get_label = prv_wake_label, .setting = ModeSettingWake},
 #endif
 #ifdef CONFIG_TOUCH
-  {s_light_for, "Touch", .setting = ModeSettingTouchLight},
+  {s_light_for, pbl_i18n_noop("Touch"), .setting = ModeSettingTouchLight},
 #endif
-  {s_light_for, "Alarms", .setting = ModeSettingAlarmLight},
-  {s_light_for, "Calls", .setting = ModeSettingCallLight},
-  {s_light_for, "Notifications", .setting = ModeSettingNotificationLight},
-  {s_light_for, "Battery", .setting = ModeSettingBatteryLight},
-  {s_light_for, "Apps", .setting = ModeSettingAppLight},
+  {s_light_for, pbl_i18n_noop("Alarms"), .setting = ModeSettingAlarmLight},
+  {s_light_for, pbl_i18n_noop("Calls"), .setting = ModeSettingCallLight},
+  {s_light_for, pbl_i18n_noop("Notifications"), .setting = ModeSettingNotificationLight},
+  {s_light_for, pbl_i18n_noop("Battery"), .setting = ModeSettingBatteryLight},
+  {s_light_for, pbl_i18n_noop("Apps"), .setting = ModeSettingAppLight},
   ADVANCED_ITEM,
 };
 
 static const struct {
   uint8_t percent;
   const char *name;
-} s_vibe_levels[] = {{0, "Off"}, {40, "Low"}, {60, "Medium"}, {100, "High"}};
+} s_vibe_levels[] = {
+  {0, pbl_i18n_noop("Off")},
+  {40, pbl_i18n_noop("Low")},
+  {60, pbl_i18n_noop("Medium")},
+  {100, pbl_i18n_noop("High")}
+};
 
 static bool prv_vibration_is_limited(void) {
   const uint8_t level = prv_get(ModeSettingVibration);
@@ -320,7 +330,7 @@ static const char *prv_volume_value(void) {
   static char s_volume[8];
   const uint8_t volume = prv_get(ModeSettingVolume);
   if (volume == 0) {
-    return "Off";
+    return pbl_i18n_noop("Off");
   }
   snprintf(s_volume, sizeof(s_volume), "%u%%", volume);
   return s_volume;
@@ -333,24 +343,24 @@ static void prv_volume_change(void) {
 
 static const Item s_noise_items[] = {
   NOTICE_ITEM,
-  {.label = "Vibration",
+  {.label = pbl_i18n_noop("Vibration"),
    .get_value = prv_vibration_value,
    .change = prv_vibration_change,
    .is_limited = prv_vibration_is_limited},
 #ifdef CONFIG_SPEAKER
-  {.label = "Volume", .get_value = prv_volume_value, .change = prv_volume_change},
+  {.label = pbl_i18n_noop("Volume"), .get_value = prv_volume_value, .change = prv_volume_change},
 #endif
-  {s_vibrate_for, "Alarms", .setting = ModeSettingAlarms},
-  {s_vibrate_for, "Calls", .setting = ModeSettingCalls},
-  {s_vibrate_for, "Notifications", .setting = ModeSettingNotifications},
-  {s_vibrate_for, "Battery", .setting = ModeSettingBatteryVibration},
-  {s_vibrate_for, "Apps", .setting = ModeSettingAppVibration},
+  {s_vibrate_for, pbl_i18n_noop("Alarms"), .setting = ModeSettingAlarms},
+  {s_vibrate_for, pbl_i18n_noop("Calls"), .setting = ModeSettingCalls},
+  {s_vibrate_for, pbl_i18n_noop("Notifications"), .setting = ModeSettingNotifications},
+  {s_vibrate_for, pbl_i18n_noop("Battery"), .setting = ModeSettingBatteryVibration},
+  {s_vibrate_for, pbl_i18n_noop("Apps"), .setting = ModeSettingAppVibration},
 #ifdef CONFIG_SPEAKER
-  {s_sound_for, "Alarms", .setting = ModeSettingAlarmSound},
-  {s_sound_for, "Calls", .setting = ModeSettingCallSound},
-  {s_sound_for, "Notifications", .setting = ModeSettingNotificationSound},
-  {s_sound_for, "Battery", .setting = ModeSettingBatterySound},
-  {s_sound_for, "Apps", .setting = ModeSettingAppSound},
+  {s_sound_for, pbl_i18n_noop("Alarms"), .setting = ModeSettingAlarmSound},
+  {s_sound_for, pbl_i18n_noop("Calls"), .setting = ModeSettingCallSound},
+  {s_sound_for, pbl_i18n_noop("Notifications"), .setting = ModeSettingNotificationSound},
+  {s_sound_for, pbl_i18n_noop("Battery"), .setting = ModeSettingBatterySound},
+  {s_sound_for, pbl_i18n_noop("Apps"), .setting = ModeSettingAppSound},
 #endif
   ADVANCED_ITEM,
 };
@@ -390,8 +400,8 @@ static bool prv_is_overridden(uint16_t index, void *context) {
 
 static const PopupNotice *prv_get_notice([[maybe_unused]] void *context) {
   static const PopupNotice s_notice = {
-    .title = "Low power mode enabled",
-    .text = "Some settings are overridden in low power mode",
+    .title = pbl_i18n_noop("Low power mode enabled"),
+    .text = pbl_i18n_noop("Some settings are overridden in low power mode"),
   };
   return s_has_notice ? &s_notice : nullptr;
 }
@@ -402,7 +412,7 @@ static const char *prv_get_value(uint16_t index, void *context) {
     return item->get_value();
   }
   const bool on = prv_get(item->setting);
-  return (on && prv_is_overridden(index, context)) ? "Paused" : prv_on_off(on);
+  return (on && prv_is_overridden(index, context)) ? pbl_i18n_noop("Paused") : prv_on_off(on);
 }
 
 static const char *prv_get_header(uint16_t index, void *context) {
@@ -424,7 +434,9 @@ static bool prv_select(uint16_t index, void *context) {
 //! These settings are for this mode only
 static const char *prv_get_note([[maybe_unused]] void *context) {
   static char s_note[POPUP_FRAME_NOTE_LEN];
-  snprintf(s_note, sizeof(s_note), "(%s)", mode_settings_get_mode_name(s_edited_mode));
+  char mode[POPUP_FRAME_NOTE_LEN - 2];
+  pbl_i18n_get_with_buffer(mode_settings_get_mode_name(s_edited_mode), mode, sizeof(mode));
+  snprintf(s_note, sizeof(s_note), "(%s)", mode);
   return s_note;
 }
 
@@ -501,7 +513,8 @@ static void prv_push(DeviceMode mode, const Page *page) {
 void mode_settings_push_screen(DeviceMode mode, bool has_advanced) {
   s_has_advanced = has_advanced;
   static const Page s_page = {
-    "Screen", s_screen_items, PBL_ARRAY_SIZE(s_screen_items), mode_settings_draw_screen_icon
+    pbl_i18n_noop("Screen"), s_screen_items, PBL_ARRAY_SIZE(s_screen_items),
+    mode_settings_draw_screen_icon
   };
   prv_push(mode, &s_page);
 }
@@ -509,17 +522,18 @@ void mode_settings_push_screen(DeviceMode mode, bool has_advanced) {
 void mode_settings_push_noise(DeviceMode mode, bool has_advanced) {
   s_has_advanced = has_advanced;
   static const Page s_page = {
-    "Noise", s_noise_items, PBL_ARRAY_SIZE(s_noise_items), mode_settings_draw_noise_icon
+    pbl_i18n_noop("Noise"), s_noise_items, PBL_ARRAY_SIZE(s_noise_items),
+    mode_settings_draw_noise_icon
   };
   prv_push(mode, &s_page);
 }
 
 const char *mode_settings_get_mode_name(DeviceMode mode) {
   static const char *const s_names[DeviceModeCount] = {
-    [DeviceModeNormal] = "Normal",
-    [DeviceModeQuiet] = "Quiet",
-    [DeviceModeTheater] = "Theater",
-    [DeviceModeSleep] = "Sleep",
+    [DeviceModeNormal] = pbl_i18n_noop("Normal"),
+    [DeviceModeQuiet] = pbl_i18n_noop("Quiet"),
+    [DeviceModeTheater] = pbl_i18n_noop("Theater"),
+    [DeviceModeSleep] = pbl_i18n_noop("Sleep"),
   };
   return s_names[mode];
 }

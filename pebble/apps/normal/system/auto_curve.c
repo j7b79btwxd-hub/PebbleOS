@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <pbl/i18n/i18n.h>
 #include <pbl/util/size.h>
 
 #include <pebble/applib/app_malloc.h>
@@ -17,22 +18,22 @@
 const char *auto_curve_get_name(ModeCurve curve) {
   switch (curve) {
     case ModeCurveSame:
-      return "As Normal";
+      return pbl_i18n_noop("As Normal");
     case ModeCurveBright:
-      return "Bright";
+      return pbl_i18n_noop("Bright");
     case ModeCurveStandard:
-      return "Standard";
+      return pbl_i18n_noop("Standard");
     case ModeCurveDim:
-      return "Dim";
+      return pbl_i18n_noop("Dim");
     case ModeCurveCustom:
-      return "Custom";
+      return pbl_i18n_noop("Custom");
     default:
-      return "Off";
+      return pbl_i18n_noop("Off");
   }
 }
 
 const char *auto_curve_get_max_name(void) {
-  return backlight_max_scales() ? "Ratio" : "Cap";
+  return backlight_max_scales() ? pbl_i18n_noop("Ratio") : pbl_i18n_noop("Cap");
 }
 
 static void prv_use_curve(DeviceMode mode, ModeCurve curve) {
@@ -92,8 +93,8 @@ static void prv_add_level(void) {
     .submit = prv_level_submit,
     .suggest = prv_level_suggest,
   };
-  brightness_slider_push("Add a level", nullptr, backlight_get_intensity(), false /* is_auto */,
-                         &s_config);
+  brightness_slider_push(pbl_i18n_noop("Add a level"), nullptr, backlight_get_intensity(),
+                         false /* is_auto */, &s_config);
 }
 
 // Popup for a level of the list
@@ -104,13 +105,13 @@ static void prv_level_save(uint8_t intensity, [[maybe_unused]] bool is_auto) {
 }
 
 static const char *prv_level_label(uint16_t index, [[maybe_unused]] void *context) {
-  return index == 0 ? "Brightness" : "Remove";
+  return index == 0 ? pbl_i18n_noop("Brightness") : pbl_i18n_noop("Remove");
 }
 
 static bool prv_level_select(uint16_t index, [[maybe_unused]] void *context) {
   static const BrightnessSliderConfig s_config = {.save = prv_level_save};
   if (index == 0) {
-    brightness_slider_push("Brightness", nullptr,
+    brightness_slider_push(pbl_i18n_noop("Brightness"), nullptr,
                            s_editor->curve.points[s_editor->selected].intensity,
                            false /* is_auto */, &s_config);
   } else {
@@ -134,7 +135,7 @@ static void prv_open_level(uint8_t index) {
 // Question before the changes are lost
 
 static const char *prv_unsaved_label(uint16_t index, [[maybe_unused]] void *context) {
-  return index == 0 ? "Save" : "Discard";
+  return index == 0 ? pbl_i18n_noop("Save") : pbl_i18n_noop("Discard");
 }
 
 static bool prv_unsaved_select(uint16_t index, [[maybe_unused]] void *context) {
@@ -151,7 +152,7 @@ static bool prv_editor_can_close([[maybe_unused]] void *context) {
     .select = prv_unsaved_select,
   };
   if (s_editor->changed) {
-    popup_menu_push("Save the curve?", nullptr, 2, &s_config, nullptr);
+    popup_menu_push(pbl_i18n_noop("Save the curve?"), nullptr, 2, &s_config, nullptr);
     return false;
   }
   return true;
@@ -170,7 +171,7 @@ static bool prv_is_level(uint16_t index) {
 static const char *prv_editor_label(uint16_t index, [[maybe_unused]] void *context) {
   static char s_label[12];
   if (!prv_is_level(index)) {
-    return index == 0 ? "Add a level" : "Save curve";
+    return index == 0 ? pbl_i18n_noop("Add a level") : pbl_i18n_noop("Save curve");
   }
   snprintf(s_label, sizeof(s_label), "%u lux", s_editor->curve.points[index - 1].lux);
   return s_label;
@@ -216,7 +217,8 @@ void auto_curve_editor_push(DeviceMode mode) {
   s_editor = app_zalloc_check(sizeof(*s_editor));
   s_editor->mode = mode;
   s_editor->curve = *device_mode_get_custom_curve(mode);
-  popup_menu_push("Custom curve", nullptr, prv_editor_count(nullptr), &s_config, s_editor);
+  popup_menu_push(pbl_i18n_noop("Custom curve"), nullptr, prv_editor_count(nullptr), &s_config,
+                  s_editor);
   s_editor->window = app_window_stack_get_top_window();
 }
 
@@ -244,9 +246,9 @@ static bool prv_is_max_row(uint16_t index) {
 
 static const char *prv_menu_label(uint16_t index, [[maybe_unused]] void *context) {
   if (prv_is_max_row(index)) {
-    return "Maximum";
+    return pbl_i18n_noop("Maximum");
   }
-  return prv_is_edit_row(index) ? "Edit custom"
+  return prv_is_edit_row(index) ? pbl_i18n_noop("Edit custom")
                                 : auto_curve_get_name(s_curves[index + prv_first_curve()]);
 }
 
@@ -258,7 +260,7 @@ static const char *prv_menu_value(uint16_t index, [[maybe_unused]] void *context
       device_mode_get_setting(s_menu_mode, ModeSettingBrightness) == ModeBrightnessAuto;
   return (is_auto && !prv_is_edit_row(index) &&
           s_curves[index + prv_first_curve()] == device_mode_get_curve_choice(s_menu_mode))
-             ? "On"
+             ? pbl_i18n_noop("On")
              : "";
 }
 
@@ -298,6 +300,6 @@ void auto_curve_menu_push(DeviceMode mode) {
       selected = i - first;
     }
   }
-  popup_menu_push_selected("Auto curve", nullptr, PBL_ARRAY_SIZE(s_curves) + 2 - first, selected,
-                           &s_config, nullptr);
+  popup_menu_push_selected(pbl_i18n_noop("Auto curve"), nullptr,
+                           PBL_ARRAY_SIZE(s_curves) + 2 - first, selected, &s_config, nullptr);
 }

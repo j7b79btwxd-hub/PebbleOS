@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include <pbl/i18n/i18n.h>
 #include <pbl/util/math.h>
 
 #include <pebble/applib/app_malloc.h>
@@ -384,7 +385,7 @@ static void prv_draw_empty(const RecentsLayer *recents, GContext *ctx) {
   const GRect below_time = GRect(0, TIME_H, width, recents->layer.bounds.size.h);
   grect_clip(&ctx->draw_state.clip_box, &below_time);
   graphics_context_set_text_color(ctx, system_theme_get_fg_color());
-  graphics_draw_text(ctx, "Recently opened apps will display here",
+  graphics_draw_text(ctx, pbl_i18n_get("Recently opened apps will display here", recents),
                      fonts_get_system_font(FONT_KEY_GOTHIC_18),
                      GRect(inset, EMPTY_TOP - prv_scrolled(recents), width - 2 * inset, 44),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
@@ -1276,4 +1277,5 @@ void recents_layer_deinit(RecentsLayer *recents) {
   prv_set_touch(recents, false);
   prv_free_cards(recents);
   layer_deinit(&recents->layer);
+  pbl_i18n_free_all(recents);
 }

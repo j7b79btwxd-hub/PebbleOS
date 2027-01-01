@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <pbl/i18n/i18n.h>
 #include <pbl/util/math.h>
 
 #include <pebble/applib/app_malloc.h>
@@ -211,7 +212,7 @@ static void prv_submit(BrightnessSlider *slider) {
 // Off
 
 static const char *prv_get_off_label(uint16_t index, [[maybe_unused]] void *context) {
-  return index == 0 ? "No, keep it on" : "Yes, turn it off";
+  return index == 0 ? pbl_i18n_noop("No, keep it on") : pbl_i18n_noop("Yes, turn it off");
 }
 
 static bool prv_select_off(uint16_t index, void *context) {
@@ -228,7 +229,7 @@ static void prv_confirm_off(BrightnessSlider *slider) {
   };
   if (slider->position == 0 && !slider->off_confirmed &&
       app_window_stack_get_top_window() == &slider->window) {
-    popup_menu_push("Turn off backlight?", nullptr, 2, &s_config, slider);
+    popup_menu_push(pbl_i18n_noop("Turn off backlight?"), nullptr, 2, &s_config, slider);
   }
 }
 
@@ -309,11 +310,12 @@ static void prv_draw_auto(const BrightnessSlider *slider, GContext *ctx) {
     graphics_draw_round_rect(ctx, &rect, AUTO_H / 2);
   }
   graphics_context_set_text_color(ctx, text_color);
-  const char *label = slider->is_auto ? "Auto: On" : "Auto: Off";
+  const char *label = slider->is_auto ? pbl_i18n_noop("Auto: On") : pbl_i18n_noop("Auto: Off");
   if (slider->config->submit) {
-    label = slider->submitting ? "Measuring" : "Add";
+    label = slider->submitting ? pbl_i18n_noop("Measuring") : pbl_i18n_noop("Add");
   }
-  graphics_draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+  graphics_draw_text(ctx, pbl_i18n_get(label, slider),
+                     fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
                      GRect(rect.origin.x, rect.origin.y + 1, AUTO_W, 22),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
 }
@@ -322,17 +324,19 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   const BrightnessSlider *slider = window_get_user_data(layer_get_window(layer));
   const uint8_t percent = light_get_output_percent(prv_get_intensity(slider));
   const uint8_t lit_percent = light_get_output_percent(slider->lit);
-  char value[24] = "Off";
+  char value[32];
   if (slider->config->submit && !slider->has_lux) {
-    snprintf(value, sizeof(value), "Measuring");
+    snprintf(value, sizeof(value), "%s", pbl_i18n_get("Measuring", slider));
   } else if (slider->config->submit) {
     snprintf(value, sizeof(value), "%" PRIu32 " lux: %u%%", slider->lux, percent);
   } else if (slider->is_auto && (lit_percent == 0 || lit_percent == percent)) {
-    snprintf(value, sizeof(value), "Max %u%%", percent);
+    snprintf(value, sizeof(value), pbl_i18n_get("Max %u%%", slider), percent);
   } else if (slider->is_auto) {
-    snprintf(value, sizeof(value), "%u%% (max %u%%)", lit_percent, percent);
+    snprintf(value, sizeof(value), pbl_i18n_get("%u%% (max %u%%)", slider), lit_percent, percent);
   } else if (percent > 0) {
     snprintf(value, sizeof(value), "%u%%", percent);
+  } else {
+    snprintf(value, sizeof(value), "%s", pbl_i18n_get("Off", slider));
   }
   const GRect content = popup_frame_get_content(&slider->frame);
   graphics_context_set_text_color(ctx, system_theme_get_fg_color());
@@ -516,6 +520,7 @@ static void prv_unload(Window *window) {
   light_set_preview(0);
   popup_frame_deinit(&slider->frame);
   layer_deinit(&slider->layer);
+  pbl_i18n_free_all(slider);
   app_free(slider);
 }
 
@@ -539,6 +544,6 @@ void brightness_slider_push(const char *title, KinoReel *icon, uint8_t intensity
       window, &(WindowHandlers){.load = prv_load, .appear = prv_appear, .unload = prv_unload});
   window_set_click_config_provider_with_context(window, prv_click_config, slider);
   popup_frame_init(&slider->frame, &window_get_root_layer(window)->bounds, POPUP_FRAME_HEADER_H,
-                   title, icon);
+                   pbl_i18n_get(title, slider), icon);
   app_window_stack_push(window, true /* animated */);
 }

@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <pbl/i18n/i18n.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
@@ -482,13 +483,14 @@ static GRect prv_choice_rect(const TextEntryData *data, int choice) {
 
 static void prv_draw_choices(const TextEntryData *data, GContext *ctx) {
   static const char *const s_names[KeyboardLayoutCount] = {
-    [KeyboardLayoutAlphabetical] = "Alphabetical",
+    [KeyboardLayoutAlphabetical] = pbl_i18n_noop("Alphabetical"),
     [KeyboardLayoutQwerty] = "QWERTY",
     [KeyboardLayoutAzerty] = "AZERTY",
   };
   const GRect box = popup_frame_get_box(&data->frame);
   graphics_context_set_text_color(ctx, popup_frame_get_header_fg_color());
-  graphics_draw_text(ctx, "Keyboard layout", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+  graphics_draw_text(ctx, pbl_i18n_get("Keyboard layout", data),
+                     fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
                      GRect(box.origin.x, box.origin.y + HEADER_H - 32, box.size.w, 22),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
   const GColor highlight = shell_prefs_get_theme_highlight_color();
@@ -501,7 +503,8 @@ static void prv_draw_choices(const TextEntryData *data, GContext *ctx) {
     }
     graphics_context_set_text_color(
         ctx, selected ? gcolor_legible_over(highlight) : system_theme_get_fg_color());
-    graphics_draw_text(ctx, s_names[i], fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+    graphics_draw_text(ctx, pbl_i18n_get(s_names[i], data),
+                       fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
                        GRect(rect.origin.x, rect.origin.y + 1, rect.size.w, 28),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
   }
@@ -616,7 +619,7 @@ static void prv_dictate(TextEntryData *data) {
                                                prv_dictation_done, data);
   }
   if (!data->dictation) {
-    data->title = "Phone needed";
+    data->title = pbl_i18n_get("Phone needed", data);
     graphics_input_haptic(GraphicsHaptic_Thud);
     return;
   }
@@ -869,6 +872,7 @@ static void prv_unload(Window *window) {
   if (data->closed) {
     data->closed(data->context);
   }
+  pbl_i18n_free_all(data);
   applib_free(data);
 }
 
@@ -879,7 +883,8 @@ static void prv_message_update_proc(Layer *layer, GContext *ctx) {
   const TextEntryData *data = window_get_user_data(layer_get_window(layer));
   const GRect content = popup_frame_get_content(&data->frame);
   graphics_context_set_text_color(ctx, system_theme_get_fg_color());
-  graphics_draw_text(ctx, "No input available", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+  graphics_draw_text(ctx, pbl_i18n_get("No input available", data),
+                     fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
                      grect_inset(content, GEdgeInsets(6, 12)), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, nullptr);
 }
@@ -888,6 +893,7 @@ static void prv_message_unload(Window *window) {
   TextEntryData *data = window_get_user_data(window);
   layer_deinit(&data->layer);
   popup_frame_deinit(&data->frame);
+  pbl_i18n_free_all(data);
   applib_free(data);
 }
 
@@ -929,6 +935,7 @@ static void prv_only_dictation_done(DictationSession *session, DictationSessionS
       prv_push_no_input(data);
       return;
   }
+  pbl_i18n_free_all(data);
   applib_free(data);
 }
 
@@ -975,6 +982,7 @@ void text_entry_push(const char *title, const char *initial, size_t max_len, Tex
                      void *context) {
   TextEntryData *data = prv_create(title, max_len, done, context);
   PBL_ASSERTN(data);
+  data->title = pbl_i18n_get(title, data);
   strncpy(data->text, initial, data->max_len - 1);
   data->replace = (data->text[0] != '\0');
   if (TEXT_ENTRY_HAS_KEYBOARD) {

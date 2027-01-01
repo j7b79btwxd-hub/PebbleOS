@@ -52,7 +52,7 @@
 #define SUN_RAY     PBL_IF_ROUND_ELSE(8, 7)
 #define MOON_R      PBL_IF_ROUND_ELSE(17, 16)
 /// Button for a user who did not get up yet
-#define IN_BED_LABEL "Still in bed"
+#define IN_BED_LABEL pbl_i18n_noop("Still in bed")
 #else
 #define SKY_H        31
 #define TITLE_FONT   FONT_KEY_GOTHIC_18_BOLD
@@ -72,7 +72,7 @@
 #define SUN_R        15
 #define SUN_RAY      5
 #define MOON_R       12
-#define IN_BED_LABEL "In bed"
+#define IN_BED_LABEL pbl_i18n_noop("In bed")
 #endif
 #define MARGIN 8
 #define CORNER 4

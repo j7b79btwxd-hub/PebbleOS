@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <pbl/i18n/i18n.h>
 #include <pbl/kernel/malloc.h>
 
 #include <pebble/applib/app_malloc.h>
@@ -125,20 +126,21 @@ static void prv_draw_read_only_highlight(GContext *ctx, const Layer *cell_layer)
 
 static void prv_draw_notice(GContext *ctx, const PopupMenu *menu, const Layer *cell_layer) {
   const PopupNotice *notice = menu->config->get_notice(menu->context);
+  const char *title = pbl_i18n_get(notice->title, menu);
   const GSize size = cell_layer->bounds.size;
   const GFont title_font = fonts_get_system_font(NOTICE_TITLE_FONT);
   const GRect box = GRect(0, 0, size.w, NOTICE_LINE_H);
-  const int16_t title_w = graphics_text_layout_get_max_used_size(
-                              ctx, notice->title, title_font, box,
-                              GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr)
+  const int16_t title_w = graphics_text_layout_get_max_used_size(ctx, title, title_font, box,
+                                                                 GTextOverflowModeTrailingEllipsis,
+                                                                 GTextAlignmentLeft, nullptr)
                               .w;
   const int16_t left = (size.w - title_w - DOT_GAP - 2 * DOT_R) / 2;
   prv_draw_read_only_highlight(ctx, cell_layer);
   graphics_context_set_text_color(ctx, system_theme_get_fg_color());
-  graphics_draw_text(ctx, notice->title, title_font, GRect(left, 0, title_w + 1, NOTICE_LINE_H),
+  graphics_draw_text(ctx, title, title_font, GRect(left, 0, title_w + 1, NOTICE_LINE_H),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
   graphics_draw_text(
-      ctx, notice->text, fonts_get_system_font(NOTICE_TEXT_FONT),
+      ctx, pbl_i18n_get(notice->text, menu), fonts_get_system_font(NOTICE_TEXT_FONT),
       GRect(TEXT_PAD, NOTICE_LINE_H - 2, size.w - 2 * TEXT_PAD, size.h - NOTICE_LINE_H),
       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
   prv_draw_dot(ctx, left + title_w + DOT_GAP, NOTICE_LINE_H / 2 + 2);
@@ -165,7 +167,7 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
         ctx, menu_cell_layer_is_highlighted(cell_layer) ? system_theme_get_fg_color() : lighter);
   }
   if (menu->config->get_value) {
-    const char *value = menu->config->get_value(item, menu->context);
+    const char *value = pbl_i18n_get(menu->config->get_value(item, menu->context), menu);
     const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
     const GSize size = graphics_text_layout_get_max_used_size(
         ctx, value, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentRight, nullptr);
@@ -174,6 +176,9 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
     text.size.w -= size.w + 6;
   }
   const char *label = menu->config->get_label(item, menu->context);
+  if (!menu->config->is_name || !menu->config->is_name(item, menu->context)) {
+    label = pbl_i18n_get(label, menu);
+  }
   const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
   if (overridden) {
     text.size.w -= DOT_GAP + 2 * DOT_R;
@@ -195,7 +200,8 @@ static void prv_draw_header(GContext *ctx, const Layer *cell_layer, uint16_t sec
   rect.origin.y = 0;
   rect.size.h = cell_layer->bounds.size.h;
   const uint16_t item = prv_get_item(menu, MenuIndex(section_index, 0));
-  menu_groups_draw_header(ctx, &rect, menu->config->get_header(item, menu->context));
+  menu_groups_draw_header(ctx, &rect,
+                          pbl_i18n_get(menu->config->get_header(item, menu->context), menu));
 }
 
 static void prv_reload(PopupMenu *menu) {
@@ -307,6 +313,7 @@ static void prv_unload(Window *window) {
   if (menu->config->closed) {
     menu->config->closed(menu->context);
   }
+  pbl_i18n_free_all(menu);
   if (menu->is_modal) {
     pbl_free(menu);
   } else {
@@ -327,7 +334,7 @@ static void prv_init(PopupMenu *menu, const char *title, KinoReel *icon, uint16_
   window_set_window_handlers(
       window, &(WindowHandlers){.load = prv_load, .appear = prv_appear, .unload = prv_unload});
   popup_frame_init(&menu->frame, &window_get_root_layer(window)->bounds, POPUP_FRAME_HEADER_H,
-                   title, icon);
+                   config->title_is_name ? title : pbl_i18n_get(title, menu), icon);
   popup_frame_set_header_color(&menu->frame, config->header_color);
   popup_frame_set_header_in_front(&menu->frame);
   if (config->get_note) {

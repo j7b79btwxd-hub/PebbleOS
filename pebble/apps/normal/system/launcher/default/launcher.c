@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <pbl/i18n/i18n.h>
 #include <pbl/kernel/compiler.h>
 #include <pbl/util/math.h>
 
@@ -526,22 +527,21 @@ static void prv_set_order(LauncherAppWindowData *data, MenuOrder order) {
 
 static const char *prv_order_name(MenuOrder order) {
   static const char *const s_labels[] = {
-    [MenuOrderCustom] = "Custom order",
-    [MenuOrderAlphabetical] = "Alphabetical order",
-    [MenuOrderRecent] = "Recently opened",
+    [MenuOrderCustom] = pbl_i18n_noop("Custom order"),
+    [MenuOrderAlphabetical] = pbl_i18n_noop("Alphabetical order"),
+    [MenuOrderRecent] = pbl_i18n_noop("Recently opened"),
   };
   return s_labels[order];
 }
 
 static void prv_draw_order(GContext *ctx, const GRect *frame, uint16_t index,
                            [[maybe_unused]] void *context) {
-  static const char *const s_labels[] = {
-    [MenuOrderCustom] = "<  Custom order  >",
-    [MenuOrderAlphabetical] = "<  Alphabetical order  >",
-    [MenuOrderRecent] = "<  Recently opened  >",
-  };
+  char name[32];
+  char label[40];
+  pbl_i18n_get_with_buffer(prv_order_name(index), name, sizeof(name));
+  snprintf(label, sizeof(label), "<  %s  >", name);
   // The menu has set the color
-  graphics_draw_text(ctx, s_labels[index], fonts_get_system_font(FONT_KEY_GOTHIC_18),
+  graphics_draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_18),
                      GRect(0, (frame->size.h - 18) / 2 - 3, frame->size.w, 22),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
 }
@@ -599,15 +599,17 @@ static void prv_open_rename(FolderStore *store, int folder) {
   // One folder is renamed at a time
   static FolderRename s_rename;
   s_rename = (FolderRename){.store = store, .folder = folder};
-  text_entry_push("Folder name", store->folders[folder].name, MENU_FOLDER_NAME_LEN, prv_rename_done,
-                  &s_rename);
+  text_entry_push(pbl_i18n_noop("Folder name"), store->folders[folder].name, MENU_FOLDER_NAME_LEN,
+                  prv_rename_done, &s_rename);
 }
 
 //! Pick the lowest "Folder N" name that is free and create it
 static int prv_create_new_folder(FolderStore *store) {
+  char format[MENU_FOLDER_NAME_LEN];
+  pbl_i18n_get_with_buffer("Folder %u", format, sizeof(format));
   for (unsigned int n = 1; n <= MENU_MAX_FOLDERS; n++) {
     char name[MENU_FOLDER_NAME_LEN];
-    snprintf(name, sizeof(name), "Folder %u", n);
+    snprintf(name, sizeof(name), format, n);
     const int folder = folder_store_create(store, name);
     if (folder >= 0) {
       // Not opened yet, unlike a deleted folder that it may take the number of
@@ -653,7 +655,7 @@ static void prv_open_colors(FolderStore *store, int folder) {
   static FolderColor s_color;
   s_color = (FolderColor){.store = store, .folder = folder};
   const int current = accent_color_find((GColor){.argb = store->folders[folder].color});
-  popup_menu_push_selected("Folder color", folder_icon_create(), ACCENT_COLOR_COUNT,
+  popup_menu_push_selected(pbl_i18n_noop("Folder color"), folder_icon_create(), ACCENT_COLOR_COUNT,
                            (uint16_t)PBL_MAX(current, 0), &s_config, &s_color);
 }
 
@@ -667,19 +669,19 @@ static const char *prv_options_label(uint16_t index, void *context) {
   const int8_t item = options->items[index];
   switch (item) {
     case OptionMove:
-      return (options->folder >= 0) ? "Move folder" : "Move app";
+      return (options->folder >= 0) ? pbl_i18n_noop("Move folder") : pbl_i18n_noop("Move app");
     case OptionMoveToFolder:
-      return "Move to folder";
+      return pbl_i18n_noop("Move to folder");
     case OptionRemoveFromFolder:
-      return "Remove from folder";
+      return pbl_i18n_noop("Remove from folder");
     case OptionNewFolder:
-      return "New folder";
+      return pbl_i18n_noop("New folder");
     case OptionRenameFolder:
-      return "Rename folder";
+      return pbl_i18n_noop("Rename folder");
     case OptionFolderColor:
-      return "Folder color";
+      return pbl_i18n_noop("Folder color");
     case OptionChangeWatchface:
-      return "Change watchface";
+      return pbl_i18n_noop("Change watchface");
     default:
       return options->store->folders[item].name;
   }
@@ -755,8 +757,23 @@ static void prv_options_closed(void *context) {
   app_free(context);
 }
 
+static bool prv_option_is_name(uint16_t index, void *context) {
+  // Of a folder to move the app to
+  return ((const LauncherOptions *)context)->items[index] >= 0;
+}
+
+//! For an app or a folder
 static const PopupMenuConfig s_options_config = {
   .get_label = prv_options_label,
+  .title_is_name = true,
+  .select = prv_options_select,
+  .closed = prv_options_closed,
+  .get_accent = prv_options_accent,
+};
+
+static const PopupMenuConfig s_picker_config = {
+  .get_label = prv_options_label,
+  .is_name = prv_option_is_name,
   .select = prv_options_select,
   .closed = prv_options_closed,
   .get_accent = prv_options_accent,
@@ -793,8 +810,8 @@ static void prv_push_picker(const LauncherOptions *app) {
   if (num_folders < MENU_MAX_FOLDERS) {
     prv_add_option(options, OptionNewFolder);
   }
-  popup_menu_push("Move to folder", folder_icon_create(), options->num_items, &s_options_config,
-                  options);
+  popup_menu_push(pbl_i18n_noop("Move to folder"), folder_icon_create(), options->num_items,
+                  &s_picker_config, options);
 }
 
 static KinoReel *prv_create_app_icon(const AppMenuNode *app) {
@@ -1038,7 +1055,7 @@ static void prv_recents_open_changed(bool open, void *context) {
 
 static const char *prv_card_options_label([[maybe_unused]] uint16_t index,
                                           [[maybe_unused]] void *context) {
-  return "Remove from recent apps";
+  return pbl_i18n_noop("Remove from recent apps");
 }
 
 static bool prv_card_options_select([[maybe_unused]] uint16_t index, void *context) {
@@ -1050,6 +1067,7 @@ static bool prv_card_options_select([[maybe_unused]] uint16_t index, void *conte
 static void prv_open_card_options(uint8_t card_index, void *context) {
   static const PopupMenuConfig s_config = {
     .get_label = prv_card_options_label,
+    .title_is_name = true,
     .select = prv_card_options_select,
   };
   LauncherAppWindowData *data = context;
@@ -1253,7 +1271,7 @@ const PebbleProcessMd *launcher_menu_app_get_app_info(void) {
               0x36, 0x88},
          // Listed with the actions of the Quick Launch settings
          .visibility = ProcessVisibilityQuickLaunch},
-    .name = "App Launcher",
+    .name = pbl_i18n_noop("App Launcher"),
   };
   return (const PebbleProcessMd *)&s_launcher_menu_app_info;
 }

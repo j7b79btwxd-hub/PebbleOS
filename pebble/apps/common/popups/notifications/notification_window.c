@@ -777,9 +777,13 @@ static void prv_layout_removed_handler(SwapLayer *swap_layer, LayoutLayer *layou
 
 //! Locked: replace text with the app name and a hint. Icons and times are kept.
 static void prv_redact_locked_item(TimelineItem *item) {
-  static const char s_hidden_body[] = "Unlock to display notification";
+  // The attributes only point to the texts
+  static char s_hidden_body[64];
+  static char s_no_name[24];
+  pbl_i18n_get_with_buffer("Unlock to display notification", s_hidden_body, sizeof(s_hidden_body));
+  pbl_i18n_get_with_buffer("Notification", s_no_name, sizeof(s_no_name));
   const char *app_name = attribute_get_string(&item->attr_list, AttributeIdAppName, "");
-  const char *title = app_name[0] == '\0' ? "Notification" : app_name;
+  const char *title = app_name[0] == '\0' ? s_no_name : app_name;
   for (uint8_t i = 0; i < item->attr_list.num_attributes; i++) {
     Attribute *attr = &item->attr_list.attributes[i];
     switch (attr->id) {
@@ -787,7 +791,7 @@ static void prv_redact_locked_item(TimelineItem *item) {
         attr->cstring = (char *)title;
         break;
       case AttributeIdBody:
-        attr->cstring = (char *)s_hidden_body;
+        attr->cstring = s_hidden_body;
         break;
       case AttributeIdSubtitle:
       case AttributeIdSender:
@@ -1377,7 +1381,9 @@ static void prv_wrist_flick_handler(void) {
   }
   const bool several = notifications_presented_list_count() > 1;
   prv_pop_notification_window(&s_notification_window_data);
-  info_popup_show(several ? "Notifications closed" : "Notification closed", "by wrist flick");
+  info_popup_show(
+      several ? pbl_i18n_noop("Notifications closed") : pbl_i18n_noop("Notification closed"),
+      pbl_i18n_noop("by wrist flick"));
   // The pop stopped the vibration of the notification
   vibes_play_effect(VibeEffect_Click);
 }
