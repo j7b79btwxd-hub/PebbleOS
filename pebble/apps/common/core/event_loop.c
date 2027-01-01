@@ -29,6 +29,7 @@
 #include <pebble/core/system_applib_state.h>
 #include <pebble/core/task_domains.h>
 #include <pebble/debug/qemu/serial.h>
+#include <pebble/popups/info_popup.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_management/app_run_state.h>
@@ -297,6 +298,11 @@ static void prv_touch_raw(void *data, void *context) {
   const bool app_masked = compositor_is_animating() || is_modal_focused;
   // Stamp on every event so the whole gesture carries the Touchdown latch.
   touch_wake_gate_stamp(&touch, gate);
+#ifndef CONFIG_SHELL_RECOVERY
+  if (info_popup_handle_touch(&touch)) {
+    return;
+  }
+#endif
   if (prv_handle_edge_swipe(&touch, app_masked)) {
     return;
   }
@@ -459,6 +465,13 @@ void launcher_handle_button(void *data) {
   }
 
   app_idle_timeout_refresh();
+
+#ifndef CONFIG_SHELL_RECOVERY
+  if (info_popup_handle_button(button_id, e.down)) {
+    launcher_cancel_force_quit();
+    return;
+  }
+#endif
 
   const bool is_modal_focused =
       (modal_manager_get_enabled() && !(modal_manager_get_properties() & ModalProperty_Unfocused));

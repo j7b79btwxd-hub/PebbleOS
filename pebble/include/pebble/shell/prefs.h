@@ -153,6 +153,10 @@ void shell_prefs_set_sleep_auto_lock(SleepAutoLock choice);
 uint8_t shell_prefs_get_auto_lock_mins(void);
 void shell_prefs_set_auto_lock_mins(uint8_t mins);
 
+//! Whether a flick of the wrist closes a notification and silences a call
+bool shell_prefs_get_wrist_flick(void);
+void shell_prefs_set_wrist_flick(bool enabled);
+
 //! Seconds between refreshes of a watchface with seconds while the watch is probably not looked at,
 //! 1 to never slow down. Divides a minute, so that minutes change on time.
 #define IDLE_WATCHFACE_S_DEFAULT 15

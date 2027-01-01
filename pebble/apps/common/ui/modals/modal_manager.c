@@ -89,9 +89,13 @@ static bool prv_has_visible_window(ModalContext *context, void *unused) {
   return (!empty && !filtered_out && !prv_is_hidden(context));
 }
 
+static bool prv_has_transitions(ModalPriority priority) {
+  return priority > ModalPriorityDiscreet && priority != ModalPriorityOverlay;
+}
+
 static bool prv_has_transition_window(ModalContext *context) {
   Window *window = window_stack_get_top_window(&context->window_stack);
-  return (window && (context > &s_modal_window_stacks[ModalPriorityDiscreet]));
+  return window && prv_has_transitions((ModalPriority)(context - s_modal_window_stacks));
 }
 
 static bool prv_has_opaque_window(ModalContext *context) {
@@ -102,6 +106,11 @@ static bool prv_has_opaque_window(ModalContext *context) {
 static bool prv_has_focusable_window(ModalContext *context) {
   Window *window = window_stack_get_top_window(&context->window_stack);
   return (window && !window->is_unfocusable);
+}
+
+static bool prv_has_visible_window_below_overlay(ModalContext *context, void *unused) {
+  return (context != &s_modal_window_stacks[ModalPriorityOverlay]) &&
+         prv_has_visible_window(context, nullptr);
 }
 
 static bool prv_has_visible_focusable_window(ModalContext *context, void *unused) {
@@ -304,15 +313,18 @@ void modal_manager_mark_dirty(void) {
 }
 
 Window *modal_manager_get_top_window(void) {
-  WindowStack *stack = prv_find_window_stack(prv_has_visible_window, nullptr);
+  WindowStack *stack = prv_find_window_stack(prv_has_visible_window_below_overlay, nullptr);
   return window_stack_get_top_window(stack);
 }
 
 static void prv_pop_stacks_in_range(ModalPriority low, ModalPriority high) {
-  // Discreet modals are transparent and unfocusable, they are not meant to be popped when
-  // requesting opaque focusable modals to pop.
+  // Discreet and overlay modals are transparent and unfocusable, they are not meant to be popped
+  // when requesting opaque focusable modals to pop.
   for (ModalPriority priority = PBL_MAX(low, ModalPriorityDiscreet + 1); priority <= high;
        priority++) {
+    if (priority == ModalPriorityOverlay) {
+      continue;
+    }
     ModalContext *m_context = &s_modal_window_stacks[priority];
     window_stack_pop_all(&m_context->window_stack, true /* animated */);
   }
@@ -538,7 +550,7 @@ static bool prv_update_modal_stack_callback(ModalContext *modal, IterContext *it
   // If this callback was called, there exists a modal
   ctx->properties |= ModalProperty_Exists;
 
-  if (iter->current_idx > ModalPriorityDiscreet) {
+  if (prv_has_transitions(iter->current_idx)) {
     // There is a modal window that has a compositor transition
     ctx->properties |= ModalProperty_CompositorTransitions;
   }
