@@ -98,7 +98,7 @@ footer{color:var(--soft);font-size:14px;border-top:1px solid var(--line)}a{color
 <input id="try" aria-label="Type digits or letters" placeholder="383 or ete" autocapitalize="off" autocorrect="off" spellcheck="false">
 <ul id="sug" aria-live="polite"></ul><div class="keys" id="keys"></div></div></div>
 <p class="hint" id="trace">The suggestions are read from the generated file, the way the watch would.</p></section>
-<section><div class="big" id="size">No file yet</div><dl id="stats"></dl>
+<section><div class="big" id="size">No file yet</div><p class="hint" id="share" style="margin:4px 0 0;min-height:0"></p><dl id="stats"></dl>
 <button type="button" class="hot" id="save" disabled style="width:100%">Download the file</button><p id="msg" class="hint"></p></section></aside>
 </div></main>
 <footer class="band"><div class="in">Lists come from <a href="https://github.com/wasi-master/wmkeyboard-data">wmkeyboard-data</a>. The Android lists are © The Android Open Source Project, Apache License 2.0. Keep that credit if you share a file made from them.</div></footer>
@@ -372,6 +372,7 @@ const Core = (() => {
   const REPO = 'https://raw.githubusercontent.com/wasi-master/wmkeyboard-data/HEAD/data/';
   const LISTS = [['fr','French'],['en_ca','English (Canada)'],['en','English'],['en_gb','English (UK)'],['en_au','English (Australia)'],['hr','Croatian'],['cs','Czech'],['da','Danish'],['nl','Dutch'],['fi','Finnish'],['de','German'],['it','Italian'],['lv','Latvian'],['lt','Lithuanian'],['nb','Norwegian'],['pl','Polish'],['pt_br','Portuguese (Brazil)'],['pt','Portuguese (Portugal)'],['ro','Romanian'],['sl','Slovenian'],['es','Spanish'],['sv','Swedish'],['tr','Turkish']];
   const FIELDS = ['count','minFreq','maxLen','caps','capDup','apos','hyph','add','skip','locale','name','format','block','per','dDepth','lDepth'];
+  const STORAGE = 0x1490000; // "filesystem" partition of Round 2 and Time 2
   const DIRS = {en_ca:'en',en_gb:'en',en_au:'en'};
   let list = null, file = null, reader = null, timer = 0, load = 0;
   const read = f => f.type === 'checkbox' ? f.checked : f.value, write = (f, x) => { if (f.type === 'checkbox') f.checked = x; else f.value = x; };
@@ -411,12 +412,13 @@ const Core = (() => {
       const bytes = o.format === 'pbl' ? Core.pack(words, o) : words;
       file = {bytes, name: `${o.locale}-words-${n}.${o.format}`};
       $('size').textContent = kb(bytes.length);
+      $('share').textContent = `About ${(bytes.length / STORAGE * 100).toFixed(1)}% of the total ${(STORAGE / 1048576).toFixed(1)} MB for apps and files on a Round 2 or Time 2. This page can’t see how much is free on your watch.`;
       const d = picked.dropped, rows = [['Words in the file', n], ['Words', kb(reader.wordsSize)], ['Index', kb(reader.cutsAt - reader.indexAt)], ['Shortcuts', kb(reader.wordsAt - reader.cutsAt)], ['Left out: over the number to keep', d.limit], ['Left out: other characters', d.untypable], ['Left out: too rare', d.rare], ['Left out: too long', d.long], ['Left out: by your choices', d.settings + d.skipped]];
       $('stats').innerHTML = rows.filter(r => r[1]).map(([a, b]) => `<dt>${a}</dt><dd>${typeof b === 'number' ? nf.format(b) : b}</dd>`).join('');
       $('save').disabled = false;
       $('msg').textContent = ['All words were read back from the file and match.', ...picked.notes].join(' ');
     } catch (e) {
-      $('size').textContent = 'No file yet'; $('stats').textContent = ''; $('msg').className = 'err'; $('msg').textContent = e.message;
+      $('size').textContent = 'No file yet'; $('share').textContent = ''; $('stats').textContent = ''; $('msg').className = 'err'; $('msg').textContent = e.message;
     }
     suggest();
   }
