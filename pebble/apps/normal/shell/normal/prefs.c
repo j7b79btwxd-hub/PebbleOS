@@ -395,6 +395,12 @@ static GColor s_theme_highlight_color = GColorVividCerulean;
 #define PREF_KEY_DARK_MODE_SCHEDULE "darkModeSchedule"
 
 static uint8_t s_dark_mode = DarkModeOff;
+#define PREF_KEY_KEYBOARD_LAYOUT "keyboardLayout"
+static uint8_t s_keyboard_layout = KeyboardLayoutAlphabetical;
+#define PREF_KEY_KEYBOARD_LAYOUT_CHOSEN "keyboardLayoutChosen"
+static bool s_keyboard_layout_chosen = false;
+#define PREF_KEY_KEYBOARD_IN_APPS "keyboardInApps"
+static bool s_keyboard_in_apps = true;
 
 #define PREF_KEY_ROUNDED_SEPARATOR "roundedSeparator"
 static bool s_rounded_separator = false;
@@ -1144,6 +1150,22 @@ static bool prv_set_s_music_show_progress_bar(bool *enabled) {
 
 static bool prv_set_s_music_show_album_art(bool *enabled) {
   s_music_show_album_art = *enabled;
+  return true;
+}
+
+static bool prv_set_s_keyboard_layout(uint8_t *layout) {
+  const bool valid = (*layout < KeyboardLayoutCount);
+  s_keyboard_layout = valid ? *layout : KeyboardLayoutAlphabetical;
+  return valid;
+}
+
+static bool prv_set_s_keyboard_layout_chosen(bool *chosen) {
+  s_keyboard_layout_chosen = *chosen;
+  return true;
+}
+
+static bool prv_set_s_keyboard_in_apps(bool *enabled) {
+  s_keyboard_in_apps = *enabled;
   return true;
 }
 
@@ -2716,6 +2738,29 @@ bool shell_prefs_get_music_show_progress_bar(void) {
 
 bool shell_prefs_get_music_show_album_art(void) {
   return s_music_show_album_art;
+}
+
+KeyboardLayout shell_prefs_get_keyboard_layout(void) {
+  return (KeyboardLayout)s_keyboard_layout;
+}
+
+void shell_prefs_set_keyboard_layout(KeyboardLayout layout) {
+  const uint8_t value = (uint8_t)layout;
+  prv_pref_set(PREF_KEY_KEYBOARD_LAYOUT, &value, sizeof(value));
+  const bool chosen = true;
+  prv_pref_set(PREF_KEY_KEYBOARD_LAYOUT_CHOSEN, &chosen, sizeof(chosen));
+}
+
+bool shell_prefs_is_keyboard_layout_chosen(void) {
+  return s_keyboard_layout_chosen;
+}
+
+bool shell_prefs_get_keyboard_in_apps(void) {
+  return s_keyboard_in_apps;
+}
+
+void shell_prefs_set_keyboard_in_apps(bool enabled) {
+  prv_pref_set(PREF_KEY_KEYBOARD_IN_APPS, &enabled, sizeof(enabled));
 }
 
 bool shell_prefs_get_rounded_separator(void) {

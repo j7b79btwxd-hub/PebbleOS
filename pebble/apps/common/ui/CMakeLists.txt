@@ -18,5 +18,10 @@ if(NOT CONFIG_APP_INSTALL)
   )
 endif()
 
+# Dictation in installed apps
+if(NOT CONFIG_APP_INSTALL OR NOT CONFIG_MIC)
+  pbl_filter_sources(sources EXCLUDE app_keyboard.c)
+endif()
+
 pbl_library()
 pbl_library_sources(${sources})

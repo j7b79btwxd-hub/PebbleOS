@@ -45,6 +45,10 @@ bool graphics_input_touch_nav_enabled(void) {
 }
 
 bool graphics_input_can_handle_back_long_click(void) {
+  if (pebble_task_get_current() == PebbleTask_Main) {
+    // Modals are all from the system
+    return true;
+  }
   // Only system apps may: users who unintentionally hold the button too long would otherwise
   // force-quit third-party apps
   return !app_install_id_from_app_db(sys_process_manager_get_current_process_id());

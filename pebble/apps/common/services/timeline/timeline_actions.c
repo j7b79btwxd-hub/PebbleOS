@@ -44,11 +44,15 @@
 #include <pebble/ui/preferred_durations.h>
 #include <pebble/ui/progress_window.h>
 #include <pebble/ui/system_ui.h>
+#include <pebble/ui/text_entry.h>
 #include <pebble/ui/window_manager.h>
 
 PBL_LOG_MODULE_DECLARE(service_timeline, CONFIG_SERVICE_TIMELINE_LOG_LEVEL);
 
 #define FAST_LINK_TIMEOUT_S 10
+
+//! Size of a reply from the keyboard
+#define KEYBOARD_REPLY_SIZE 256
 
 static struct pbl_bt_responsiveness_req s_response_time_req;
 
@@ -91,10 +95,19 @@ typedef struct ActionResultData {
   } action_complete;
 } ActionResultData;
 
+//! Lives as long as the keyboard
+typedef struct {
+  ActionMenu *action_menu; //!< NULL once closed
+  TimelineItem *item;      //!< a copy, as the menu may close
+  const TimelineItemAction *action;
+  bool sent;
+} KeyboardReply;
+
 typedef struct TimelineActionMenu {
   ActionMenu *action_menu;
   TimelineItem *item;
   ActionResultData *action_result;
+  KeyboardReply *keyboard_reply; //!< while the keyboard is over the menu
   ActionMenuDidCloseCb did_close;
 } TimelineActionMenu;
 
@@ -878,8 +891,62 @@ static void prv_start_voice_reply(ActionMenu *action_menu, const ActionMenuItem 
 }
 #endif
 
+static bool prv_keyboard_reply_done(const char *text, void *context) {
+  KeyboardReply *reply = context;
+  // The menu, or the dialog that replaces it, shows the result
+  reply->sent = prv_invoke_remote_action(reply->action_menu, reply->action, reply->item, text,
+                                         0 /* postpone_time */);
+  return reply->sent;
+}
+
+static void prv_keyboard_reply_closed(void *context) {
+  KeyboardReply *reply = context;
+  if (reply->action_menu) {
+    TimelineActionMenu *timeline_action_menu = action_menu_get_context(reply->action_menu);
+    timeline_action_menu->keyboard_reply = nullptr;
+    if (!reply->sent) {
+      action_menu_unfreeze(reply->action_menu);
+    }
+  }
+  timeline_item_destroy(reply->item);
+  applib_free(reply);
+}
+
+static void prv_start_keyboard_reply(ActionMenu *action_menu, const ActionMenuItem *item,
+                                     void *context) {
+  TimelineActionMenu *timeline_action_menu = context;
+  const TimelineItem *pin = timeline_action_menu->item;
+  const TimelineItemAction *action = item->action_data;
+
+  KeyboardReply *reply = applib_zalloc(sizeof(KeyboardReply));
+  TimelineItem *item_copy = timeline_item_copy((TimelineItem *)pin);
+  if (!reply || !item_copy) {
+    goto fail;
+  }
+  *reply = (KeyboardReply){
+    .action_menu = action_menu,
+    .item = item_copy,
+    .action = &item_copy->action_group.actions[action - pin->action_group.actions],
+  };
+  // Like dictation, new notifications do not cover it
+  if (!text_entry_push_message(window_manager_get_window_stack(ModalPriorityVoice), "Reply",
+                               KEYBOARD_REPLY_SIZE, prv_keyboard_reply_done,
+                               prv_keyboard_reply_closed, reply)) {
+    goto fail;
+  }
+  timeline_action_menu->keyboard_reply = reply;
+  action_menu_freeze(action_menu);
+  return;
+
+fail:
+  PBL_LOG_ERR("No memory for the keyboard");
+  timeline_item_destroy(item_copy);
+  applib_free(reply);
+}
+
 typedef enum ReplyOption {
   ReplyOption_Voice,
+  ReplyOption_Keyboard,
   ReplyOption_Template,
   ReplyOption_Emoji,
   ReplyOptionCount,
@@ -893,6 +960,8 @@ static bool prv_is_reply_option_supported(ReplyOption option, TimelineItemAction
 #else
       return false;
 #endif
+    case ReplyOption_Keyboard:
+      return TEXT_ENTRY_HAS_KEYBOARD;
     case ReplyOption_Template:
       return true;
     case ReplyOption_Emoji:
@@ -934,6 +1003,11 @@ static ActionMenuLevel *prv_create_responses_level(TimelineItemAction *action,
     },
 #endif
     {
+      .label = pbl_i18n_get("Keyboard", root_level),
+      .perform_action = prv_start_keyboard_reply,
+      .action_data = action,
+    },
+    {
       .label = pbl_i18n_get("Canned messages", root_level),
       .is_leaf = 0,
     },
@@ -944,6 +1018,7 @@ static ActionMenuLevel *prv_create_responses_level(TimelineItemAction *action,
   };
   ActionMenuLevel *(*level_getters[ReplyOptionCount])(ActionMenuLevel *, TimelineItemAction *,
                                                       void *) = {
+    nullptr,
     nullptr,
     prv_create_template_level_from_action,
     prv_create_emoji_level_from_action,
@@ -1099,6 +1174,9 @@ static void prv_timeline_action_menu_did_close(ActionMenu *action_menu, const Ac
   }
   if (timeline_action_menu->action_result) {
     timeline_action_menu->action_result->action_menu = nullptr;
+  }
+  if (timeline_action_menu->keyboard_reply) {
+    timeline_action_menu->keyboard_reply->action_menu = nullptr;
   }
   prv_cleanup_action_menu(action_menu);
   applib_free(timeline_action_menu);

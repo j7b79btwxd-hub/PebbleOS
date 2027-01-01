@@ -32,6 +32,7 @@
 #include <pebble/ui/dialogs/expandable_dialog.h>
 #include <pebble/ui/dialogs/simple_dialog.h>
 #include <pebble/ui/progress_window.h>
+#include <pebble/ui/text_entry.h>
 
 typedef struct ActionResultData ActionResultData;
 extern ActionResultData *prv_invoke_action(ActionMenu *action_menu,
@@ -284,6 +285,12 @@ FAKE_VALUE_FUNC(DictationSessionStatus, voice_window_push, VoiceWindow *);
 FAKE_VOID_FUNC(voice_window_transcription_dialog_keep_alive_on_select, VoiceWindow *, bool);
 FAKE_VOID_FUNC(voice_window_set_result_handler, VoiceWindow *, VoiceWindowResultHandler, void *);
 
+// Keyboard
+///////////////////////////////////////////////////////////
+
+FAKE_VALUE_FUNC(TextEntry *, text_entry_push_message, WindowStack *, const char *, size_t,
+                TextEntryDone, TextEntryClosed, void *);
+
 #define FAKES(FAKE)                                           \
   FAKE(notifications_get_event)                               \
   FAKE(notifications_put_event)                               \
@@ -332,6 +339,7 @@ FAKE_VOID_FUNC(voice_window_set_result_handler, VoiceWindow *, VoiceWindowResult
   FAKE(progress_window_set_result_success)                    \
   FAKE(progress_window_set_result_failure)                    \
   FAKE(progress_window_destroy)                               \
+  FAKE(text_entry_push_message)                               \
   FAKE(voice_window_create)                                   \
   FAKE(voice_window_destroy)                                  \
   FAKE(voice_window_push)                                     \
@@ -452,6 +460,7 @@ PBL_TEST_SETUP(timeline_actions_flow) {
   progress_window_destroy_fake.custom_fake = prv_progress_window_destroy;
   alerts_preferences_check_and_set_first_use_complete_fake.return_val = true;
   voice_window_create_fake.return_val = (VoiceWindow *)&s_voice_window;
+  text_entry_push_message_fake.return_val = (TextEntry *)&s_voice_window;
 
   prv_init_pin();
   // Thursday 2015-01-01 09:30:00 UTC
@@ -748,10 +757,10 @@ PBL_TEST(timeline_actions_flow, do_response_result) {
   pbl_test_assert_eq(action_menu_set_content_size_fake.arg1_val, PreferredContentSizeLarge);
   pbl_test_assert(gcolor_equal(s_menu_config.colors.background, SMS_REPLY_COLOR));
   const ActionMenuLevel *root = s_menu_config.root_level;
-  pbl_test_assert_eq(root->num_items, 3);
+  pbl_test_assert_eq(root->num_items, 4);
   pbl_test_assert_str_eq(root->items[0].label, "Reply with Voice");
 
-  const ActionMenuLevel *canned = prv_child(root, 1);
+  const ActionMenuLevel *canned = prv_child(root, 2);
   prv_perform(&s_action_menu, &canned->items[0]);
   const TimelineItem *copy = timeline_invoke_action_fake.arg0_val;
   pbl_test_assert(copy != &s_pin);
@@ -886,18 +895,19 @@ PBL_TEST(timeline_actions_flow, response_levels) {
   timeline_actions_add_action_to_root_level(&reply, root);
   pbl_test_assert_str_eq(root->items[0].label, "Reply");
   const ActionMenuLevel *responses = prv_child(root, 0);
-  pbl_test_assert_eq(responses->num_items, 3);
+  pbl_test_assert_eq(responses->num_items, 4);
   pbl_test_assert_str_eq(responses->items[0].label, "Voice");
-  pbl_test_assert_str_eq(responses->items[1].label, "Canned messages");
-  pbl_test_assert_str_eq(responses->items[2].label, "Emoji");
+  pbl_test_assert_str_eq(responses->items[1].label, "Keyboard");
+  pbl_test_assert_str_eq(responses->items[2].label, "Canned messages");
+  pbl_test_assert_str_eq(responses->items[3].label, "Emoji");
 
   // default canned responses
-  const ActionMenuLevel *canned = prv_child(responses, 1);
+  const ActionMenuLevel *canned = prv_child(responses, 2);
   pbl_test_assert_eq(canned->num_items, 5);
   pbl_test_assert_str_eq(canned->items[0].label, "Ok");
   pbl_test_assert_str_eq(canned->items[4].label, "Call you later");
 
-  const ActionMenuLevel *emoji = prv_child(responses, 2);
+  const ActionMenuLevel *emoji = prv_child(responses, 3);
   pbl_test_assert_eq(emoji->num_items, 21);
   pbl_test_assert_eq(emoji->display_mode, ActionMenuLevelDisplayModeGlyphGrid);
 
@@ -928,8 +938,8 @@ PBL_TEST(timeline_actions_flow, response_levels_from_the_phone) {
   timeline_actions_add_action_to_root_level(&reply, root);
   const ActionMenuLevel *responses = prv_child(root, 0);
   // no emoji
-  pbl_test_assert_eq(responses->num_items, 2);
-  const ActionMenuLevel *canned = prv_child(responses, 1);
+  pbl_test_assert_eq(responses->num_items, 3);
+  const ActionMenuLevel *canned = prv_child(responses, 2);
   pbl_test_assert_eq(canned->num_items, 2);
   pbl_test_assert_str_eq(canned->items[0].label, "Sure");
   pbl_test_assert_str_eq(canned->items[1].label, "Later");
@@ -1046,6 +1056,74 @@ PBL_TEST(timeline_actions_flow, voice_reply_cancelled) {
   pbl_test_assert_eq(action_menu_unfreeze_fake.call_count, 1);
   pbl_test_assert_eq(voice_window_destroy_fake.call_count, 1);
   pbl_test_assert_eq(timeline_invoke_action_fake.call_count, 0);
+  s_menu_config.did_close(menu, NULL, s_menu_config.context);
+}
+
+// Keyboard replies
+///////////////////////////////////////////////////////////
+
+static ActionMenu *prv_start_keyboard(void) {
+  s_pin.action_group.actions[1].type = TimelineItemActionTypeResponse;
+  ActionMenuLevel *root =
+      timeline_actions_create_action_menu_root_level(1, 0, TimelineItemActionSourceTimeline);
+  timeline_actions_add_action_to_root_level(&s_pin.action_group.actions[1], root);
+  ActionMenu *menu = prv_push_menu(root, NULL);
+  prv_perform(menu, &prv_child(root, 0)->items[1]);
+  pbl_test_assert_eq(text_entry_push_message_fake.call_count, 1);
+  return menu;
+}
+
+static bool prv_type(const char *text) {
+  return text_entry_push_message_fake.arg3_val(text, text_entry_push_message_fake.arg5_val);
+}
+
+static void prv_close_keyboard(void) {
+  text_entry_push_message_fake.arg4_val(text_entry_push_message_fake.arg5_val);
+}
+
+PBL_TEST(timeline_actions_flow, keyboard_reply) {
+  ActionMenu *menu = prv_start_keyboard();
+  pbl_test_assert_eq(action_menu_freeze_fake.call_count, 1);
+  pbl_test_assert(prv_type("Running late"));
+  pbl_test_assert_eq(timeline_invoke_action_fake.arg1_val->type, TimelineItemActionTypeResponse);
+  pbl_test_assert_eq(timeline_invoke_action_fake.arg1_val->id, s_pin.action_group.actions[1].id);
+  pbl_test_assert_str_eq(s_invoked_attrs[0].cstring, "Running late");
+  prv_close_keyboard();
+  pbl_test_assert_eq(action_menu_unfreeze_fake.call_count, 0);
+
+  prv_send_result(ActionResultTypeSuccess, s_no_attrs);
+  pbl_test_assert_eq(action_menu_set_result_window_fake.call_count, 1);
+  prv_assert_finished();
+  s_menu_config.did_close(menu, NULL, s_menu_config.context);
+}
+
+PBL_TEST(timeline_actions_flow, keyboard_reply_cancelled) {
+  ActionMenu *menu = prv_start_keyboard();
+  prv_close_keyboard();
+  pbl_test_assert_eq(action_menu_unfreeze_fake.call_count, 1);
+  pbl_test_assert_eq(timeline_invoke_action_fake.call_count, 0);
+  s_menu_config.did_close(menu, NULL, s_menu_config.context);
+}
+
+PBL_TEST(timeline_actions_flow, keyboard_reply_after_the_menu_closed) {
+  ActionMenu *menu = prv_start_keyboard();
+  s_menu_config.did_close(menu, NULL, s_menu_config.context);
+  pbl_test_assert(prv_type("Running late"));
+  pbl_test_assert(timeline_invoke_action_fake.arg0_val != &s_pin);
+  pbl_test_assert_str_eq(s_invoked_attrs[0].cstring, "Running late");
+  prv_close_keyboard();
+  pbl_test_assert_eq(action_menu_unfreeze_fake.call_count, 0);
+
+  // a dialog of its own shows the result
+  prv_send_result(ActionResultTypeSuccess, s_no_attrs);
+  pbl_test_assert_eq(dialog_push_fake.call_count, 1);
+  prv_assert_finished();
+}
+
+PBL_TEST(timeline_actions_flow, keyboard_out_of_memory) {
+  text_entry_push_message_fake.return_val = nullptr;
+  ActionMenu *menu = prv_start_keyboard();
+  pbl_test_assert_eq(action_menu_freeze_fake.call_count, 0);
   s_menu_config.did_close(menu, NULL, s_menu_config.context);
 }
 

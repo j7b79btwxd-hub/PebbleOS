@@ -115,6 +115,22 @@ uint8_t backlight_get_intensity(void);
 
 void backlight_set_intensity(uint8_t intensity);
 
+typedef enum KeyboardLayout {
+  KeyboardLayoutAlphabetical = 0,
+  KeyboardLayoutQwerty,
+  KeyboardLayoutAzerty,
+  KeyboardLayoutCount,
+} KeyboardLayout;
+
+KeyboardLayout shell_prefs_get_keyboard_layout(void);
+void shell_prefs_set_keyboard_layout(KeyboardLayout layout);
+//! The user picked a layout, so the keyboard does not ask for it
+bool shell_prefs_is_keyboard_layout_chosen(void);
+
+//! Offer the keyboard when an app asks for dictation
+bool shell_prefs_get_keyboard_in_apps(void);
+void shell_prefs_set_keyboard_in_apps(bool enabled);
+
 // Shape of the edge under the header of the launcher and of popups.
 bool shell_prefs_get_rounded_separator(void);
 void shell_prefs_set_rounded_separator(bool rounded);

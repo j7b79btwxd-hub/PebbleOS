@@ -17,7 +17,7 @@ static void prv_invert_pdc_colors(GDrawCommandProcessor *processor, GDrawCommand
       processed_command, gcolor_invert(gdraw_command_get_fill_color((GDrawCommand *)command)));
 }
 
-static GDrawCommandProcessor s_invert_processor = {
+static const GDrawCommandProcessor s_invert_processor = {
   .command = prv_invert_pdc_colors,
 };
 
@@ -39,7 +39,8 @@ static void prv_theme_pdc_colors(GDrawCommandProcessor *processor, GDrawCommand 
   }
 }
 
-static GDrawCommandProcessor s_theme_processor = {
+// Constant, as the windows of the system in installed apps may not read kernel RAM
+static const GDrawCommandProcessor s_theme_processor = {
   .command = prv_theme_pdc_colors,
 };
 
@@ -89,7 +90,7 @@ static void prv_theme_bitmap_post(GBitmapProcessor *processor, GContext *ctx,
 }
 
 GDrawCommandProcessor *kino_layer_get_theme_draw_command_processor(void) {
-  return &s_theme_processor;
+  return (GDrawCommandProcessor *)&s_theme_processor;
 }
 
 static void prv_update_proc(Layer *layer, GContext *ctx) {
@@ -193,11 +194,12 @@ void kino_layer_set_reel(KinoLayer *kino_layer, KinoReel *reel, bool take_owners
 }
 
 void kino_layer_set_invert_colors(KinoLayer *kino_layer, bool invert) {
-  kino_layer->draw_command_processor = invert ? &s_invert_processor : nullptr;
+  kino_layer->draw_command_processor =
+      invert ? (GDrawCommandProcessor *)&s_invert_processor : nullptr;
 }
 
 void kino_layer_set_colors_follow_theme(KinoLayer *kino_layer) {
-  kino_layer->draw_command_processor = &s_theme_processor;
+  kino_layer->draw_command_processor = (GDrawCommandProcessor *)&s_theme_processor;
 }
 
 void kino_layer_set_reel_with_resource(KinoLayer *kino_layer, uint32_t resource_id) {

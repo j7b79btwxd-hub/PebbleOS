@@ -86,6 +86,17 @@ bool shell_prefs_get_rounded_separator(void) {
   return true;
 }
 
+KeyboardLayout shell_prefs_get_keyboard_layout(void) {
+  return KeyboardLayoutAlphabetical;
+}
+
+void shell_prefs_set_keyboard_layout(KeyboardLayout layout) {
+}
+
+bool shell_prefs_is_keyboard_layout_chosen(void) {
+  return true;
+}
+
 uint8_t backlight_get_intensity(void) {
   return 100U;
 }

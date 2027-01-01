@@ -331,6 +331,15 @@ pebble_unit_test(test_speech_end_fvad
   LIBS fvad
 )
 
+pebble_unit_test(test_app_keyboard
+  SOURCES
+    pebble/apps/common/applib/voice/dictation_session.c
+    pebble/apps/common/ui/app_keyboard.c
+    pebble/tests/unit/support/fakes/fake_wire.c
+  DEFINES CONFIG_MIC
+  PLATFORMS gabbro
+)
+
 pebble_unit_test(test_voice
   SOURCES
     pebble/apps/common/services/voice/transcription.c

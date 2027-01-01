@@ -44,6 +44,7 @@
 #include <pebble/services/voice/voice.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/syscalls.h>
+#include <pebble/ui/app_keyboard.h>
 #include <pebble/ui/dialogs/dialog.h>
 #include <pebble/ui/dialogs/expandable_dialog.h>
 #include <pebble/ui/modals/modal_manager.h>
@@ -676,6 +677,9 @@ void process_manager_process_cleanup(PebbleTask task) {
 
 #ifdef CONFIG_SERVICE_VOICE
   voice_kill_app_session(task);
+#endif
+#if defined(CONFIG_MIC) && defined(CONFIG_APP_INSTALL)
+  app_keyboard_process_cleanup(task);
 #endif
 #ifdef CONFIG_SERVICE_DATA_LOGGING
   dls_inactivate_sessions(task);

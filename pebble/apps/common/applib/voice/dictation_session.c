@@ -11,6 +11,7 @@
 #include <pebble/applib/voice/voice_window_private.h>
 #include <pebble/process_management/process_manager.h>
 #include <pebble/syscalls.h>
+#include <pebble/ui/app_keyboard.h>
 
 APPLIB_TYPE_SIZE(DictationSession, 0, 1284);
 
@@ -34,6 +35,51 @@ static void prv_handle_transcription_result(DictationSessionStatus status, char 
   }
 }
 
+static void prv_keyboard_handler(void *data, void *context) {
+  DictationSession *session = context;
+  if (!session->awaiting_result || session->keyboard_id != (uint32_t)(uintptr_t)data) {
+    return;
+  }
+  pbl_wire_unsubscribe(&session->keyboard_subscriber);
+  session->awaiting_result = false;
+
+  DictationSessionStatus status = DictationSessionStatusFailureTranscriptionRejected;
+  char *text = nullptr;
+  const size_t len = sys_app_keyboard_get_text(nullptr, 0);
+  if (len > 0) {
+    text = applib_malloc(len + 1);
+    if (text) {
+      sys_app_keyboard_get_text(text, len + 1);
+      status = DictationSessionStatusSuccess;
+    } else {
+      status = DictationSessionStatusFailureInternalError;
+    }
+  }
+  session->callback(session, status, text, session->context);
+  applib_free(text);
+  // Unless the callback restarted it
+  session->in_progress = session->awaiting_result;
+
+  if (session->destroy_pending) {
+    dictation_session_destroy(session);
+  }
+}
+
+static bool prv_start_keyboard(DictationSession *session) {
+  const size_t size = session->voice_window->buffer_size;
+  session->keyboard_id = 0;
+  if (!sys_app_keyboard_is_offered()) {
+    return false;
+  }
+  pbl_wire_subscribe(&session->keyboard_subscriber);
+  session->keyboard_id = sys_app_keyboard_open(size ? size : APP_KEYBOARD_MAX_SIZE);
+  if (session->keyboard_id == 0) {
+    pbl_wire_unsubscribe(&session->keyboard_subscriber);
+    return false;
+  }
+  return true;
+}
+
 static void prv_app_focus_handler(void *data, void *context) {
   DictationSession *session = context;
   if ((bool)(uintptr_t)data) {
@@ -50,6 +96,7 @@ static void prv_stop_session(DictationSession *session) {
   session->awaiting_result = false;
   if (pebble_task_get_current() == PebbleTask_App) {
     pbl_wire_unsubscribe(&session->app_focus_subscriber);
+    pbl_wire_unsubscribe(&session->keyboard_subscriber);
   }
 }
 
@@ -65,10 +112,11 @@ DictationSession *dictation_session_create(uint32_t buffer_size,
   // Old versions of the Android app (<3.5) will allow voice replies (which also use this code-path)
   // but don't set the capability flag, so we don't want to block all requests here, just those from
   // apps. This will result in apps not being able to use the voice APIs unless the phone has the
-  // capability flag set, which is what we want.
+  // capability flag set, which is what we want. The keyboard needs no phone.
   bool from_app = (pebble_task_get_current() == PebbleTask_App) &&
                   !app_install_id_from_system(sys_process_manager_get_current_process_id());
-  if (from_app && !sys_system_pp_has_capability(PBL_PP_CAP_VOICE_API)) {
+  if (from_app && !sys_app_keyboard_is_offered() &&
+      !sys_system_pp_has_capability(PBL_PP_CAP_VOICE_API)) {
     PBL_LOG_WRN(
         "No phone connected or phone app does not support app-initiated dictation sessions");
     return nullptr;
@@ -109,6 +157,11 @@ DictationSession *dictation_session_create(uint32_t buffer_size,
       .fn = prv_app_focus_handler,
       .context = session,
     };
+    session->keyboard_subscriber = (struct pbl_wire_subscriber){
+      .chan = &app_keyboard_chan,
+      .fn = prv_keyboard_handler,
+      .context = session,
+    };
   }
 #else
   DictationSession *session = nullptr;
@@ -121,6 +174,10 @@ void dictation_session_destroy(DictationSession *session) {
 #ifdef CONFIG_MIC
   if (!session) {
     return;
+  }
+
+  if (session->keyboard_id && session->awaiting_result) {
+    dictation_session_stop(session);
   }
 
   if (session->in_progress) {
@@ -160,6 +217,12 @@ DictationSessionStatus dictation_session_start(DictationSession *session) {
     return DictationSessionStatusFailureInternalError;
   }
 
+  if (prv_start_keyboard(session)) {
+    session->in_progress = true;
+    session->awaiting_result = true;
+    return DictationSessionStatusSuccess;
+  }
+
   DictationSessionStatus result = voice_window_push(session->voice_window);
   if (result != DictationSessionStatusSuccess) {
     return result;
@@ -182,6 +245,10 @@ DictationSessionStatus dictation_session_stop(DictationSession *session) {
     return DictationSessionStatusFailureInternalError;
   }
   prv_stop_session(session);
+  if (session->keyboard_id) {
+    sys_app_keyboard_close(session->keyboard_id);
+    return DictationSessionStatusSuccess;
+  }
   voice_window_pop(session->voice_window);
   return DictationSessionStatusSuccess;
 #else
