@@ -14,14 +14,15 @@
  * @brief Manages the installed language packs and the one translations come from.
  *
  * A language pack is a file of system resources: a translation catalog and fonts. The catalog of
- * the selected pack is given to @ref i18n, and is given again whenever its file changes.
+ * the selected pack is given to @ref i18n, and is given again whenever its file changes. Installed
+ * packs of the same language, whatever their region, add the strings it does not translate.
  * Changing the language publishes @ref language_pack_chan.
  * @{
  */
 
 /**
- * @brief Channel of the language translations come from. The datum is the CRC of its catalog,
- * 0 for English.
+ * @brief Channel of the language translations come from. The datum changes with the
+ * catalogs in use, and is 0 for English.
  */
 PBL_WIRE_CHANNEL_DECLARE(language_pack_chan);
 

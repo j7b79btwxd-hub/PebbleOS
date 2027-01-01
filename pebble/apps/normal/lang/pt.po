@@ -1,0 +1,682 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+msgid ""
+msgstr ""
+"Project-Id-Version: 1\n"
+"Language: pt\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Name: Português (extra)\n"
+
+#. Button for a user who did not get up yet
+msgid "Still in bed"
+msgstr "Ainda na cama"
+
+msgid "In bed"
+msgstr "Na cama"
+
+#. Title of the screen shown when a sleep ends during the night
+msgid "Good night"
+msgstr "Boa noite"
+
+#. Title of the screen shown when a sleep ends in the morning
+msgid "Good morning"
+msgstr "Bom dia"
+
+#. Title of the screen shown when a sleep ends in the afternoon
+msgid "Good afternoon"
+msgstr "Boa tarde"
+
+#. Title of the screen shown when a sleep ends in the evening
+msgid "Good evening"
+msgstr "Boa noite"
+
+#. Lowest and highest temperature of the day, e.g. 12° / 21°
+#, c-format
+msgid "%i° / %i°"
+msgstr "%i° / %i°"
+
+#. How long the user slept, e.g. Slept 7h 42m
+#, c-format
+msgid "Slept %s"
+msgstr "Dormiu %s"
+
+msgid "Unlock for details"
+msgstr "Ver detalhes"
+
+msgid "Unlock to display notification"
+msgstr "Desbloqueie para ver a notificação"
+
+msgid "Notification"
+msgstr "Notificação"
+
+msgid "Notifications closed"
+msgstr "Notificações fechadas"
+
+msgid "Notification closed"
+msgstr "Notificação fechada"
+
+msgid "by wrist flick"
+msgstr "com um giro do pulso"
+
+msgid "Call silenced"
+msgstr "Chamada silenciada"
+
+msgid "Call closed"
+msgstr "Chamada fechada"
+
+msgid "Reply"
+msgstr "Responder"
+
+msgid "Keyboard"
+msgstr "Teclado"
+
+msgid "Default"
+msgstr "Padrão"
+
+msgid "Light Blue"
+msgstr "Azul-claro"
+
+msgid "Periwinkle"
+msgstr "Pervinca"
+
+#. A duration in hours and minutes, e.g. 7h 30m
+#, c-format
+msgid "%dh %dm"
+msgstr "%dh %dm"
+
+#. A duration in minutes, e.g. 30m
+#, c-format
+msgid "%dm"
+msgstr "%dm"
+
+msgid "Alphabetical"
+msgstr "Alfabético"
+
+msgid "Keyboard layout"
+msgstr "Tipo de teclado"
+
+msgid "Phone needed"
+msgstr "Requer telefone"
+
+msgid "No input available"
+msgstr "Entrada indisponível"
+
+msgid "All modes"
+msgstr "Todos os modos"
+
+#, c-format
+msgid "Only %s"
+msgstr "Só %s"
+
+msgid "Set watchface for"
+msgstr "Mostrador para"
+
+msgid "Generating previews"
+msgstr "Criando prévias"
+
+msgid "Please wait"
+msgstr "Aguarde"
+
+msgid "As Normal"
+msgstr "Como Normal"
+
+msgid "Ratio"
+msgstr "Proporção"
+
+msgid "Cap"
+msgstr "Limite"
+
+msgid "Add a level"
+msgstr "Adicionar nível"
+
+msgid "Brightness"
+msgstr "Brilho"
+
+msgid "Save"
+msgstr "Salvar"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Save the curve?"
+msgstr "Salvar a curva?"
+
+msgid "Save curve"
+msgstr "Salvar curva"
+
+msgid "Custom curve"
+msgstr "Curva própria"
+
+msgid "Maximum"
+msgstr "Máximo"
+
+msgid "Edit custom"
+msgstr "Editar própria"
+
+msgid "Auto curve"
+msgstr "Curva auto"
+
+msgid "No, keep it on"
+msgstr "Não, manter"
+
+msgid "Yes, turn it off"
+msgstr "Sim, desligar"
+
+msgid "Turn off backlight?"
+msgstr "Desligar a luz?"
+
+msgid "Auto: On"
+msgstr "Auto: sim"
+
+msgid "Auto: Off"
+msgstr "Auto: não"
+
+msgid "Measuring"
+msgstr "Medindo"
+
+msgid "Add"
+msgstr "Adicionar"
+
+#, c-format
+msgid "Max %u%%"
+msgstr "Máx. %u%%"
+
+#, c-format
+msgid "%u%% (max %u%%)"
+msgstr "%u%% (máx. %u%%)"
+
+msgid "Lock"
+msgstr "Bloquear"
+
+msgid "No code"
+msgstr "Sem código"
+
+msgid "Low power"
+msgstr "Economia"
+
+msgid "Power"
+msgstr "Energia"
+
+msgid "Screen"
+msgstr "Tela"
+
+msgid "Noise"
+msgstr "Sons"
+
+msgid "Low power mode disabled"
+msgstr "Economia desativada"
+
+msgid "Low power mode enabled"
+msgstr "Economia ativada"
+
+msgid "Touch will be off outside of control center."
+msgstr "O toque ficará desligado fora da central de controle."
+
+msgid "Keep it on"
+msgstr "Manter"
+
+msgid "Turn it off"
+msgstr "Desativar"
+
+msgid "Turn off low power?"
+msgstr "Sair da economia?"
+
+msgid "Restart"
+msgstr "Reiniciar"
+
+msgid "Shut down"
+msgstr "Desligar"
+
+msgid "Control Center"
+msgstr "Central de controle"
+
+#. How long it took to fall asleep, e.g. ASLEEP IN 12M
+#, c-format
+msgid "ASLEEP IN %s"
+msgstr "DORMIU EM %s"
+
+#, c-format
+msgid "%u app"
+msgstr "%u app"
+
+#, c-format
+msgid "%u apps"
+msgstr "%u apps"
+
+msgid "Custom order"
+msgstr "Ordem própria"
+
+msgid "Alphabetical order"
+msgstr "Ordem alfabética"
+
+msgid "Recently opened"
+msgstr "Abertas há pouco"
+
+msgid "Folder name"
+msgstr "Nome da pasta"
+
+#, c-format
+msgid "Folder %u"
+msgstr "Pasta %u"
+
+msgid "Folder color"
+msgstr "Cor da pasta"
+
+msgid "Move folder"
+msgstr "Mover pasta"
+
+msgid "Move app"
+msgstr "Mover app"
+
+msgid "Move to folder"
+msgstr "Mover p/ pasta"
+
+msgid "Remove from folder"
+msgstr "Tirar da pasta"
+
+msgid "New folder"
+msgstr "Nova pasta"
+
+msgid "Rename folder"
+msgstr "Renomear"
+
+msgid "Change watchface"
+msgstr "Trocar mostrador"
+
+msgid "Remove from recent apps"
+msgstr "Tirar das recentes"
+
+msgid "App Launcher"
+msgstr "Lista de apps"
+
+msgid "Recently opened apps will display here"
+msgstr "Os apps recentes aparecerão aqui"
+
+msgid "Enter passcode"
+msgstr "Digite o código"
+
+msgid "Confirm code"
+msgstr "Confirme o código"
+
+msgid "Set passcode"
+msgstr "Novo código"
+
+msgid "Wrong passcode"
+msgstr "Código errado"
+
+#, c-format
+msgid "Try again in %lus"
+msgstr "Tente em %lu s"
+
+msgid "Not the same"
+msgstr "Não coincidem"
+
+msgid "Turn light on for"
+msgstr "Acender luz com"
+
+msgid "Vibrate for"
+msgstr "Vibrar com"
+
+msgid "Sound for"
+msgstr "Som com"
+
+msgid "Auto"
+msgstr "Auto"
+
+msgid "Not used"
+msgstr "Sem uso"
+
+msgid "Wrist raise"
+msgstr "Erguer pulso"
+
+msgid "Shake"
+msgstr "Sacudida"
+
+msgid "Light timeout"
+msgstr "Tempo de luz"
+
+msgid "Dark mode"
+msgstr "Modo escuro"
+
+msgid "Hours"
+msgstr "Horas"
+
+msgid "Calls"
+msgstr "Chamadas"
+
+msgid "Battery"
+msgstr "Bateria"
+
+msgid "Vibration"
+msgstr "Vibração"
+
+msgid "Some settings are overridden in low power mode"
+msgstr "O modo economia muda alguns ajustes"
+
+msgid "Paused"
+msgstr "Em pausa"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Quiet"
+msgstr "Calmo"
+
+msgid "Theater"
+msgstr "Cinema"
+
+msgid "Sleep"
+msgstr "Sono"
+
+#. Quick Launch action that opens the last used app.
+msgid "Last App"
+msgstr "Último app"
+
+msgid "Raise"
+msgstr "Erguer"
+
+msgid "WAKE GESTURE"
+msgstr "GESTO DE LUZ"
+
+msgid "Wake Gesture"
+msgstr "Gesto de luz"
+
+msgid "AUTO"
+msgstr "AUTO"
+
+msgid "Maximum Works As"
+msgstr "O máximo é"
+
+msgid "Auto timeout"
+msgstr "Tempo auto"
+
+msgid "KEYBOARD"
+msgstr "TECLADO"
+
+msgid "RECENT APPS"
+msgstr "APPS RECENTES"
+
+msgid "Recent Apps"
+msgstr "Apps recentes"
+
+msgid "List"
+msgstr "Lista"
+
+msgid "Small Preview"
+msgstr "Prévia pequena"
+
+msgid "Full Screen"
+msgstr "Tela cheia"
+
+msgid "WATCHFACE MENU"
+msgstr "MENU DE MOSTRADORES"
+
+#. Settings item: how the menu that changes the watchface shows them
+msgid "Watchface Menu"
+msgstr "Menu de mostradores"
+
+msgid "Motion Test"
+msgstr "Teste de movimento"
+
+msgid "Hand Cover"
+msgstr "Cobrir com a mão"
+
+msgid "Go to Watchface"
+msgstr "Ir ao mostrador"
+
+msgid "Light Off"
+msgstr "Apagar a luz"
+
+#. Offer the keyboard when an app asks for dictation
+msgid "Keyboard in Apps"
+msgstr "Teclado nos apps"
+
+msgid "1 Second"
+msgstr "1 segundo"
+
+msgid "2 Seconds"
+msgstr "2 segundos"
+
+msgid "10 Seconds"
+msgstr "10 segundos"
+
+msgid "20 Seconds"
+msgstr "20 segundos"
+
+#. Title of the list of refresh speeds, short to fit a round screen
+msgid "Idle Refresh"
+msgstr "Ritmo em repouso"
+
+#. Settings item: how often a watchface with seconds refreshes while nobody looks at it
+msgid "Idle Watchface Refresh"
+msgstr "Mostrador em repouso"
+
+#. Settings item: a quick turn of the wrist closes a notification or silences a call
+msgid "Flick to Dismiss"
+msgstr "Fechar com giro"
+
+#. Settings item: a screen shows how the user slept once they wake up
+msgid "Morning Screen"
+msgstr "Tela da manhã"
+
+msgid "Finer Brightness"
+msgstr "Brilho fino"
+
+msgid "Low Brightness"
+msgstr "Brilho baixo"
+
+#. Settings item: the backlight fades between two levels, instead of changing at once
+msgid "Smooth Brightness"
+msgstr "Brilho gradual"
+
+msgid "Touch Test"
+msgstr "Teste de toque"
+
+#. Title of the page in Settings with features that are still being tried out
+msgid "Experimental"
+msgstr "Experimental"
+
+msgid "Watchface"
+msgstr "Mostrador"
+
+#. The watchface of a mode, when it has none of its own
+msgid "Same as Normal"
+msgstr "Como Normal"
+
+msgid "When Asleep"
+msgstr "Ao dormir"
+
+msgid "When Awake"
+msgstr "Ao acordar"
+
+msgid "Auto Dismiss"
+msgstr "Fechar sozinho"
+
+msgid "Turn on"
+msgstr "Ativar"
+
+msgid "Turn off"
+msgstr "Desativar"
+
+msgid "While it is on"
+msgstr "Durante o modo"
+
+#. Settings page with the Normal, Quiet, Theater and Sleep modes
+msgid "Modes"
+msgstr "Modos"
+
+msgid "Raise is off"
+msgstr "Erguer desligado"
+
+msgid "Raised"
+msgstr "Erguido"
+
+msgid "Facing down"
+msgstr "Virado p/ baixo"
+
+msgid "Too flat"
+msgstr "Muito plano"
+
+msgid "Too sideways"
+msgstr "Muito de lado"
+
+msgid "Raised, no light"
+msgstr "Erguido, sem luz"
+
+msgid "Lower first"
+msgstr "Abaixe antes"
+
+msgid "In position"
+msgstr "Em posição"
+
+msgid "Tilt"
+msgstr "Inclinação"
+
+msgid "Side"
+msgstr "Lado"
+
+msgid "Speed"
+msgstr "Velocidade"
+
+msgid "Force"
+msgstr "Força"
+
+msgid "Change"
+msgstr "Variação"
+
+msgid "Moves / Raises / Shakes"
+msgstr "Mov. / Erguidas / Sacudidas"
+
+msgid "Least Tilt"
+msgstr "Inclinação mín."
+
+msgid "Most Side Tilt"
+msgstr "Lado máx."
+
+msgid "Movement Trigger"
+msgstr "Limiar de movimento"
+
+msgid "Shake Trigger"
+msgstr "Limiar de sacudida"
+
+msgid "Reset Raise"
+msgstr "Redefinir"
+
+msgid "15 Minutes"
+msgstr "15 minutos"
+
+msgid "Auto Lock"
+msgstr "Bloqueio auto"
+
+msgid "Less Likely"
+msgstr "Menos vezes"
+
+msgid "Sleep Auto Lock"
+msgstr "Bloqueio no sono"
+
+msgid "Passcode"
+msgstr "Código"
+
+msgid "Set"
+msgstr "Definido"
+
+msgid "Not set"
+msgstr "Não definido"
+
+msgid "Lock now"
+msgstr "Bloquear agora"
+
+msgid "Set a passcode first"
+msgstr "Crie um código antes"
+
+#. Shown in Quick Launch Settings as the title of the double tap up button option.
+msgid "Double Tap Up"
+msgstr "Toque duplo acima"
+
+#. Shown in Quick Launch Settings as the title of the double tap center button option.
+msgid "Double Tap Center"
+msgstr "Toque duplo centro"
+
+#. Shown in Quick Launch Settings as the title of the double tap down button option.
+msgid "Double Tap Down"
+msgstr "Toque duplo abaixo"
+
+#. Shown in Quick Launch Settings as the title of the double tap back button option.
+msgid "Double Tap Back"
+msgstr "Toque duplo voltar"
+
+#. Shown in Quick Launch Settings as the title of the option to double tap back in every app.
+msgid "Double Back in Apps"
+msgstr "Voltar duplo em apps"
+
+msgid "Menu Separator"
+msgstr "Separador do menu"
+
+msgid "Rounded"
+msgstr "Arredondado"
+
+msgid "Straight"
+msgstr "Reto"
+
+msgid "Resting"
+msgstr "Em repouso"
+
+#, c-format
+msgid "after %u.%u s"
+msgstr "após %u,%u s"
+
+#. In place of the picture of a watchface
+msgid "No preview"
+msgstr "Sem prévia"
+
+msgid "Red"
+msgstr "Vermelho"
+
+msgid "Orange"
+msgstr "Laranja"
+
+msgid "Yellow"
+msgstr "Amarelo"
+
+msgid "Green"
+msgstr "Verde"
+
+msgid "Cyan"
+msgstr "Ciano"
+
+msgid "Purple"
+msgstr "Roxo"
+
+msgid "Magenta"
+msgstr "Magenta"
+
+msgid "Pink"
+msgstr "Rosa"
+
+msgid "Bright"
+msgstr "Claro"
+
+msgid "Standard"
+msgstr "Padrão"
+
+msgid "Dim"
+msgstr "Escuro"
+
+msgid "Advanced"
+msgstr "Avançado"
+
+msgid "Schedule"
+msgstr "Horário"
+
+msgid "Touch"
+msgstr "Toque"
+
+#. Shown in Quick Launch Settings as the title of the list of apps.
+#. / Title of the Quick Launch menu listing the installed apps.
+msgid "Apps"
+msgstr "Apps"
+
+msgid "Volume"
+msgstr "Volume"

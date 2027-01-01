@@ -1,0 +1,682 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+msgid ""
+msgstr ""
+"Project-Id-Version: 1\n"
+"Language: nl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Name: Nederlands (extra)\n"
+
+#. Button for a user who did not get up yet
+msgid "Still in bed"
+msgstr "Nog in bed"
+
+msgid "In bed"
+msgstr "In bed"
+
+#. Title of the screen shown when a sleep ends during the night
+msgid "Good night"
+msgstr "Goedenacht"
+
+#. Title of the screen shown when a sleep ends in the morning
+msgid "Good morning"
+msgstr "Goedemorgen"
+
+#. Title of the screen shown when a sleep ends in the afternoon
+msgid "Good afternoon"
+msgstr "Goedemiddag"
+
+#. Title of the screen shown when a sleep ends in the evening
+msgid "Good evening"
+msgstr "Goedenavond"
+
+#. Lowest and highest temperature of the day, e.g. 12° / 21°
+#, c-format
+msgid "%i° / %i°"
+msgstr "%i° / %i°"
+
+#. How long the user slept, e.g. Slept 7h 42m
+#, c-format
+msgid "Slept %s"
+msgstr "%s geslapen"
+
+msgid "Unlock for details"
+msgstr "Details bekijken"
+
+msgid "Unlock to display notification"
+msgstr "Ontgrendel om de melding te zien"
+
+msgid "Notification"
+msgstr "Melding"
+
+msgid "Notifications closed"
+msgstr "Meldingen gesloten"
+
+msgid "Notification closed"
+msgstr "Melding gesloten"
+
+msgid "by wrist flick"
+msgstr "met een polsbeweging"
+
+msgid "Call silenced"
+msgstr "Oproep gedempt"
+
+msgid "Call closed"
+msgstr "Oproep gesloten"
+
+msgid "Reply"
+msgstr "Antwoorden"
+
+msgid "Keyboard"
+msgstr "Toetsenbord"
+
+msgid "Default"
+msgstr "Standaard"
+
+msgid "Light Blue"
+msgstr "Lichtblauw"
+
+msgid "Periwinkle"
+msgstr "Maagdenpalm"
+
+#. A duration in hours and minutes, e.g. 7h 30m
+#, c-format
+msgid "%dh %dm"
+msgstr "%du %dm"
+
+#. A duration in minutes, e.g. 30m
+#, c-format
+msgid "%dm"
+msgstr "%dm"
+
+msgid "Alphabetical"
+msgstr "Alfabetisch"
+
+msgid "Keyboard layout"
+msgstr "Toetsindeling"
+
+msgid "Phone needed"
+msgstr "Telefoon nodig"
+
+msgid "No input available"
+msgstr "Geen invoer mogelijk"
+
+msgid "All modes"
+msgstr "Alle modi"
+
+#, c-format
+msgid "Only %s"
+msgstr "Alleen %s"
+
+msgid "Set watchface for"
+msgstr "Wijzerplaat voor"
+
+msgid "Generating previews"
+msgstr "Voorbeelden maken"
+
+msgid "Please wait"
+msgstr "Even geduld"
+
+msgid "As Normal"
+msgstr "Als Normaal"
+
+msgid "Ratio"
+msgstr "Verhouding"
+
+msgid "Cap"
+msgstr "Limiet"
+
+msgid "Add a level"
+msgstr "Niveau toevoegen"
+
+msgid "Brightness"
+msgstr "Helderheid"
+
+msgid "Save"
+msgstr "Bewaren"
+
+msgid "Discard"
+msgstr "Negeren"
+
+msgid "Save the curve?"
+msgstr "Curve bewaren?"
+
+msgid "Save curve"
+msgstr "Curve bewaren"
+
+msgid "Custom curve"
+msgstr "Eigen curve"
+
+msgid "Maximum"
+msgstr "Maximum"
+
+msgid "Edit custom"
+msgstr "Eigen wijzigen"
+
+msgid "Auto curve"
+msgstr "Auto-curve"
+
+msgid "No, keep it on"
+msgstr "Nee, aan laten"
+
+msgid "Yes, turn it off"
+msgstr "Ja, uitzetten"
+
+msgid "Turn off backlight?"
+msgstr "Licht uitzetten?"
+
+msgid "Auto: On"
+msgstr "Auto: aan"
+
+msgid "Auto: Off"
+msgstr "Auto: uit"
+
+msgid "Measuring"
+msgstr "Meten"
+
+msgid "Add"
+msgstr "Toevoegen"
+
+#, c-format
+msgid "Max %u%%"
+msgstr "Max. %u%%"
+
+#, c-format
+msgid "%u%% (max %u%%)"
+msgstr "%u%% (max. %u%%)"
+
+msgid "Lock"
+msgstr "Slot"
+
+msgid "No code"
+msgstr "Geen code"
+
+msgid "Low power"
+msgstr "Spaarstand"
+
+msgid "Power"
+msgstr "Energie"
+
+msgid "Screen"
+msgstr "Scherm"
+
+msgid "Noise"
+msgstr "Geluid"
+
+msgid "Low power mode disabled"
+msgstr "Spaarstand uit"
+
+msgid "Low power mode enabled"
+msgstr "Spaarstand aan"
+
+msgid "Touch will be off outside of control center."
+msgstr "Aanraken staat uit buiten het bedieningspaneel."
+
+msgid "Keep it on"
+msgstr "Aan laten"
+
+msgid "Turn it off"
+msgstr "Uitzetten"
+
+msgid "Turn off low power?"
+msgstr "Spaarstand uit?"
+
+msgid "Restart"
+msgstr "Herstarten"
+
+msgid "Shut down"
+msgstr "Uitschakelen"
+
+msgid "Control Center"
+msgstr "Bedieningspaneel"
+
+#. How long it took to fall asleep, e.g. ASLEEP IN 12M
+#, c-format
+msgid "ASLEEP IN %s"
+msgstr "IN SLAAP IN %s"
+
+#, c-format
+msgid "%u app"
+msgstr "%u app"
+
+#, c-format
+msgid "%u apps"
+msgstr "%u apps"
+
+msgid "Custom order"
+msgstr "Eigen volgorde"
+
+msgid "Alphabetical order"
+msgstr "Alfabetisch"
+
+msgid "Recently opened"
+msgstr "Recent geopend"
+
+msgid "Folder name"
+msgstr "Mapnaam"
+
+#, c-format
+msgid "Folder %u"
+msgstr "Map %u"
+
+msgid "Folder color"
+msgstr "Mapkleur"
+
+msgid "Move folder"
+msgstr "Map verplaatsen"
+
+msgid "Move app"
+msgstr "App verplaatsen"
+
+msgid "Move to folder"
+msgstr "Naar map"
+
+msgid "Remove from folder"
+msgstr "Uit map halen"
+
+msgid "New folder"
+msgstr "Nieuwe map"
+
+msgid "Rename folder"
+msgstr "Naam wijzigen"
+
+msgid "Change watchface"
+msgstr "Wijzig wijzerplaat"
+
+msgid "Remove from recent apps"
+msgstr "Uit recente apps"
+
+msgid "App Launcher"
+msgstr "App-starter"
+
+msgid "Recently opened apps will display here"
+msgstr "Recent geopende apps komen hier"
+
+msgid "Enter passcode"
+msgstr "Voer code in"
+
+msgid "Confirm code"
+msgstr "Bevestig code"
+
+msgid "Set passcode"
+msgstr "Nieuwe code"
+
+msgid "Wrong passcode"
+msgstr "Onjuiste code"
+
+#, c-format
+msgid "Try again in %lus"
+msgstr "Opnieuw over %lu s"
+
+msgid "Not the same"
+msgstr "Niet gelijk"
+
+msgid "Turn light on for"
+msgstr "Licht aan bij"
+
+msgid "Vibrate for"
+msgstr "Trillen bij"
+
+msgid "Sound for"
+msgstr "Geluid bij"
+
+msgid "Auto"
+msgstr "Auto"
+
+msgid "Not used"
+msgstr "Ongebruikt"
+
+msgid "Wrist raise"
+msgstr "Pols heffen"
+
+msgid "Shake"
+msgstr "Schudden"
+
+msgid "Light timeout"
+msgstr "Lichtduur"
+
+msgid "Dark mode"
+msgstr "Donkere modus"
+
+msgid "Hours"
+msgstr "Uren"
+
+msgid "Calls"
+msgstr "Oproepen"
+
+msgid "Battery"
+msgstr "Batterij"
+
+msgid "Vibration"
+msgstr "Trillen"
+
+msgid "Some settings are overridden in low power mode"
+msgstr "Spaarstand past enkele instellingen aan"
+
+msgid "Paused"
+msgstr "Gepauzeerd"
+
+msgid "Normal"
+msgstr "Normaal"
+
+msgid "Quiet"
+msgstr "Stil"
+
+msgid "Theater"
+msgstr "Film"
+
+msgid "Sleep"
+msgstr "Slaap"
+
+#. Quick Launch action that opens the last used app.
+msgid "Last App"
+msgstr "Laatste app"
+
+msgid "Raise"
+msgstr "Heffen"
+
+msgid "WAKE GESTURE"
+msgstr "WEKGEBAAR"
+
+msgid "Wake Gesture"
+msgstr "Wekgebaar"
+
+msgid "AUTO"
+msgstr "AUTO"
+
+msgid "Maximum Works As"
+msgstr "Maximum werkt als"
+
+msgid "Auto timeout"
+msgstr "Auto-duur"
+
+msgid "KEYBOARD"
+msgstr "TOETSENBORD"
+
+msgid "RECENT APPS"
+msgstr "RECENTE APPS"
+
+msgid "Recent Apps"
+msgstr "Recente apps"
+
+msgid "List"
+msgstr "Lijst"
+
+msgid "Small Preview"
+msgstr "Klein voorbeeld"
+
+msgid "Full Screen"
+msgstr "Volledig scherm"
+
+msgid "WATCHFACE MENU"
+msgstr "WIJZERPLAATMENU"
+
+#. Settings item: how the menu that changes the watchface shows them
+msgid "Watchface Menu"
+msgstr "Wijzerplaatmenu"
+
+msgid "Motion Test"
+msgstr "Bewegingstest"
+
+msgid "Hand Cover"
+msgstr "Hand op scherm"
+
+msgid "Go to Watchface"
+msgstr "Naar wijzerplaat"
+
+msgid "Light Off"
+msgstr "Licht uit"
+
+#. Offer the keyboard when an app asks for dictation
+msgid "Keyboard in Apps"
+msgstr "Toetsenbord in apps"
+
+msgid "1 Second"
+msgstr "1 seconde"
+
+msgid "2 Seconds"
+msgstr "2 seconden"
+
+msgid "10 Seconds"
+msgstr "10 seconden"
+
+msgid "20 Seconds"
+msgstr "20 seconden"
+
+#. Title of the list of refresh speeds, short to fit a round screen
+msgid "Idle Refresh"
+msgstr "Tempo in rust"
+
+#. Settings item: how often a watchface with seconds refreshes while nobody looks at it
+msgid "Idle Watchface Refresh"
+msgstr "Wijzerplaat in rust"
+
+#. Settings item: a quick turn of the wrist closes a notification or silences a call
+msgid "Flick to Dismiss"
+msgstr "Sluit met polsdraai"
+
+#. Settings item: a screen shows how the user slept once they wake up
+msgid "Morning Screen"
+msgstr "Ochtendscherm"
+
+msgid "Finer Brightness"
+msgstr "Fijnere helderheid"
+
+msgid "Low Brightness"
+msgstr "Lage helderheid"
+
+#. Settings item: the backlight fades between two levels, instead of changing at once
+msgid "Smooth Brightness"
+msgstr "Vloeiende helderheid"
+
+msgid "Touch Test"
+msgstr "Aanraaktest"
+
+#. Title of the page in Settings with features that are still being tried out
+msgid "Experimental"
+msgstr "Experimenteel"
+
+msgid "Watchface"
+msgstr "Wijzerplaat"
+
+#. The watchface of a mode, when it has none of its own
+msgid "Same as Normal"
+msgstr "Als Normaal"
+
+msgid "When Asleep"
+msgstr "Bij inslapen"
+
+msgid "When Awake"
+msgstr "Bij ontwaken"
+
+msgid "Auto Dismiss"
+msgstr "Automatisch sluiten"
+
+msgid "Turn on"
+msgstr "Inschakelen"
+
+msgid "Turn off"
+msgstr "Uitschakelen"
+
+msgid "While it is on"
+msgstr "Tijdens de modus"
+
+#. Settings page with the Normal, Quiet, Theater and Sleep modes
+msgid "Modes"
+msgstr "Modi"
+
+msgid "Raise is off"
+msgstr "Heffen staat uit"
+
+msgid "Raised"
+msgstr "Geheven"
+
+msgid "Facing down"
+msgstr "Naar beneden"
+
+msgid "Too flat"
+msgstr "Te vlak"
+
+msgid "Too sideways"
+msgstr "Te schuin"
+
+msgid "Raised, no light"
+msgstr "Geheven, geen licht"
+
+msgid "Lower first"
+msgstr "Eerst zakken"
+
+msgid "In position"
+msgstr "In positie"
+
+msgid "Tilt"
+msgstr "Kanteling"
+
+msgid "Side"
+msgstr "Zijkant"
+
+msgid "Speed"
+msgstr "Snelheid"
+
+msgid "Force"
+msgstr "Kracht"
+
+msgid "Change"
+msgstr "Verandering"
+
+msgid "Moves / Raises / Shakes"
+msgstr "Beweg. / Heffen / Schudden"
+
+msgid "Least Tilt"
+msgstr "Min. kanteling"
+
+msgid "Most Side Tilt"
+msgstr "Max. zijkanteling"
+
+msgid "Movement Trigger"
+msgstr "Bewegingsdrempel"
+
+msgid "Shake Trigger"
+msgstr "Schuddrempel"
+
+msgid "Reset Raise"
+msgstr "Herstellen"
+
+msgid "15 Minutes"
+msgstr "15 minuten"
+
+msgid "Auto Lock"
+msgstr "Autoslot"
+
+msgid "Less Likely"
+msgstr "Minder vaak"
+
+msgid "Sleep Auto Lock"
+msgstr "Slot tijdens slaap"
+
+msgid "Passcode"
+msgstr "Toegangscode"
+
+msgid "Set"
+msgstr "Ingesteld"
+
+msgid "Not set"
+msgstr "Niet ingesteld"
+
+msgid "Lock now"
+msgstr "Nu vergrendelen"
+
+msgid "Set a passcode first"
+msgstr "Stel eerst een code in"
+
+#. Shown in Quick Launch Settings as the title of the double tap up button option.
+msgid "Double Tap Up"
+msgstr "Dubbeltik omhoog"
+
+#. Shown in Quick Launch Settings as the title of the double tap center button option.
+msgid "Double Tap Center"
+msgstr "Dubbeltik midden"
+
+#. Shown in Quick Launch Settings as the title of the double tap down button option.
+msgid "Double Tap Down"
+msgstr "Dubbeltik omlaag"
+
+#. Shown in Quick Launch Settings as the title of the double tap back button option.
+msgid "Double Tap Back"
+msgstr "Dubbeltik terug"
+
+#. Shown in Quick Launch Settings as the title of the option to double tap back in every app.
+msgid "Double Back in Apps"
+msgstr "Dubbel Terug in apps"
+
+msgid "Menu Separator"
+msgstr "Menuscheiding"
+
+msgid "Rounded"
+msgstr "Afgerond"
+
+msgid "Straight"
+msgstr "Recht"
+
+msgid "Resting"
+msgstr "In rust"
+
+#, c-format
+msgid "after %u.%u s"
+msgstr "na %u,%u s"
+
+#. In place of the picture of a watchface
+msgid "No preview"
+msgstr "Geen voorbeeld"
+
+msgid "Red"
+msgstr "Rood"
+
+msgid "Orange"
+msgstr "Oranje"
+
+msgid "Yellow"
+msgstr "Geel"
+
+msgid "Green"
+msgstr "Groen"
+
+msgid "Cyan"
+msgstr "Cyaan"
+
+msgid "Purple"
+msgstr "Paars"
+
+msgid "Magenta"
+msgstr "Magenta"
+
+msgid "Pink"
+msgstr "Roze"
+
+msgid "Bright"
+msgstr "Helder"
+
+msgid "Standard"
+msgstr "Standaard"
+
+msgid "Dim"
+msgstr "Gedimd"
+
+msgid "Advanced"
+msgstr "Geavanceerd"
+
+msgid "Schedule"
+msgstr "Schema"
+
+msgid "Touch"
+msgstr "Aanraking"
+
+#. Shown in Quick Launch Settings as the title of the list of apps.
+#. / Title of the Quick Launch menu listing the installed apps.
+msgid "Apps"
+msgstr "Apps"
+
+msgid "Volume"
+msgstr "Volume"

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <pbl/i18n/i18n.h>
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
 
@@ -165,11 +166,12 @@ static void prv_draw_digits(GContext *ctx, const LockAppData *data) {
 static void prv_update_proc(Layer *layer, GContext *ctx) {
   const LockAppData *data = app_state_get_user_data();
   // A message takes the place of the title until the next digit
-  const char *title = "Enter passcode";
+  const char *title = pbl_i18n_get("Enter passcode", data);
   if (data->message[0] != '\0') {
     title = data->message;
   } else if (data->mode == LockModeSetup) {
-    title = data->have_first ? "Confirm code" : "Set passcode";
+    title =
+        data->have_first ? pbl_i18n_get("Confirm code", data) : pbl_i18n_get("Set passcode", data);
   }
   const GRect box = popup_frame_get_box(&data->frame);
   graphics_context_set_text_color(
@@ -249,12 +251,12 @@ static void prv_submit_unlock(LockAppData *data) {
       prv_finish(data);
       return;
     case LockAttemptWrong:
-      prv_set_message(data, "Wrong passcode");
+      prv_set_message(data, pbl_i18n_get("Wrong passcode", data));
       prv_refuse(data);
       return;
     case LockAttemptLockedOut: {
       char text[40];
-      snprintf(text, sizeof(text), "Try again in %lus",
+      snprintf(text, sizeof(text), pbl_i18n_get("Try again in %lus", data),
                (unsigned long)lock_service_retry_after_s());
       prv_set_message(data, text);
       prv_refuse(data);
@@ -281,7 +283,7 @@ static void prv_submit_setup(LockAppData *data) {
   // Not the same PIN, or saving failed: start again.
   data->have_first = false;
   pin_entry_reset(&data->entry);
-  prv_set_message(data, "Not the same");
+  prv_set_message(data, pbl_i18n_get("Not the same", data));
   prv_refuse(data);
 }
 
@@ -389,6 +391,7 @@ static void handle_deinit(void) {
   prv_cancel_timer(&data->flash_timer);
   tap_area_deinit(&data->tap_area);
   popup_frame_deinit(&data->frame);
+  pbl_i18n_free_all(data);
   app_free(data);
 }
 

@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <pbl/i18n/i18n.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/compiler.h>
 #include <pbl/util/struct.h>
@@ -84,6 +85,9 @@ static LauncherAppGlance *prv_label_create(const char *title, const char *subtit
 LauncherAppGlance *launcher_app_glance_folder_create(const char *name, uint16_t num_apps,
                                                      int16_t round_inset) {
   char subtitle[APP_NAME_SIZE_BYTES];
-  snprintf(subtitle, sizeof(subtitle), "%u %s", (unsigned)num_apps, num_apps == 1 ? "app" : "apps");
+  char format[24];
+  pbl_i18n_get_with_buffer(num_apps == 1 ? pbl_i18n_noop("%u app") : pbl_i18n_noop("%u apps"),
+                           format, sizeof(format));
+  snprintf(subtitle, sizeof(subtitle), format, (unsigned)num_apps);
   return prv_label_create(name, subtitle, folder_icon_create(), round_inset);
 }

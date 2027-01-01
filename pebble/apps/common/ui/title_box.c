@@ -1,8 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <string.h>
-
+#include <pbl/i18n/i18n.h>
 #include <pbl/kernel/compiler.h>
 #include <pbl/util/math.h>
 
@@ -45,18 +44,20 @@ static int16_t prv_draw_text(GContext *ctx, const char *text, const char *font_k
 
 static void prv_update_proc(Layer *layer, GContext *ctx) {
   TitleBox *title_box = (TitleBox *)layer;
+  const char *title_text = pbl_i18n_get(title_box->title, title_box);
+  const char *text = title_box->text ? pbl_i18n_get(title_box->text, title_box) : nullptr;
   const GSize size = layer->bounds.size;
   int16_t w = TEXT_BOX_W;
   int16_t h = BOX_H;
   int16_t text_h = 0;
-  if (title_box->text) {
+  if (text) {
     // A fixed width, that the text wraps in
-    text_h = prv_draw_text(ctx, title_box->text, FONT_KEY_GOTHIC_18,
+    text_h = prv_draw_text(ctx, text, FONT_KEY_GOTHIC_18,
                            GRect(0, 0, TEXT_BOX_W - 2 * PADDING_X, size.h), false /* draw */);
     h += text_h + PADDING_BOTTOM;
   } else {
     const GSize title = graphics_text_layout_get_max_used_size(
-        ctx, title_box->title, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+        ctx, title_text, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
         GRect(0, 0, size.w, TEXT_H), GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
         nullptr);
     w = title.w + 2 * (PADDING_X + 2 * BORDER_W);
@@ -72,11 +73,11 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   prv_fill(ctx, &box, 2 * BORDER_W, background);
   graphics_context_set_text_color(ctx, foreground);
   const int16_t top = box.origin.y + 2 * BORDER_W - 1;
-  prv_draw_text(ctx, title_box->title, FONT_KEY_GOTHIC_18_BOLD,
+  prv_draw_text(ctx, title_text, FONT_KEY_GOTHIC_18_BOLD,
                 GRect(box.origin.x, top, box.size.w, TEXT_H), true /* draw */);
-  if (title_box->text) {
+  if (text) {
     prv_draw_text(
-        ctx, title_box->text, FONT_KEY_GOTHIC_18,
+        ctx, text, FONT_KEY_GOTHIC_18,
         GRect(box.origin.x + PADDING_X, top + TEXT_H - 2, box.size.w - 2 * PADDING_X, text_h + 4),
         true /* draw */);
   }
@@ -107,7 +108,7 @@ void title_box_init(TitleBox *box, Layer *root) {
 }
 
 static uint32_t prv_get_show_ms(const char *title, const char *text) {
-  const size_t length = strlen(title) + (text ? strlen(text) : 0);
+  const size_t length = pbl_i18n_get_length(title) + (text ? pbl_i18n_get_length(text) : 0);
   return PBL_CLAMP(NOTICE_MS + length * READ_CHAR_MS, MIN_SHOW_MS, MAX_SHOW_MS);
 }
 
@@ -140,5 +141,6 @@ void title_box_deinit(TitleBox *box) {
     app_timer_cancel(box->timer);
     box->timer = nullptr;
   }
+  pbl_i18n_free_all(box);
   layer_deinit(&box->layer);
 }

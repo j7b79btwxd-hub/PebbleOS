@@ -4,8 +4,8 @@
 #include "../settings/system.h"
 
 #include <stdio.h>
-#include <string.h>
 
+#include <pbl/i18n/i18n.h>
 #include <pbl/kernel/reboot.h>
 #include <pbl/util/size.h>
 #include <pbl/util/trig.h>
@@ -182,7 +182,8 @@ static void prv_draw_sleep(GContext *ctx, GPoint c, GColor background) {
 
 static void prv_draw_label(GContext *ctx, const char *text, GRect tile, GColor color) {
   graphics_context_set_text_color(ctx, color);
-  graphics_draw_text(ctx, text, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+  graphics_draw_text(ctx, pbl_i18n_get(text, app_state_get_user_data()),
+                     fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                      GRect(tile.origin.x, tile.origin.y + tile.size.h - 23, tile.size.w, 18),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
 }
@@ -200,29 +201,29 @@ static void prv_draw_tile(GContext *ctx, const ControlCenterData *data, Tile til
 
   const GPoint center = prv_icon_center(rect);
   GColor color = active ? GColorBlack : GColorWhite;
-  char label[16] = "";
+  const char *label = "";
   switch (tile) {
     case TileLock:
       // Nothing to lock with before a passcode is set
       color = lock_service_is_pin_set() ? GColorWhite : GColorLightGray;
       prv_set_icon_color(ctx, color);
       prv_draw_lock(ctx, center, background);
-      strcpy(label, lock_service_is_pin_set() ? "Lock" : "No code");
+      label = lock_service_is_pin_set() ? pbl_i18n_noop("Lock") : pbl_i18n_noop("No code");
       break;
     case TilePower:
       prv_set_icon_color(ctx, color);
       prv_draw_power(ctx, center, background);
-      strcpy(label, active ? "Low power" : "Power");
+      label = active ? pbl_i18n_noop("Low power") : pbl_i18n_noop("Power");
       break;
     case TileScreen:
       prv_set_icon_color(ctx, color);
       mode_settings_draw_screen_icon(ctx, center);
-      strcpy(label, "Screen");
+      label = pbl_i18n_noop("Screen");
       break;
     case TileNoise:
       prv_set_icon_color(ctx, color);
       mode_settings_draw_noise_icon(ctx, center);
-      strcpy(label, "Noise");
+      label = pbl_i18n_noop("Noise");
       break;
     default:
       break;
@@ -265,7 +266,9 @@ static void prv_draw_modes(GContext *ctx, const ControlCenterData *data) {
         prv_draw_bell(ctx, center);
         break;
     }
-    prv_draw_label(ctx, mode_settings_get_mode_name(s_modes[i]), rect, color);
+    // Longer translations may use the space between two names
+    const GRect label = grect_inset(rect, GEdgeInsets(0, -2));
+    prv_draw_label(ctx, mode_settings_get_mode_name(s_modes[i]), label, color);
   }
 }
 
@@ -331,21 +334,21 @@ static void prv_toggle_low_power(void) {
   data->picked = false;
   layer_mark_dirty(&data->layer);
   if (!on) {
-    title_box_show(&data->box, "Low power mode disabled", nullptr);
+    title_box_show(&data->box, pbl_i18n_noop("Low power mode disabled"), nullptr);
     return;
   }
 #ifdef CONFIG_TOUCH
   if (device_mode_get_setting(device_mode_get(), ModeSettingTouch)) {
-    title_box_show(&data->box, "Low power mode enabled",
-                   "Touch will be off outside of control center.");
+    title_box_show(&data->box, pbl_i18n_noop("Low power mode enabled"),
+                   pbl_i18n_noop("Touch will be off outside of control center."));
     return;
   }
 #endif
-  title_box_show(&data->box, "Low power mode enabled", nullptr);
+  title_box_show(&data->box, pbl_i18n_noop("Low power mode enabled"), nullptr);
 }
 
 static const char *prv_question_label(uint16_t index, [[maybe_unused]] void *context) {
-  return (index == 0) ? "Keep it on" : "Turn it off";
+  return (index == 0) ? pbl_i18n_noop("Keep it on") : pbl_i18n_noop("Turn it off");
 }
 
 static void prv_leave_later([[maybe_unused]] void *context) {
@@ -403,7 +406,7 @@ static bool prv_ask_low_power(ControlCenterData *data, void (*leave)(void)) {
     .can_close = prv_question_can_close,
   };
   data->leave = leave;
-  popup_menu_push("Turn off low power?", nullptr, 2, &s_config, data);
+  popup_menu_push(pbl_i18n_noop("Turn off low power?"), nullptr, 2, &s_config, data);
   return true;
 }
 
@@ -420,11 +423,11 @@ typedef enum {
 static const char *prv_power_label(uint16_t index, [[maybe_unused]] void *context) {
   switch (index) {
     case PowerItemLowPower:
-      return "Low power";
+      return pbl_i18n_noop("Low power");
     case PowerItemRestart:
-      return "Restart";
+      return pbl_i18n_noop("Restart");
     default:
-      return "Shut down";
+      return pbl_i18n_noop("Shut down");
   }
 }
 
@@ -432,7 +435,7 @@ static const char *prv_power_value(uint16_t index, [[maybe_unused]] void *contex
   if (index != PowerItemLowPower) {
     return "";
   }
-  return device_mode_is_low_power() ? "On" : "Off";
+  return device_mode_is_low_power() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
 }
 
 static const char *prv_power_header(uint16_t index, [[maybe_unused]] void *context) {
@@ -477,8 +480,8 @@ static void prv_open_power(void) {
     .get_size = prv_power_icon_get_size,
     .draw_processed = prv_power_icon_draw,
   };
-  popup_menu_push("Power", kino_reel_custom_create(&s_icon_impl, nullptr), PowerItemCount,
-                  &s_config, nullptr);
+  popup_menu_push(pbl_i18n_noop("Power"), kino_reel_custom_create(&s_icon_impl, nullptr),
+                  PowerItemCount, &s_config, nullptr);
 }
 
 /////////////////////
@@ -686,6 +689,7 @@ static void prv_deinit(void) {
   tick_timer_service_unsubscribe();
   tap_area_deinit(&data->tap_area);
   title_box_deinit(&data->box);
+  pbl_i18n_free_all(data);
   app_free(data);
 }
 
@@ -706,7 +710,7 @@ static const PebbleProcessMdSystem s_control_center_md = {
             {0x5a, 0x9c, 0x3e, 0x71, 0x2d, 0x8b, 0x4f, 0x04, 0x9c, 0x6a, 0x0e, 0x7b, 0x1d, 0x2f,
              0x8a, 0x35},
       },
-  .name = "Control Center",
+  .name = pbl_i18n_noop("Control Center"),
   .run_level = ProcessAppRunLevelNormal,
 };
 

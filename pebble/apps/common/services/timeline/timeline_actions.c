@@ -909,6 +909,7 @@ static void prv_keyboard_reply_closed(void *context) {
     }
   }
   timeline_item_destroy(reply->item);
+  pbl_i18n_free_all(reply);
   applib_free(reply);
 }
 
@@ -929,9 +930,9 @@ static void prv_start_keyboard_reply(ActionMenu *action_menu, const ActionMenuIt
     .action = &item_copy->action_group.actions[action - pin->action_group.actions],
   };
   // Like dictation, new notifications do not cover it
-  if (!text_entry_push_message(window_manager_get_window_stack(ModalPriorityVoice), "Reply",
-                               KEYBOARD_REPLY_SIZE, prv_keyboard_reply_done,
-                               prv_keyboard_reply_closed, reply)) {
+  if (!text_entry_push_message(window_manager_get_window_stack(ModalPriorityVoice),
+                               pbl_i18n_get("Reply", reply), KEYBOARD_REPLY_SIZE,
+                               prv_keyboard_reply_done, prv_keyboard_reply_closed, reply)) {
     goto fail;
   }
   timeline_action_menu->keyboard_reply = reply;
@@ -941,6 +942,7 @@ static void prv_start_keyboard_reply(ActionMenu *action_menu, const ActionMenuIt
 fail:
   PBL_LOG_ERR("No memory for the keyboard");
   timeline_item_destroy(item_copy);
+  pbl_i18n_free_all(reply);
   applib_free(reply);
 }
 

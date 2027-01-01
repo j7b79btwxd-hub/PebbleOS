@@ -534,10 +534,10 @@ static void prv_wrist_flick_handler(void) {
   }
   if (s_phone_ui_data->ringing) {
     prv_stop_ringing();
-    info_popup_show("Call silenced", "by wrist flick");
+    info_popup_show(pbl_i18n_noop("Call silenced"), pbl_i18n_noop("by wrist flick"));
   } else {
     prv_window_pop();
-    info_popup_show("Call closed", "by wrist flick");
+    info_popup_show(pbl_i18n_noop("Call closed"), pbl_i18n_noop("by wrist flick"));
   }
   vibes_play_effect(VibeEffect_Click);
 }

@@ -21,6 +21,7 @@ typedef struct TitleBox {
 //! Add the box on top of the layers of a window, hidden
 void title_box_init(TitleBox *box, Layer *root);
 
+//! The box translates the texts.
 //! @param title Has to stay valid
 //! @param text Below the title, may be NULL. Has to stay valid.
 void title_box_show(TitleBox *box, const char *title, const char *text);

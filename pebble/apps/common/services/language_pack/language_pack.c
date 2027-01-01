@@ -7,6 +7,7 @@
 #include <pbl/fs/fs.h>
 #include <pbl/i18n/i18n.h>
 #include <pbl/logging/logging.h>
+#include <pbl/util/size.h>
 #include <pbl/wire/wire.h>
 
 #include <pebble/core/event_loop.h>
@@ -19,12 +20,15 @@
 
 PBL_LOG_MODULE_DEFINE(service_language_pack, CONFIG_SERVICE_LANGUAGE_PACK_LOG_LEVEL);
 
+static_assert(LANGUAGE_PACK_COUNT - 1 <= PBL_I18N_MAX_FALLBACKS);
+
 PBL_WIRE_CHANNEL_DEFINE(language_pack_chan);
 
 static uint32_t s_resource_id;
 static ResourceCallbackHandle s_watch_handle;
 static ResourceVersion s_version;
 static bool s_translating;
+static uint32_t s_fallbacks_id;
 
 // Pack slot a PutBytes transfer holds open, or LANGUAGE_PACK_COUNT
 static uint8_t s_install_slot = LANGUAGE_PACK_COUNT;
@@ -38,8 +42,40 @@ static int prv_read(void *data, uint32_t offset, void *buf, size_t length) {
   return 0;
 }
 
+static bool prv_is_same_language(const char *locale, const char *other) {
+  // The region does not matter: fr goes with fr_CA
+  const size_t length = strcspn(locale, "_");
+  return length == strcspn(other, "_") && strncmp(locale, other, length) == 0;
+}
+
+//! Other packs of the language in use add what the selected one does not translate.
+static void prv_update_fallbacks(void) {
+  struct pbl_i18n_catalog catalogs[LANGUAGE_PACK_COUNT - 1];
+  size_t count = 0;
+  s_fallbacks_id = 0;
+  for (uint8_t slot = 0; s_translating && slot < LANGUAGE_PACK_COUNT; ++slot) {
+    const uint32_t resource_id =
+        language_pack_resource_id(slot, RESOURCE_ID_STRINGS, RESOURCE_ID_STRINGS);
+    struct pbl_i18n_catalog_info info;
+    if (resource_id == s_resource_id || count == PBL_ARRAY_SIZE(catalogs) ||
+        !language_pack_get_info(slot, &info) ||
+        !prv_is_same_language(info.locale, pbl_i18n_get_locale()) ||
+        !resource_is_valid(SYSTEM_APP, resource_id)) {
+      continue;
+    }
+    catalogs[count++] = (struct pbl_i18n_catalog){
+      .read = prv_read,
+      .data = (void *)(uintptr_t)resource_id,
+      .size = resource_size(SYSTEM_APP, resource_id),
+    };
+    s_fallbacks_id += resource_get_version(SYSTEM_APP, resource_id).crc;
+  }
+  pbl_i18n_set_fallbacks(catalogs, count);
+}
+
 static void prv_unset_catalog(void) {
   pbl_i18n_set_catalog(NULL);
+  s_fallbacks_id = 0;
   s_translating = false;
 }
 
@@ -56,10 +92,11 @@ static void prv_set_catalog(void) {
     .size = resource_size(SYSTEM_APP, s_resource_id),
   };
   s_translating = pbl_i18n_set_catalog(&catalog) == 0;
+  prv_update_fallbacks();
 }
 
 static uint32_t prv_language_id(void) {
-  return s_translating ? s_version.crc : 0;
+  return s_translating ? s_version.crc + s_fallbacks_id : 0;
 }
 
 static void prv_publish_if_changed(uint32_t prev_language_id) {
@@ -69,6 +106,13 @@ static void prv_publish_if_changed(uint32_t prev_language_id) {
   }
 
   pbl_wire_publish(&language_pack_chan, (void *)(uintptr_t)language_id);
+}
+
+//! A pack other than the selected one was installed or removed.
+static void prv_other_pack_changed_cb(void *data) {
+  const uint32_t prev_language_id = prv_language_id();
+  prv_update_fallbacks();
+  prv_publish_if_changed(prev_language_id);
 }
 
 static void prv_resource_changed_handler(void *data) {
@@ -168,6 +212,7 @@ bool language_pack_remove(uint8_t slot) {
     return false;
   }
   prv_deselect_pack(slot);
+  main_work_call(prv_other_pack_changed_cb, NULL);
   return true;
 }
 
@@ -200,6 +245,8 @@ const char *language_pack_install_begin(const char *filename) {
 void language_pack_install_end(bool success) {
   if (success && s_select_on_install) {
     main_work_call(prv_select_installed_pack_cb, NULL);
+  } else if (success && s_install_slot < LANGUAGE_PACK_COUNT) {
+    main_work_call(prv_other_pack_changed_cb, NULL);
   }
   s_select_on_install = false;
   s_install_slot = LANGUAGE_PACK_COUNT;

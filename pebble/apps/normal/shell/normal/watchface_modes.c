@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include <pbl/i18n/i18n.h>
+
 #include <pebble/apps/system/mode_settings.h>
 #include <pebble/core/event_loop.h>
 #include <pebble/core/low_power.h>
@@ -32,11 +34,15 @@ static struct {
 } s_question;
 
 static const char *prv_get_label(uint16_t index, [[maybe_unused]] void *context) {
-  static char s_label[24];
+  static char s_label[40];
   if (index == AnswerAll) {
-    return "All modes";
+    return pbl_i18n_noop("All modes");
   }
-  snprintf(s_label, sizeof(s_label), "Only %s", mode_settings_get_mode_name(s_question.mode));
+  char format[24];
+  char mode[16];
+  pbl_i18n_get_with_buffer("Only %s", format, sizeof(format));
+  pbl_i18n_get_with_buffer(mode_settings_get_mode_name(s_question.mode), mode, sizeof(mode));
+  snprintf(s_label, sizeof(s_label), format, mode);
   return s_label;
 }
 
@@ -65,7 +71,8 @@ static void prv_ask([[maybe_unused]] void *data) {
     return;
   }
   s_question.is_open = true;
-  popup_menu_push_modal("Set watchface for", AnswerCount, &s_config, nullptr, ModalPriorityGeneric);
+  popup_menu_push_modal(pbl_i18n_noop("Set watchface for"), AnswerCount, &s_config, nullptr,
+                        ModalPriorityGeneric);
 }
 
 static bool prv_is_for_one_mode(DeviceMode current) {

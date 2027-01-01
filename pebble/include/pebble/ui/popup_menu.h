@@ -17,9 +17,14 @@ typedef struct PopupNotice {
   const char *text;  //!< up to two lines
 } PopupNotice;
 
+//! The popup translates the texts, so constants only need pbl_i18n_noop().
 typedef struct PopupMenuConfig {
   //! @return The label of an item. It is used right away, so it need not stay valid.
   const char *(*get_label)(uint16_t index, void *context);
+  //! Optional. @return True if the label is a name, e.g. from the user, which is not translated
+  bool (*is_name)(uint16_t index, void *context);
+  //! The title is a name too
+  bool title_is_name;
   //! Optional. @return The value of an item that is a setting, shown next to its label
   const char *(*get_value)(uint16_t index, void *context);
   //! Optional. @return The title of the group that starts with an item, "" for only a line, or NULL
