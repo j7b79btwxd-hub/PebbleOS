@@ -131,6 +131,12 @@ bool shell_prefs_is_keyboard_layout_chosen(void);
 bool shell_prefs_get_keyboard_in_apps(void);
 void shell_prefs_set_keyboard_in_apps(bool enabled);
 
+//! How many recent apps the launcher keeps, 0 for none
+#define RECENT_APPS_COUNT_MAX     8
+#define RECENT_APPS_COUNT_DEFAULT 5
+uint8_t shell_prefs_get_recent_apps_count(void);
+void shell_prefs_set_recent_apps_count(uint8_t count);
+
 //! How the watch locks by itself in Sleep mode. The charger always locks it.
 typedef enum {
   SleepAutoLockNormal,     //!< as in the other modes

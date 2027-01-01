@@ -21,6 +21,7 @@
 #include <pebble/applib/app_message/app_message_internal.h>
 #include <pebble/applib/moddable/moddable_private.h>
 #include <pebble/apps/system/lock_app.h>
+#include <pebble/apps/system_app_ids.h>
 #include <pebble/core/event_loop.h>
 #include <pebble/core/task_init.h>
 #include <pebble/graphics/fonts/fonts.h>
@@ -29,12 +30,15 @@
 #include <pebble/popups/timeline/peek.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_run_state.h>
+#include <pebble/process_management/launch_history.h>
 #include <pebble/process_management/pebble_process_md.h>
+#include <pebble/process_management/recent_apps.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/resource/resource.h>
 #include <pebble/services/app_fetch_endpoint.h>
 #include <pebble/services/app_inbox_service.h>
 #include <pebble/services/app_outbox_service.h>
+#include <pebble/services/compositor/compositor.h>
 #include <pebble/services/compositor/compositor_transitions.h>
 #include <pebble/services/light.h>
 #include <pebble/services/lock.h>
@@ -323,6 +327,8 @@ PBL_ANALYTICS_COLLECTOR_DEFINE(prv_collect_watchface);
 //!     - The app manager was not init,
 //!     - The app's task handle or queue aren't null
 //!     - The app's metadata is null
+static void prv_record_recent_launch(const PebbleProcessMd *app_md, AppLaunchReason reason);
+
 static bool prv_app_start(const PebbleProcessMd *app_md, const void *args,
                           const AppLaunchReason launch_reason) {
   PBL_ASSERT_TASK(PebbleTask_Main);
@@ -684,6 +690,14 @@ static bool prv_app_switch(bool gracefully) {
   // A forced close is a crash unless it was requested
   const bool crashed = !gracefully && !s_app_task_context.kill_requested;
 
+#ifdef CONFIG_SHELL_NORMAL
+  // Keep a small picture of the app for the recent list, before its memory goes away
+  if (!crashed) {
+    const GBitmap app_frame = compositor_get_app_framebuffer_as_bitmap();
+    recent_apps_capture_thumbnail(&app_task_ctx->app_md->uuid, &app_frame);
+  }
+#endif
+
   // Kill the current app
   prv_app_cleanup();
 
@@ -706,6 +720,7 @@ static bool prv_app_switch(bool gracefully) {
   // Launch the new app
   if (prv_app_start(s_next_app.md, s_next_app.common.args, s_next_app.common.reason)) {
     prv_handle_watchface_start(s_app_task_context.install_id, true);
+    prv_record_recent_launch(s_next_app.md, s_next_app.common.reason);
   } else {
     if (s_next_app.md->process_storage != ProcessStorageFlash) {
       pbl_panic("Failed to start system app <%s>!", process_metadata_get_name(s_next_app.md));
@@ -815,6 +830,31 @@ void app_manager_put_launch_app_event(const AppLaunchEventConfig *config) {
 }
 
 // ---------------------------------------------------------------------------------------------
+//! Track user-launched installed apps for the recent list. Watchfaces, Notifications, the lock
+//! screen and system apps (no install ID) are not tracked.
+static void prv_record_recent_launch(const PebbleProcessMd *app_md, AppLaunchReason reason) {
+#ifdef CONFIG_SHELL_NORMAL
+  if (reason != APP_LAUNCH_USER) {
+    return;
+  }
+  const AppInstallId id = app_install_get_id_for_uuid(&app_md->uuid);
+  if (id == INSTALL_ID_INVALID || app_install_is_watchface(id)) {
+    return;
+  }
+  // The launcher and the control center, which are not listed anywhere
+  if (app_md->visibility == ProcessVisibilityHidden ||
+      app_md->visibility == ProcessVisibilityQuickLaunch) {
+    return;
+  }
+  launch_history_record(&app_md->uuid);
+  // Notifications is a panel of the system, like the control center
+  if (id == APP_ID_NOTIFICATIONS) {
+    return;
+  }
+  recent_apps_record_launch(&app_md->uuid);
+#endif
+}
+
 //! Remember a launch that the lock screen takes the place of, if it is one that the user asked for
 static void prv_remember_for_unlock(const AppLaunchConfig *config) {
   switch (config->common.reason) {

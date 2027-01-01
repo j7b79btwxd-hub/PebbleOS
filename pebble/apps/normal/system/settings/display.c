@@ -608,6 +608,27 @@ static void prv_keyboard_menu_push(SettingsDisplayData *data) {
       PBL_ARRAY_SIZE(s_keyboard_labels), true /* icons_enabled */, s_keyboard_labels, data);
 }
 
+// Recent Apps Settings
+/////////////////////////////
+static const char *s_recent_apps_labels[RECENT_APPS_COUNT_MAX + 1] = {
+  pbl_i18n_noop("None"), "1", "2", "3", "4", "5", "6", "7", "8",
+};
+
+static void prv_recent_apps_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  shell_prefs_set_recent_apps_count((uint8_t)selection);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_recent_apps_menu_push(SettingsDisplayData *data) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_recent_apps_menu_select,
+  };
+  const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("RECENT APPS"), pbl_i18n_noop("Recent Apps"));
+  settings_option_menu_push(
+      title, OptionMenuContentType_SingleLine, shell_prefs_get_recent_apps_count(), &callbacks,
+      PBL_ARRAY_SIZE(s_recent_apps_labels), true /* icons_enabled */, s_recent_apps_labels, data);
+}
+
 enum SettingsDisplayItem {
 #ifdef CONFIG_BACKLIGHT
   SettingsDisplayBacklight,
@@ -639,6 +660,7 @@ enum SettingsDisplayItem {
 #ifdef CONFIG_MIC
   SettingsDisplayKeyboardInApps,
 #endif
+  SettingsDisplayRecentApps,
 #ifdef CONFIG_APP_SCALING
   SettingsDisplayLegacyAppMode,
 #endif
@@ -786,6 +808,9 @@ static void prv_display_select_click_cb(SettingsCallbacks *context, uint16_t row
       shell_prefs_set_keyboard_in_apps(!shell_prefs_get_keyboard_in_apps());
       break;
 #endif
+    case SettingsDisplayRecentApps:
+      prv_recent_apps_menu_push((SettingsDisplayData *)context);
+      break;
 #ifdef CONFIG_APP_SCALING
     case SettingsDisplayLegacyAppMode:
       prv_legacy_app_mode_menu_push((SettingsDisplayData *)context);
@@ -889,6 +914,10 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       subtitle = shell_prefs_get_keyboard_in_apps() ? pbl_i18n_noop("On") : pbl_i18n_noop("Off");
       break;
 #endif
+    case SettingsDisplayRecentApps:
+      title = pbl_i18n_noop("Recent Apps");
+      subtitle = s_recent_apps_labels[shell_prefs_get_recent_apps_count()];
+      break;
 #ifdef CONFIG_APP_SCALING
     case SettingsDisplayLegacyAppMode:
       title = pbl_i18n_noop("Legacy Apps");

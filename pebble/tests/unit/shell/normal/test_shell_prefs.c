@@ -572,6 +572,12 @@ PBL_TEST(shell_prefs, simple_flags) {
   shell_prefs_set_keyboard_in_apps(false);
   pbl_test_assert(!shell_prefs_get_keyboard_in_apps());
 
+  pbl_test_assert_eq(shell_prefs_get_recent_apps_count(), RECENT_APPS_COUNT_DEFAULT);
+  shell_prefs_set_recent_apps_count(0);
+  pbl_test_assert_eq(shell_prefs_get_recent_apps_count(), 0);
+  shell_prefs_set_recent_apps_count(RECENT_APPS_COUNT_MAX);
+  pbl_test_assert_eq(shell_prefs_get_recent_apps_count(), RECENT_APPS_COUNT_MAX);
+
   shell_prefs_set_menu_scroll_wrap_around_enable(true);
   pbl_test_assert(shell_prefs_get_menu_scroll_wrap_around_enable());
   const MenuScrollVibeBehavior vibe = MenuScrollVibeOnLocked;

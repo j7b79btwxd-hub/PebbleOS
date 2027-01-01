@@ -220,6 +220,11 @@ void scroll_layer_add_child(ScrollLayer *scroll_layer, Layer *child);
 //! @see window_set_click_config_provider_with_context
 void scroll_layer_set_click_config_onto_window(ScrollLayer *scroll_layer, struct Window *window);
 
+//! @internal
+//! The provider scroll_layer_set_click_config_onto_window() sets, for a window that adds to it.
+//! @param context The \ref ScrollLayer
+void scroll_layer_click_config_provider(void *context);
+
 //! Sets the callbacks that the scroll layer exposes.
 //! The `context` as set by \ref scroll_layer_set_context() is passed into each
 //! of the callbacks. See \ref ScrollLayerCallbacks for the different callbacks.

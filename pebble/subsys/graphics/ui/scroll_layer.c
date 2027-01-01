@@ -753,7 +753,7 @@ void scroll_layer_scroll_down_click_handler(ClickRecognizerRef recognizer, void 
   (void)recognizer;
 }
 
-static void scroll_layer_click_config_provider(void *context) {
+void scroll_layer_click_config_provider(void *context) {
   ScrollLayer *scroll_layer = context;
   // Config UP / DOWN button behavior:
   window_single_repeating_click_subscribe(BUTTON_ID_UP, 100, scroll_layer_scroll_up_click_handler);

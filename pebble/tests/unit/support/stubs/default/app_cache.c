@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <string.h>
+
 #include <pbl/kernel/compiler.h>
 
 #include <pebble/services/app_cache.h>
@@ -33,4 +35,8 @@ PBL_WEAK int app_cache_remove_entry(AppInstallId app_id) {
 
 PBL_WEAK void app_cache_flush(void) {
   return;
+}
+
+PBL_WEAK void app_cache_get_last_used(const AppInstallId *app_ids, uint32_t *times, size_t count) {
+  memset(times, 0, count * sizeof(*times));
 }
