@@ -68,11 +68,12 @@ CLI, one page per command, and `extending.md` for how to extend it),
   - `-DCONFIG_RELEASE=y` enables release mode
 
 - Build firmware: `pbl build`
-- Version: `VERSION.txt` holds `<original version>-exp<N>`. Before building
-  firmware to deliver, raise N by one and commit it; all watch files of one
-  delivery share it, and test builds don't change it. After importing the
-  original code, set the version to its newest tag in our history. N never
-  goes back.
+- Version: `VERSION.txt` holds `<original version>-exp<N>`, with 100 added to
+  the major number so the phone app doesn't offer original releases: v4.48.0
+  gives `v104.48.0-exp8`. Before building firmware to deliver, raise N by one
+  and commit it; all watch files of one delivery share it, and test builds
+  don't change it. After importing the original code, update the version from
+  its newest tag in our history. N never goes back.
 - Run tests: `pbl test`
 
 ## Hardware on this host

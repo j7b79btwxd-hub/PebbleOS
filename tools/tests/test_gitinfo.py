@@ -20,10 +20,10 @@ def version_file(tmp_path, monkeypatch):
 
 
 def test_version_file(version_file):
-    version_file.write_text("v4.48.0-exp12\n")
+    version_file.write_text("v104.48.0-exp12\n")
     revision = gitinfo.get_git_revision()
-    assert revision["TAG"] == "v4.48.0-exp12"
-    assert revision["MAJOR_MINOR_PATCH_STRING"] == "4.48.0"
+    assert revision["TAG"] == "v104.48.0-exp12"
+    assert revision["MAJOR_MINOR_PATCH_STRING"] == "104.48.0"
     assert revision["PATCH_VERBOSE_STRING"] == "0-exp12"
 
 
