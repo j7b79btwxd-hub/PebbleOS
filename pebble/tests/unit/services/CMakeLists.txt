@@ -581,6 +581,12 @@ pebble_unit_test(test_touch
   FUZZ
 )
 
+pebble_unit_test(test_edge_swipe
+  SOURCES
+    pebble/apps/common/services/touch/edge_swipe.c
+  DEFINES CONFIG_TOUCH_EDGE_SWIPES
+)
+
 pebble_unit_test(test_touch_session
   SOURCES
     pebble/apps/common/services/touch/touch_session.c

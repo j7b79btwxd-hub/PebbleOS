@@ -16,6 +16,10 @@ AppInstallId PBL_WEAK quick_launch_single_click_get_app(ButtonId button) {
   return 0;
 }
 
+AppInstallId PBL_WEAK quick_launch_double_click_get_app(ButtonId button) {
+  return 0;
+}
+
 AppInstallId PBL_WEAK quick_launch_combo_back_up_get_app(void) {
   return 0;
 }
