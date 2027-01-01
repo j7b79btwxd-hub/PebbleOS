@@ -354,6 +354,17 @@ void popup_menu_push_selected(const char *title, KinoReel *icon, uint16_t num_it
   app_window_stack_push(&menu->window, true /* animated */);
 }
 
+Window *popup_menu_push_on(WindowStack *stack, const char *title, uint16_t num_items,
+                           uint16_t selected, const PopupMenuConfig *config, void *context) {
+  const bool is_modal = (pebble_task_get_current() != PebbleTask_App);
+  PopupMenu *menu =
+      is_modal ? pbl_zalloc_check(sizeof(*menu)) : (PopupMenu *)app_zalloc_check(sizeof(*menu));
+  menu->is_modal = is_modal;
+  prv_init(menu, title, nullptr, num_items, selected, config, context);
+  window_stack_push(stack, &menu->window, true /* animated */);
+  return &menu->window;
+}
+
 void popup_menu_push_modal(const char *title, uint16_t num_items, const PopupMenuConfig *config,
                            void *context, ModalPriority priority) {
   PopupMenu *menu = pbl_zalloc_check(sizeof(*menu));

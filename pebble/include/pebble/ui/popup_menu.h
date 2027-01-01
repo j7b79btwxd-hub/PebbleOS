@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <pebble/graphics/ui/window_stack.h>
 #include <pebble/ui/kino/reel.h>
 #include <pebble/ui/modals/modal_manager.h>
 #include <pebble/ui/popup_frame.h>
@@ -62,6 +63,11 @@ void popup_menu_push(const char *title, KinoReel *icon, uint16_t num_items,
 //! As popup_menu_push(), with an item other than the first selected
 void popup_menu_push_selected(const char *title, KinoReel *icon, uint16_t num_items,
                               uint16_t selected, const PopupMenuConfig *config, void *context);
+
+//! As popup_menu_push_selected(), on the window stack of the window that opens it.
+//! @return The window of the popup, valid until it closes
+Window *popup_menu_push_on(WindowStack *stack, const char *title, uint16_t num_items,
+                           uint16_t selected, const PopupMenuConfig *config, void *context);
 
 //! As popup_menu_push(), over the running app. Only from the main task.
 void popup_menu_push_modal(const char *title, uint16_t num_items, const PopupMenuConfig *config,

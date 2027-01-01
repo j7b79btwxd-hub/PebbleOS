@@ -20,8 +20,9 @@
 #include <pebble/ui/popup_frame.h>
 #include <pebble/ui/separator.h>
 
-//! Space around the box
+//! Space around the box, and less of it to have more room inside
 #define MARGIN        PBL_IF_ROUND_ELSE(18, 12)
+#define MARGIN_THIN   PBL_IF_ROUND_ELSE(8, 5)
 #define CORNER        12
 #define BORDER_W      3
 #define SEPARATOR_W   2
@@ -128,8 +129,12 @@ GColor popup_frame_get_header_fg_color(void) {
   return system_theme_get_fg_color();
 }
 
+static int16_t prv_get_margin(const PopupFrame *frame) {
+  return frame->thin_border ? MARGIN_THIN : MARGIN;
+}
+
 GRect popup_frame_get_box(const PopupFrame *frame) {
-  return grect_inset(frame->back.bounds, GEdgeInsets(MARGIN));
+  return grect_inset(frame->back.bounds, GEdgeInsets(prv_get_margin(frame)));
 }
 
 GRect popup_frame_get_content(const PopupFrame *frame) {
@@ -356,18 +361,19 @@ static void prv_draw_front(Layer *layer, GContext *ctx) {
   }
   prv_draw_scroll_bar(frame, ctx, &box);
   // Cover what is outside of the box, then draw its border
+  const int16_t margin = prv_get_margin(frame);
 #if PBL_ROUND
   const GPoint center = grect_center_point(&box);
   const uint16_t radius = box.size.w / 2;
   graphics_context_set_fill_color(ctx, OUTSIDE_COLOR);
-  graphics_fill_radial_internal(ctx, center, radius, radius + 2 * MARGIN, 0, TRIG_MAX_ANGLE);
+  graphics_fill_radial_internal(ctx, center, radius, radius + 2 * margin, 0, TRIG_MAX_ANGLE);
   graphics_context_set_stroke_color(ctx, GColorBlack);
   graphics_context_set_stroke_width(ctx, BORDER_W);
   graphics_draw_circle(ctx, center, radius);
 #else
-  const GRect outside = grect_inset(box, GEdgeInsets(-MARGIN / 2));
+  const GRect outside = grect_inset(box, GEdgeInsets(-margin / 2));
   graphics_context_set_stroke_color(ctx, OUTSIDE_COLOR);
-  graphics_context_set_stroke_width(ctx, MARGIN + 2);
+  graphics_context_set_stroke_width(ctx, margin + 2);
   graphics_draw_round_rect(ctx, &outside, CORNER);
   graphics_context_set_stroke_color(ctx, GColorBlack);
   graphics_context_set_stroke_width(ctx, BORDER_W);
@@ -533,6 +539,10 @@ void popup_frame_init(PopupFrame *frame, const GRect *bounds, int16_t header_h, 
 void popup_frame_set_note(PopupFrame *frame, const char *note) {
   strncpy(frame->note, note, sizeof(frame->note) - 1);
   layer_mark_dirty(&frame->back);
+}
+
+void popup_frame_set_thin_border(PopupFrame *frame) {
+  frame->thin_border = true;
 }
 
 void popup_frame_set_header_in_front(PopupFrame *frame) {

@@ -54,6 +54,7 @@ typedef struct PopupFrame {
   PopupBack back_action;
   TapArea back_area;    //!< touching what Back does, does it
   bool header_in_front; //!< the content scrolls under the header
+  bool thin_border;     //!< see popup_frame_set_thin_border()
   //! The list of the popup, see popup_frame_attach_list()
   MenuLayer *list;
   TouchNavWidgetNode list_node;
@@ -77,6 +78,10 @@ void popup_frame_set_header_color(PopupFrame *frame, PopupColor color);
 
 //! Use one of the accent colors instead of the theme's, or GColorClear for the theme's
 void popup_frame_set_accent(PopupFrame *frame, GColor accent);
+
+//! Leave less space around the box, for content that needs the room. Call it before the box is
+//! used.
+void popup_frame_set_thin_border(PopupFrame *frame);
 
 //! Draw the header over the content instead of below it, for content that scrolls
 void popup_frame_set_header_in_front(PopupFrame *frame);
