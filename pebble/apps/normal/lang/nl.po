@@ -97,6 +97,15 @@ msgstr "Alfabetisch"
 msgid "Keyboard layout"
 msgstr "Toetsindeling"
 
+msgid "Suggestions"
+msgstr "Suggesties"
+
+msgid "Missing words"
+msgstr "Woorden ontbreken"
+
+msgid "T9 (missing words)"
+msgstr "T9 (woorden ontbreken)"
+
 msgid "Phone needed"
 msgstr "Telefoon nodig"
 

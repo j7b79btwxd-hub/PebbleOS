@@ -167,11 +167,12 @@ typedef struct TextEntryData {
   void *context;
   const char *title;
   size_t max_len;
-  bool choosing; //!< asks for the layout first
-  bool message;  //!< see text_entry_push_message()
-  bool replace;  //!< the next character replaces the initial text
-  bool unloaded; //!< only the popup still needs this
-  Window *popup; //!< the menu over the keyboard, or NULL
+  bool choosing;  //!< asks for the layout first
+  bool message;   //!< see text_entry_push_message()
+  bool replace;   //!< the next character replaces the initial text
+  bool has_words; //!< a word file is installed, which T9 needs
+  bool unloaded;  //!< only the popup still needs this
+  Window *popup;  //!< the menu over the keyboard, or NULL
 
   // The word being typed. On T9 it is not in the text yet.
   WordMatches *matches;   //!< NULL without word files
@@ -626,7 +627,7 @@ static int16_t prv_tail_width(GContext *ctx, const TextEntryData *data, const Ta
 }
 
 //! Draw a line in the middle, with the tail at its end. The end shows if it is too long.
-static void prv_draw_last_line(GContext *ctx, const TextEntryData *data, char *text, Tail *tail,
+static void prv_draw_last_line(GContext *ctx, TextEntryData *data, char *text, Tail *tail,
                                const LineStyle *style) {
   const GColor fg = popup_frame_get_header_fg_color();
   const GColor highlight = shell_prefs_get_theme_highlight_color();
@@ -867,6 +868,10 @@ static GRect prv_choice_rect(const TextEntryData *data, int choice) {
   return GRect((data->layer.bounds.size.w - CHOICE_W) / 2, y, CHOICE_W, CHOICE_H);
 }
 
+static bool prv_is_available(const TextEntryData *data, KeyboardLayout layout) {
+  return layout != KeyboardLayoutT9 || data->has_words;
+}
+
 static void prv_draw_choices(const TextEntryData *data, GContext *ctx) {
   const GRect box = popup_frame_get_box(&data->frame);
   graphics_context_set_text_color(ctx, popup_frame_get_header_fg_color());
@@ -882,9 +887,19 @@ static void prv_draw_choices(const TextEntryData *data, GContext *ctx) {
       graphics_context_set_fill_color(ctx, highlight);
       graphics_fill_round_rect(ctx, &rect, 6, GCornersAll);
     }
+    const KeyboardLayout layout = keyboard_layout_from_row(i);
+    if (!prv_is_available(data, layout)) {
+      graphics_context_set_text_color(
+          ctx, system_theme_is_dark_mode() ? GColorLightGray : GColorDarkGray);
+      graphics_draw_text(ctx, pbl_i18n_get("T9 (missing words)", data),
+                         fonts_get_system_font(FONT_KEY_GOTHIC_18),
+                         GRect(rect.origin.x - 20, rect.origin.y + 5, rect.size.w + 40, 24),
+                         GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
+      continue;
+    }
     graphics_context_set_text_color(
         ctx, selected ? gcolor_legible_over(highlight) : system_theme_get_fg_color());
-    graphics_draw_text(ctx, pbl_i18n_get(s_layout_names[keyboard_layout_from_row(i)], data),
+    graphics_draw_text(ctx, pbl_i18n_get(s_layout_names[layout], data),
                        fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
                        GRect(rect.origin.x, rect.origin.y + 1, rect.size.w, 28),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
@@ -1320,8 +1335,15 @@ static const char *prv_keyboard_label(uint16_t index, [[maybe_unused]] void *con
                              : s_layout_names[keyboard_layout_from_row(index)];
 }
 
+static bool prv_keyboard_is_disabled(uint16_t index, void *context) {
+  return index != ITEM_WORDS && !prv_is_available(context, keyboard_layout_from_row(index));
+}
+
 static const char *prv_keyboard_value(uint16_t index, void *context) {
   const TextEntryData *data = context;
+  if (prv_keyboard_is_disabled(index, context)) {
+    return pbl_i18n_noop("Missing words");
+  }
   if (index != ITEM_WORDS) {
     return "";
   }
@@ -1360,6 +1382,7 @@ static void prv_choose_keyboard(TextEntryData *data) {
     .get_label = prv_keyboard_label,
     .get_value = prv_keyboard_value,
     .get_header = prv_keyboard_header,
+    .is_disabled = prv_keyboard_is_disabled,
     .select = prv_keyboard_select,
     .closed = prv_popup_closed,
   };
@@ -1556,7 +1579,11 @@ static void prv_type_key(TextEntryData *data, const char *c) {
 }
 
 static void prv_choose(TextEntryData *data) {
-  shell_prefs_set_keyboard_layout(keyboard_layout_from_row(data->selected));
+  const KeyboardLayout layout = keyboard_layout_from_row(data->selected);
+  if (!prv_is_available(data, layout)) {
+    return;
+  }
+  shell_prefs_set_keyboard_layout(layout);
   data->choosing = false;
   data->selected = (uint8_t)prv_find_key(data, KeyActionDictate);
   prv_changed(data);
@@ -1661,7 +1688,9 @@ static void prv_press(TextEntryData *data) {
 static void prv_move(TextEntryData *data, int step) {
   uint8_t *selected = data->variants ? &data->variant : &data->selected;
   const int count = prv_num_items(data);
-  *selected = (uint8_t)((*selected + count + step) % count);
+  do {
+    *selected = (uint8_t)((*selected + count + step) % count);
+  } while (data->choosing && !prv_is_available(data, keyboard_layout_from_row(*selected)));
   prv_changed(data);
 }
 
@@ -1807,6 +1836,10 @@ static void prv_touch(TextEntryData *data, GPoint point, bool held) {
   for (int i = 0; data->choosing && i < KeyboardLayoutCount; i++) {
     const GRect rect = prv_choice_rect(data, i);
     if (grect_contains_point(&rect, &point)) {
+      if (!prv_is_available(data, keyboard_layout_from_row(i))) {
+        graphics_input_haptic(GraphicsHaptic_Thud);
+        return;
+      }
       data->selected = (uint8_t)i;
       graphics_input_haptic(GraphicsHaptic_TouchTick);
       prv_choose(data);
@@ -1987,10 +2020,16 @@ static TextEntryData *prv_create(const char *title, size_t max_len, TextEntryDon
 }
 
 static void prv_push_keyboard(TextEntryData *data, WindowStack *stack) {
-  if (words_are_installed()) {
+  data->has_words = words_are_installed();
+  if (data->has_words) {
     data->matches = applib_zalloc_try(sizeof(*data->matches));
   }
   data->choosing = !shell_prefs_is_keyboard_layout_chosen();
+  if (!prv_is_available(data, shell_prefs_get_keyboard_layout())) {
+    // Its words were removed
+    shell_prefs_set_keyboard_layout(KeyboardLayoutAlphabetical);
+    data->choosing = true;
+  }
   data->selected = data->choosing ? keyboard_layout_to_row(shell_prefs_get_keyboard_layout())
                                   : (uint8_t)prv_find_key(data, KeyActionDictate);
 

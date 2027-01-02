@@ -28,6 +28,7 @@
 #include <pebble/services/device_mode.h>
 #include <pebble/services/language_pack.h>
 #include <pebble/services/light.h>
+#include <pebble/services/words.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/text_entry.h>
@@ -604,11 +605,21 @@ static void prv_keyboard_menu_push(SettingsDisplayData *data) {
   const OptionMenuCallbacks callbacks = {
     .select = prv_keyboard_menu_select,
   };
+  static const char *s_labels[KeyboardLayoutCount];
+  memcpy(s_labels, s_keyboard_labels, sizeof(s_labels));
+  const int t9 = keyboard_layout_to_row(KeyboardLayoutT9);
+  const bool has_words = words_are_installed();
+  if (!has_words) {
+    s_labels[t9] = pbl_i18n_noop("T9 (missing words)");
+  }
   const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("KEYBOARD"), pbl_i18n_noop("Keyboard"));
-  settings_option_menu_push(title, OptionMenuContentType_SingleLine,
-                            keyboard_layout_to_row(shell_prefs_get_keyboard_layout()), &callbacks,
-                            PBL_ARRAY_SIZE(s_keyboard_labels), true /* icons_enabled */,
-                            s_keyboard_labels, data);
+  OptionMenu *option_menu = settings_option_menu_push(
+      title, OptionMenuContentType_SingleLine,
+      keyboard_layout_to_row(shell_prefs_get_keyboard_layout()), &callbacks,
+      PBL_ARRAY_SIZE(s_labels), true /* icons_enabled */, s_labels, data);
+  if (option_menu && !has_words) {
+    settings_option_menu_set_disabled_row(option_menu, t9);
+  }
 }
 
 // Recent Apps Settings
