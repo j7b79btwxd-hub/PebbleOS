@@ -486,6 +486,33 @@ msgstr "Brilho baixo"
 msgid "Smooth Brightness"
 msgstr "Brilho gradual"
 
+msgid "Keyboard Vertical Offset"
+msgstr "Ajuste vertical teclado"
+
+msgid "Vertical Offset"
+msgstr "Ajuste vertical"
+
+msgid "A Lot Higher"
+msgstr "Muito mais acima"
+
+msgid "Higher"
+msgstr "Mais acima"
+
+msgid "A Bit Higher"
+msgstr "Pouco mais acima"
+
+msgid "No Offset"
+msgstr "Sem ajuste"
+
+msgid "A Bit Lower"
+msgstr "Pouco mais abaixo"
+
+msgid "Lower"
+msgstr "Mais abaixo"
+
+msgid "A Lot Lower"
+msgstr "Muito mais abaixo"
+
 msgid "Touch Test"
 msgstr "Teste de toque"
 

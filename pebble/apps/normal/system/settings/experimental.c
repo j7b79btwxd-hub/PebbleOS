@@ -79,6 +79,37 @@ static void prv_idle_menu_push(void) {
 }
 #endif
 
+#ifdef CONFIG_TOUCH
+static const char *s_offset_labels[KeyboardOffsetCount] = {
+  [KeyboardOffsetLotHigher] = pbl_i18n_noop("A Lot Higher"),
+  [KeyboardOffsetHigher] = pbl_i18n_noop("Higher"),
+  [KeyboardOffsetBitHigher] = pbl_i18n_noop("A Bit Higher"),
+  [KeyboardOffsetNone] = pbl_i18n_noop("No Offset"),
+  [KeyboardOffsetBitLower] = pbl_i18n_noop("A Bit Lower"),
+  [KeyboardOffsetLower] = pbl_i18n_noop("Lower"),
+  [KeyboardOffsetLotLower] = pbl_i18n_noop("A Lot Lower"),
+};
+
+static const char *prv_offset_get_choice(void) {
+  return s_offset_labels[shell_prefs_get_keyboard_offset()];
+}
+
+static void prv_offset_select(OptionMenu *option_menu, int selection, void *context) {
+  shell_prefs_set_keyboard_offset((KeyboardOffset)selection);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_offset_menu_push(void) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_offset_select,
+  };
+  /// Title of the list of keyboard offsets, short to fit a round screen
+  settings_option_menu_push(pbl_i18n_noop("Vertical Offset"), OptionMenuContentType_SingleLine,
+                            shell_prefs_get_keyboard_offset(), &callbacks, KeyboardOffsetCount,
+                            true /* icons_enabled */, s_offset_labels, nullptr);
+}
+#endif
+
 static const Feature s_features[] = {
 #ifdef CONFIG_SERVICE_TICK_TIMER_IDLE
   {
@@ -129,6 +160,13 @@ static const Feature s_features[] = {
   },
 #endif
 #ifdef CONFIG_TOUCH
+  {
+    /// Settings item: how far above or below the finger the keyboard takes a touch
+    .title = pbl_i18n_noop("Keyboard Vertical Offset"),
+    .open = prv_offset_menu_push,
+    .get_choice = prv_offset_get_choice,
+    .is_visible = touch_is_globally_enabled,
+  },
   {
     .title = pbl_i18n_noop("Touch Test"),
     .open = settings_touch_test_push,

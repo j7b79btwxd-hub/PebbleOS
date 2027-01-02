@@ -162,6 +162,8 @@ On the alphabetical, QWERTY and AZERTY keyboards, a word pack also gives you:
 
 Turn suggestions, autocorrection and swipe on or off from the globe key.
 
+Fingers often land lower than you think, so the keyboard takes each touch a bit higher. To change it: Settings > Experimental > Keyboard Vertical Offset.
+
 See [Word packs](#word-packs) to add one. Without one, the other layouts type letter by letter.
 
 <p>

@@ -486,6 +486,33 @@ msgstr "Geringe Helligkeit"
 msgid "Smooth Brightness"
 msgstr "Sanfte Helligkeit"
 
+msgid "Keyboard Vertical Offset"
+msgstr "Tastatur-Versatz"
+
+msgid "Vertical Offset"
+msgstr "Vertikaler Versatz"
+
+msgid "A Lot Higher"
+msgstr "Viel höher"
+
+msgid "Higher"
+msgstr "Höher"
+
+msgid "A Bit Higher"
+msgstr "Etwas höher"
+
+msgid "No Offset"
+msgstr "Kein Versatz"
+
+msgid "A Bit Lower"
+msgstr "Etwas tiefer"
+
+msgid "Lower"
+msgstr "Tiefer"
+
+msgid "A Lot Lower"
+msgstr "Viel tiefer"
+
 msgid "Touch Test"
 msgstr "Touch-Test"
 

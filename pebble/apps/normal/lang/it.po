@@ -486,6 +486,33 @@ msgstr "Luminosità bassa"
 msgid "Smooth Brightness"
 msgstr "Luminosità graduale"
 
+msgid "Keyboard Vertical Offset"
+msgstr "Spostamento tastiera"
+
+msgid "Vertical Offset"
+msgstr "Spostamento"
+
+msgid "A Lot Higher"
+msgstr "Molto più in alto"
+
+msgid "Higher"
+msgstr "Più in alto"
+
+msgid "A Bit Higher"
+msgstr "Un po' più in alto"
+
+msgid "No Offset"
+msgstr "Nessuno"
+
+msgid "A Bit Lower"
+msgstr "Un po' più in basso"
+
+msgid "Lower"
+msgstr "Più in basso"
+
+msgid "A Lot Lower"
+msgstr "Molto più in basso"
+
 msgid "Touch Test"
 msgstr "Test tocco"
 

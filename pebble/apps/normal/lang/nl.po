@@ -486,6 +486,33 @@ msgstr "Lage helderheid"
 msgid "Smooth Brightness"
 msgstr "Vloeiende helderheid"
 
+msgid "Keyboard Vertical Offset"
+msgstr "Toetsenbordverschuiving"
+
+msgid "Vertical Offset"
+msgstr "Verschuiving"
+
+msgid "A Lot Higher"
+msgstr "Veel hoger"
+
+msgid "Higher"
+msgstr "Hoger"
+
+msgid "A Bit Higher"
+msgstr "Iets hoger"
+
+msgid "No Offset"
+msgstr "Geen"
+
+msgid "A Bit Lower"
+msgstr "Iets lager"
+
+msgid "Lower"
+msgstr "Lager"
+
+msgid "A Lot Lower"
+msgstr "Veel lager"
+
 msgid "Touch Test"
 msgstr "Aanraaktest"
 
