@@ -544,6 +544,19 @@ PBL_TEST(shell_prefs, smooth_brightness) {
   pbl_test_assert(!backlight_is_smooth());
 }
 
+PBL_TEST(shell_prefs, update_reminder) {
+  pbl_test_assert(shell_prefs_get_update_reminder());
+  shell_prefs_set_update_reminder(false);
+  pbl_test_assert(!shell_prefs_get_update_reminder());
+
+  pbl_test_assert_eq(shell_prefs_get_update_reminder_plan().firmware, 0);
+  shell_prefs_set_update_reminder_plan(&(UpdateReminderPlan){.firmware = 1, .next = 2, .count = 1});
+  const UpdateReminderPlan plan = shell_prefs_get_update_reminder_plan();
+  pbl_test_assert_eq(plan.firmware, 1);
+  pbl_test_assert_eq(plan.next, 2);
+  pbl_test_assert_eq(plan.count, 1);
+}
+
 PBL_TEST(shell_prefs, status_ring) {
   pbl_test_assert(shell_prefs_get_status_ring());
   shell_prefs_set_status_ring(false);

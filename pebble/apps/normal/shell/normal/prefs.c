@@ -466,6 +466,12 @@ static bool s_wrist_flick = true;
 #define PREF_KEY_STATUS_RING "statusRing"
 static bool s_status_ring = true;
 
+#define PREF_KEY_UPDATE_REMINDER "updateReminder"
+static bool s_update_reminder = true;
+
+#define PREF_KEY_UPDATE_REMINDER_PLAN "updateReminderPlan"
+static UpdateReminderPlan s_update_reminder_plan;
+
 #define PREF_KEY_RING_GLOW_ASLEEP "ringGlowAsleep"
 static bool s_ring_glow_asleep = true;
 
@@ -1334,6 +1340,16 @@ static bool prv_set_s_auto_lock_mins(uint8_t *mins) {
 
 static bool prv_set_s_wrist_flick(bool *enabled) {
   s_wrist_flick = *enabled;
+  return true;
+}
+
+static bool prv_set_s_update_reminder(bool *enabled) {
+  s_update_reminder = *enabled;
+  return true;
+}
+
+static bool prv_set_s_update_reminder_plan(UpdateReminderPlan *plan) {
+  s_update_reminder_plan = *plan;
   return true;
 }
 
@@ -3168,6 +3184,22 @@ bool shell_prefs_get_wrist_flick(void) {
 
 void shell_prefs_set_wrist_flick(bool enabled) {
   prv_pref_set(PREF_KEY_WRIST_FLICK, &enabled, sizeof(enabled));
+}
+
+bool shell_prefs_get_update_reminder(void) {
+  return s_update_reminder;
+}
+
+void shell_prefs_set_update_reminder(bool enabled) {
+  prv_pref_set(PREF_KEY_UPDATE_REMINDER, &enabled, sizeof(enabled));
+}
+
+UpdateReminderPlan shell_prefs_get_update_reminder_plan(void) {
+  return s_update_reminder_plan;
+}
+
+void shell_prefs_set_update_reminder_plan(const UpdateReminderPlan *plan) {
+  prv_pref_set(PREF_KEY_UPDATE_REMINDER_PLAN, plan, sizeof(*plan));
 }
 
 bool shell_prefs_get_status_ring(void) {

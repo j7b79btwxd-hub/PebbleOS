@@ -220,6 +220,20 @@ void shell_prefs_set_auto_lock_mins(uint8_t mins);
 bool shell_prefs_get_wrist_flick(void);
 void shell_prefs_set_wrist_flick(bool enabled);
 
+//! Whether a popup suggests to look for a new firmware from time to time
+bool shell_prefs_get_update_reminder(void);
+void shell_prefs_set_update_reminder(bool enabled);
+
+typedef struct {
+  uint32_t firmware;  //!< Timestamp of the firmware that the plan is for
+  uint32_t installed; //!< When it ran first, in seconds since 1970
+  uint32_t next;      //!< Time of the next reminder, in seconds since 1970
+  uint32_t count;     //!< Reminders so far, up to those that come faster
+} UpdateReminderPlan;
+
+UpdateReminderPlan shell_prefs_get_update_reminder_plan(void);
+void shell_prefs_set_update_reminder_plan(const UpdateReminderPlan *plan);
+
 //! Whether a colored ring around the display shows the state of the watch
 bool shell_prefs_get_status_ring(void);
 void shell_prefs_set_status_ring(bool enabled);
