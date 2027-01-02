@@ -84,8 +84,10 @@ static PBL_DELAYED_WORK_DEFINE(s_timer, light_timer_callback);
 static bool s_smooth;
 #define SMOOTH_ON_MS     100U
 #define SMOOTH_CHANGE_MS 200U
-#define SMOOTH_OFF_MS    1500U
+#define SMOOTH_OFF_MS    1000U
 #define SMOOTH_STEP_MS   20U
+//! Turning off is shorter from a dim level, which has few levels below it to show
+#define SMOOTH_MAX_LEVEL_MS 60U
 
 //! Brightness to reach, the current one unless a ramp is running
 static uint8_t s_target_brightness;
@@ -660,6 +662,21 @@ static uint16_t prv_get_shown_level(uint16_t output) {
   return PBL_DIV_ROUND_UP(output, 100U);
 }
 
+//! The brightest output that shows as the lowest level
+static uint16_t prv_get_lowest_output(void) {
+  uint16_t output = prv_fine_intensity(1U) * (uint16_t)CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT;
+#ifdef CONFIG_BACKLIGHT
+  if (!pbl_backlight_can_dither(BACKLIGHT)) {
+    output = 1U;
+  }
+#endif
+  const uint16_t lowest = prv_get_shown_level(output);
+  while (output < PBL_BACKLIGHT_DITHERED_MAX && prv_get_shown_level(output + 1U) == lowest) {
+    output++;
+  }
+  return output;
+}
+
 //! Use prv_set_brightness() or prv_ramp_to() instead, which end a running ramp
 static void prv_change_brightness(uint8_t new_brightness) {
   // Scale the 0-100% to the maximum value allowed in hardware
@@ -769,7 +786,8 @@ static void prv_ramp_step(void) {
   }
   const uint16_t previous = (s_ramp.step == 1U) ? s_ramp.from : s_ramp.output;
   s_ramp.output = prv_get_ramp_output();
-  if (prv_get_shown_level(s_ramp.output) != prv_get_shown_level(previous)) {
+  if (s_current_brightness == 0U ||
+      prv_get_shown_level(s_ramp.output) != prv_get_shown_level(previous)) {
     const uint32_t brightness =
         PBL_DIV_ROUND_UP(s_ramp.output, CONFIG_SERVICE_LIGHT_BACKLIGHT_ON_PERCENT);
     prv_change_brightness((uint8_t)PBL_MIN(brightness, 100U));
@@ -794,6 +812,14 @@ static bool prv_is_smooth(void) {
 static void prv_ramp_to(uint8_t brightness, uint32_t duration_ms) {
   s_ramp.from = (s_ramp.num_steps != 0U) ? s_ramp.output : prv_get_output(s_current_brightness);
   s_ramp.to = prv_get_output(brightness);
+  // Not down to zero, or the lowest level would stay for a large part of the ramp
+  const uint16_t lowest = prv_get_lowest_output();
+  s_ramp.from = PBL_MAX(s_ramp.from, lowest);
+  s_ramp.to = PBL_MAX(s_ramp.to, lowest);
+  if (brightness == 0U) {
+    const uint32_t levels = prv_get_shown_level(s_ramp.from) - prv_get_shown_level(lowest) + 1U;
+    duration_ms = PBL_MIN(duration_ms, levels * SMOOTH_MAX_LEVEL_MS);
+  }
   s_ramp.step = 0;
   s_ramp.num_steps = (uint16_t)(duration_ms / SMOOTH_STEP_MS);
   s_target_brightness = brightness;

@@ -1166,17 +1166,26 @@ PBL_TEST(light, low_levels_can_be_disabled) {
   s_hw_levels = 0;
 }
 
+//! How long the lowest level of the last ramp stayed
+static uint32_t s_lowest_ms;
+
 //! Run the ramp to its end. Each step must go up, or down.
 //! @return How long it took
 static uint32_t prv_finish_ramp(const uint16_t *shown, bool up) {
   struct pbl_delayed_work *ramp = light_test_get_ramp_timer();
   uint32_t time_ms = 0;
-  uint16_t previous = *shown;
+  uint16_t previous = pbl_backlight_get_dithered_level(BACKLIGHT, *shown);
+  s_lowest_ms = 0;
   while (fake_work_is_scheduled(ramp)) {
     time_ms += fake_work_timeout_ms(ramp);
+    s_lowest_ms += fake_work_timeout_ms(ramp);
     fake_work_fire(ramp);
-    pbl_test_assert(up ? *shown >= previous : *shown <= previous);
-    previous = *shown;
+    const uint16_t level = pbl_backlight_get_dithered_level(BACKLIGHT, *shown);
+    pbl_test_assert(up ? level >= previous : level <= previous);
+    if (level != previous && level != 0U) {
+      s_lowest_ms = 0;
+    }
+    previous = level;
   }
   return time_ms;
 }
@@ -1201,10 +1210,10 @@ PBL_TEST(light, smooth_on_change_and_off) {
   pbl_test_assert(prv_finish_ramp(&s_dithered, false) <= 200);
   pbl_test_assert_eq(s_dithered, 500);
 
-  // As slow from a dim level
+  // A bit shorter from a dim level
   fake_work_fire(s_light_timer);
   pbl_test_assert(light_is_on());
-  pbl_test_assert(prv_finish_ramp(&s_dithered, false) >= LIGHT_SMOOTH_OFF_MS - 100);
+  pbl_test_assert(prv_finish_ramp(&s_dithered, false) >= LIGHT_SMOOTH_OFF_MS / 2);
   pbl_test_assert_eq(s_dithered, 0);
   pbl_test_assert(!light_is_on());
   pbl_test_assert(!fake_work_is_scheduled(s_light_timer));
@@ -1329,4 +1338,25 @@ PBL_TEST(light, smooth_off_starts_earlier) {
   s_low_power = true;
   light_enable_interaction(true);
   pbl_test_assert_eq(fake_work_timeout_ms(s_light_timer), 1000);
+}
+
+PBL_TEST(light, smooth_off_does_not_stay_at_the_lowest_level) {
+  static const uint8_t s_intensities[] = {100, 50, 20, 7, 3};
+  prv_start_smooth();
+  for (int low = 1; low >= 0; low--) {
+    light_set_low_levels(low);
+    for (size_t i = 0; i < PBL_ARRAY_SIZE(s_intensities); i++) {
+      s_backlight_intensity = s_intensities[i];
+      light_enable_interaction(true);
+      // Lit by the first step
+      pbl_test_assert(s_dithered > 0);
+      prv_finish_ramp(&s_dithered, true);
+      fake_work_fire(s_light_timer);
+      const uint32_t time_ms = prv_finish_ramp(&s_dithered, false);
+      pbl_test_assert(time_ms <= LIGHT_SMOOTH_OFF_MS);
+      pbl_test_assert(s_lowest_ms <= 120);
+      pbl_test_assert(!light_is_on());
+    }
+  }
+  light_set_low_levels(true);
 }
