@@ -45,6 +45,9 @@ static FrameBuffer s_framebuffer;
 //! next app frame can copy only its dirty rectangle.
 static bool s_app_framebuffer_mirrored;
 
+//! The next flush only changes the ring, and leaves the mirror as it is.
+static bool s_keep_mirror;
+
 //! The area a transparent modal drew over the last app frame, restored before it draws again.
 static GRect s_modal_rect;
 
@@ -377,11 +380,9 @@ static void prv_flush_ring(void) {
       framebuffer_is_dirty(&s_framebuffer)) {
     return;
   }
-  const bool mirrored = s_app_framebuffer_mirrored;
-  s_flush_failed = false;
+  // The framebuffer keeps the same content
+  s_keep_mirror = true;
   prv_compositor_flush();
-  // The framebuffer has the same content as before
-  s_app_framebuffer_mirrored = mirrored && !s_flush_failed;
 #endif
 }
 
@@ -751,6 +752,10 @@ FrameBuffer *compositor_get_framebuffer(void) {
 }
 
 void compositor_app_framebuffer_mirror_invalidate(void) {
+  if (s_keep_mirror) {
+    s_keep_mirror = false;
+    return;
+  }
   s_app_framebuffer_mirrored = false;
 }
 
