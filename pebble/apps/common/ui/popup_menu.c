@@ -60,13 +60,17 @@ static bool prv_is_overridden(const PopupMenu *menu, uint16_t item) {
   return menu->config->is_overridden && menu->config->is_overridden(item, menu->context);
 }
 
+static bool prv_is_disabled(const PopupMenu *menu, uint16_t item) {
+  return menu->config->is_disabled && menu->config->is_disabled(item, menu->context);
+}
+
 static bool prv_is_notice(const PopupMenu *menu, uint16_t item) {
   return item == 0 && menu->config->get_notice && menu->config->get_notice(menu->context);
 }
 
 //! The highlight is gray on these, and Select does nothing
 static bool prv_is_read_only(const PopupMenu *menu, uint16_t item) {
-  return prv_is_notice(menu, item) || prv_is_overridden(menu, item);
+  return prv_is_notice(menu, item) || prv_is_overridden(menu, item) || prv_is_disabled(menu, item);
 }
 
 static uint16_t prv_num_sections([[maybe_unused]] MenuLayer *menu_layer, void *context) {
@@ -159,7 +163,7 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
     return;
   }
   const bool overridden = prv_is_overridden(menu, item);
-  if (overridden) {
+  if (overridden || prv_is_disabled(menu, item)) {
     prv_draw_read_only_highlight(ctx, cell_layer);
     const GColor lighter = system_theme_is_dark_mode() ? GColorLightGray : GColorDarkGray;
     // The lighter text would be hard to read on the gray highlight
