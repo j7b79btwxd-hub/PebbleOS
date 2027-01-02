@@ -134,6 +134,17 @@ PBL_TEST(awake, raise_times_out) {
   pbl_test_assert(!awake_is_awake());
 }
 
+PBL_TEST(awake, lit_raise_ends_with_the_light) {
+  awake_note_attention();
+  prv_set_light(true);
+  awake_set_raised(true);
+  pbl_test_assert(!awake_is_seen());
+  prv_wait(60 * 1000);
+  pbl_test_assert(awake_is_awake());
+  prv_set_light(false);
+  pbl_test_assert(!awake_is_awake());
+}
+
 PBL_TEST(awake, lowered_after_a_use) {
   awake_set_raised(true);
   awake_note_use();

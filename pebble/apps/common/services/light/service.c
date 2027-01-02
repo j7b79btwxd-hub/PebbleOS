@@ -1382,8 +1382,9 @@ bool light_set_raised(bool raised) {
   if (!raised) {
     awake_set_raised(false);
   } else if (!prv_is_covered()) {
-    awake_set_raised(true);
     prv_light_up(false /* user_initiated */);
+    // After the light, which may have stayed off
+    awake_set_raised(true);
   }
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
   const bool lit = (s_light_state != LIGHT_STATE_OFF);
