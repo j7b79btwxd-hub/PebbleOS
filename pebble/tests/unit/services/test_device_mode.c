@@ -271,6 +271,18 @@ PBL_TEST(device_mode, light_time_is_kept_for_each_mode) {
   pbl_test_assert_eq(device_mode_get_light_time_ms(DeviceModeNormal), 15000);
 }
 
+PBL_TEST(device_mode, raise_time_follows_normal_until_set) {
+  pbl_test_assert_eq(device_mode_get_raise_time_ms(DeviceModeNormal), 60000);
+  pbl_test_assert_eq(device_mode_get_raise_time_ms(DeviceModeSleep), 60000);
+
+  device_mode_set_raise_time_ms(DeviceModeNormal, 120000);
+  device_mode_set_raise_time_ms(DeviceModeSleep, 15000);
+  device_mode_init();
+  pbl_test_assert_eq(device_mode_get_raise_time_ms(DeviceModeNormal), 120000);
+  pbl_test_assert_eq(device_mode_get_raise_time_ms(DeviceModeQuiet), 120000);
+  pbl_test_assert_eq(device_mode_get_raise_time_ms(DeviceModeSleep), 15000);
+}
+
 PBL_TEST(device_mode, light_time_keeps_the_other_settings) {
   device_mode_set_setting(DeviceModeSleep, ModeSettingBrightness, ModeBrightnessMax);
   device_mode_set_light_time_ms(DeviceModeSleep, 5000);

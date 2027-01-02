@@ -30,6 +30,10 @@ uint32_t device_mode_get_light_time_ms(DeviceMode mode) {
   return backlight_get_manual_timeout_ms();
 }
 
+uint32_t device_mode_get_raise_time_ms([[maybe_unused]] DeviceMode mode) {
+  return 60000;
+}
+
 uint32_t device_mode_limit_light_time_ms(uint32_t time_ms) {
   return time_ms;
 }
