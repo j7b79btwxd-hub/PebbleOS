@@ -441,6 +441,8 @@ static bool s_keyboard_corrects = true;
 static bool s_keyboard_swipe = true;
 #define PREF_KEY_KEYBOARD_OFFSET "keyboardOffset"
 static uint8_t s_keyboard_offset = KeyboardOffsetBitHigher;
+#define PREF_KEY_KEYBOARD_INFO "keyboardInfo"
+static bool s_keyboard_info = true;
 #define PREF_KEY_KEYBOARD_IN_APPS "keyboardInApps"
 static bool s_keyboard_in_apps = true;
 #define PREF_KEY_RECENT_APPS_COUNT "recentAppsCount"
@@ -1276,6 +1278,11 @@ static bool prv_set_s_keyboard_offset(uint8_t *offset) {
   const bool valid = (*offset < KeyboardOffsetCount);
   s_keyboard_offset = valid ? *offset : KeyboardOffsetBitHigher;
   return valid;
+}
+
+static bool prv_set_s_keyboard_info(bool *enabled) {
+  s_keyboard_info = *enabled;
+  return true;
 }
 
 static bool prv_set_s_keyboard_in_apps(bool *enabled) {
@@ -3049,6 +3056,14 @@ KeyboardOffset shell_prefs_get_keyboard_offset(void) {
 void shell_prefs_set_keyboard_offset(KeyboardOffset offset) {
   const uint8_t value = (uint8_t)offset;
   prv_pref_set(PREF_KEY_KEYBOARD_OFFSET, &value, sizeof(value));
+}
+
+bool shell_prefs_get_keyboard_info(void) {
+  return s_keyboard_info;
+}
+
+void shell_prefs_set_keyboard_info(bool enabled) {
+  prv_pref_set(PREF_KEY_KEYBOARD_INFO, &enabled, sizeof(enabled));
 }
 
 bool shell_prefs_get_keyboard_in_apps(void) {

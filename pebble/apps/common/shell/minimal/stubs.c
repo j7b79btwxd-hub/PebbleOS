@@ -118,6 +118,13 @@ bool shell_prefs_get_keyboard_swipe(void) {
 void shell_prefs_set_keyboard_swipe(bool enabled) {
 }
 
+bool shell_prefs_get_keyboard_info(void) {
+  return true;
+}
+
+void shell_prefs_set_keyboard_info(bool enabled) {
+}
+
 KeyboardOffset shell_prefs_get_keyboard_offset(void) {
   return KeyboardOffsetBitHigher;
 }

@@ -164,6 +164,10 @@ typedef enum KeyboardOffset {
 KeyboardOffset shell_prefs_get_keyboard_offset(void);
 void shell_prefs_set_keyboard_offset(KeyboardOffset offset);
 
+//! Explain in a box what a key of the keyboard did, or why it did nothing
+bool shell_prefs_get_keyboard_info(void);
+void shell_prefs_set_keyboard_info(bool enabled);
+
 //! Offer the keyboard when an app asks for dictation
 bool shell_prefs_get_keyboard_in_apps(void);
 void shell_prefs_set_keyboard_in_apps(bool enabled);
