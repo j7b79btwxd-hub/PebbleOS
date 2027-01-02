@@ -607,6 +607,10 @@ PBL_TEST(shell_prefs, simple_flags) {
   shell_prefs_set_keyboard_in_apps(false);
   pbl_test_assert(!shell_prefs_get_keyboard_in_apps());
 
+  pbl_test_assert(shell_prefs_get_cover_to_watchface());
+  shell_prefs_set_cover_to_watchface(false);
+  pbl_test_assert(!shell_prefs_get_cover_to_watchface());
+
   pbl_test_assert_eq(shell_prefs_get_recent_apps_count(), RECENT_APPS_COUNT_DEFAULT);
   shell_prefs_set_recent_apps_count(0);
   pbl_test_assert_eq(shell_prefs_get_recent_apps_count(), 0);
@@ -788,9 +792,9 @@ PBL_TEST(shell_prefs, quick_launch_double_clicks) {
   for (size_t i = 0; i < PBL_ARRAY_SIZE(buttons); i++) {
     pbl_test_assert_eq(quick_launch_double_click_get_app(buttons[i]), 10 + i);
   }
-  pbl_test_assert(!quick_launch_double_back_in_apps_is_enabled());
-  quick_launch_double_back_in_apps_set_enabled(true);
   pbl_test_assert(quick_launch_double_back_in_apps_is_enabled());
+  quick_launch_double_back_in_apps_set_enabled(false);
+  pbl_test_assert(!quick_launch_double_back_in_apps_is_enabled());
 
   quick_launch_double_click_set_app(BUTTON_ID_BACK, INSTALL_ID_INVALID);
   pbl_test_assert(!quick_launch_double_click_is_enabled(BUTTON_ID_BACK));
@@ -1104,6 +1108,10 @@ PBL_TEST(shell_prefs, init_loads_stored_values) {
   prv_store("lightPreset", &bad_preset, 1);
   const bool touch = false;
   prv_store("touchEnabled", &touch, 1);
+  // On by default, turned off by the owner
+  const bool shortcut = false;
+  prv_store("coverToWatchface", &shortcut, 1);
+  prv_store("qlDoubleBackInApps", &shortcut, 1);
 
   shell_prefs_set_motion_sensitivity(33);
   shell_prefs_init();
@@ -1113,6 +1121,11 @@ PBL_TEST(shell_prefs, init_loads_stored_values) {
   pbl_test_assert_eq(backlight_get_intensity(), 25);
   pbl_test_assert_eq(backlight_get_preset(), BacklightPreset_Advanced);
   pbl_test_assert(!touch_is_globally_enabled());
+  pbl_test_assert(!shell_prefs_get_cover_to_watchface());
+  pbl_test_assert(!quick_launch_double_back_in_apps_is_enabled());
+  // The other tests expect the defaults
+  shell_prefs_set_cover_to_watchface(true);
+  quick_launch_double_back_in_apps_set_enabled(true);
 
   // the services are set up with the loaded values
   pbl_test_assert_eq(prefs_sync_init_fake.call_count, 1);

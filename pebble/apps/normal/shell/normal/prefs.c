@@ -148,7 +148,7 @@ static bool s_touch_navigation_notifications_enabled = true;
 static bool s_touch_haptics_enabled = true;
 
 #define PREF_KEY_COVER_TO_WATCHFACE "coverToWatchface"
-static bool s_cover_to_watchface = false;
+static bool s_cover_to_watchface = true;
 
 #define PREF_KEY_MOTION_SENSITIVITY "motionSensitivity"
 static uint8_t s_motion_sensitivity = CONFIG_SERVICE_ACCEL_MANAGER_DEFAULT_SENSITIVITY;
@@ -329,7 +329,7 @@ static QuickLaunchPreference s_quick_launch_double_click_back = {
 };
 
 #define PREF_KEY_QUICK_LAUNCH_DOUBLE_BACK_IN_APPS "qlDoubleBackInApps"
-static bool s_quick_launch_double_back_in_apps = false;
+static bool s_quick_launch_double_back_in_apps = true;
 
 #define PREF_KEY_QUICK_LAUNCH_SETUP_OPENED "qlSetupOpened"
 static uint8_t s_quick_launch_setup_opened = 0;
