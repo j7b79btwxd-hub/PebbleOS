@@ -346,6 +346,9 @@ msgstr "Scuotimento"
 msgid "Light timeout"
 msgstr "Durata luce"
 
+msgid "Raise timeout"
+msgstr "Polso alzato"
+
 msgid "Dark mode"
 msgstr "Tema scuro"
 

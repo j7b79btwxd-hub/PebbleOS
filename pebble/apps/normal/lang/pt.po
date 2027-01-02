@@ -346,6 +346,9 @@ msgstr "Sacudida"
 msgid "Light timeout"
 msgstr "Tempo de luz"
 
+msgid "Raise timeout"
+msgstr "Pulso erguido"
+
 msgid "Dark mode"
 msgstr "Modo escuro"
 

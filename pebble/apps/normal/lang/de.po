@@ -346,6 +346,9 @@ msgstr "Schütteln"
 msgid "Light timeout"
 msgstr "Lichtdauer"
 
+msgid "Raise timeout"
+msgstr "Arm gehoben"
+
 msgid "Dark mode"
 msgstr "Dunkelmodus"
 

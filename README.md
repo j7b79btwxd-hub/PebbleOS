@@ -85,7 +85,7 @@ Raise your wrist to light the screen, and lower it to turn the light off. A shak
   <img src="docs/_static/images/fork/motion-test.png" width="170" alt="Motion Test showing that a wrist raise was detected">
 </p>
 
-$\color{red}{\textsf{More light, so more battery used.}}$ The screen lights up more often, and can stay lit for up to 2 minutes while your wrist is up. The watch also checks its position each time you move.
+$\color{red}{\textsf{More light, so more battery used.}}$ The screen lights up more often, and stays lit while your wrist is up, for 1 minute at most. To change it: control center > Screen > Raise timeout, from 15 seconds to 2 minutes. The watch also checks its position each time you move.
 
 ### Backlight
 
@@ -282,6 +282,7 @@ The order and the effects below are what we expect from the code. None of them h
 | --- | --- | --- |
 | **Brightness** | Auto, 50% at most on Round 2 | Settings > Display > Backlight > **Battery Saver**, or a lower maximum in control center > Screen > Brightness |
 | **How long the light stays on** | 10 s after a button or touch | Control center > Screen > Light timeout > **5 s** |
+| **How long a raised wrist keeps the light on** | 1 minute at most | Control center > Screen > Raise timeout > **15 s** |
 | **Raise to wake** | On | Control center > Screen > Wrist raise > **Off**, or Settings > Display > Wake Gesture > **Shake** |
 | **Watchface with seconds** | Every second in use, every 15 s when idle | Use a watchface **without seconds**, or Settings > Experimental > Idle Watchface Refresh > **30 Seconds** |
 | **Touch** | On | Control center > Screen > Touch > **Off**. The buttons do everything |

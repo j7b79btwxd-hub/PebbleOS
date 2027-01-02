@@ -346,6 +346,9 @@ msgstr "Secousse"
 msgid "Light timeout"
 msgstr "Durée lumière"
 
+msgid "Raise timeout"
+msgstr "Poignet levé"
+
 msgid "Dark mode"
 msgstr "Mode sombre"
 

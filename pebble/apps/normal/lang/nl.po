@@ -346,6 +346,9 @@ msgstr "Schudden"
 msgid "Light timeout"
 msgstr "Lichtduur"
 
+msgid "Raise timeout"
+msgstr "Pols geheven"
+
 msgid "Dark mode"
 msgstr "Donkere modus"
 

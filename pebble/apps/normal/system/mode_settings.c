@@ -182,6 +182,16 @@ static const char *prv_wake_label(void) {
 
 static const uint8_t s_light_times[] = {5, 10, 15, 30, 60};
 
+//! @return The next longer one, then the shortest again
+static uint8_t prv_next_time(const uint8_t *times, size_t count, uint8_t current) {
+  for (size_t i = 0; i < count; i++) {
+    if (times[i] > current) {
+      return times[i];
+    }
+  }
+  return times[0];
+}
+
 static uint8_t prv_light_time(void) {
   return (uint8_t)(device_mode_get_light_time_ms(s_edited_mode) / 1000);
 }
@@ -203,20 +213,41 @@ static bool prv_light_time_is_limited(void) {
 }
 
 static void prv_light_time_change(void) {
-  // The next longer one, then the shortest again
-  uint8_t next = s_light_times[0];
-  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_light_times); i++) {
-    if (s_light_times[i] > prv_light_time()) {
-      next = s_light_times[i];
-      break;
-    }
-  }
+  const uint8_t next =
+      prv_next_time(s_light_times, PBL_ARRAY_SIZE(s_light_times), prv_light_time());
   device_mode_set_light_time_ms(s_edited_mode, next * 1000U);
   if (prv_is_current()) {
     // Starts over with the new time
     light_enable_interaction(true);
   }
 }
+
+#ifdef CONFIG_SENSOR_ACCEL
+static const uint8_t s_raise_times[] = {15, 30, 60, 120};
+
+static uint8_t prv_raise_time(void) {
+  return (uint8_t)(device_mode_get_raise_time_ms(s_edited_mode) / 1000);
+}
+
+static const char *prv_raise_time_value(void) {
+  static char s_value[8];
+  if (backlight_get_wake_gesture() != BacklightWakeGestureRaise || !prv_get(ModeSettingWake)) {
+    return pbl_i18n_noop("Not used");
+  }
+  snprintf(s_value, sizeof(s_value), "%u s", prv_raise_time());
+  return s_value;
+}
+
+static bool prv_raise_time_is_limited(void) {
+  return device_mode_is_off_in_low_power(ModeSettingWake);
+}
+
+static void prv_raise_time_change(void) {
+  const uint8_t next =
+      prv_next_time(s_raise_times, PBL_ARRAY_SIZE(s_raise_times), prv_raise_time());
+  device_mode_set_raise_time_ms(s_edited_mode, next * 1000U);
+}
+#endif
 
 static const char *prv_dark_mode_value(void) {
   static const char *const s_names[] = {
@@ -259,6 +290,12 @@ static const Item s_screen_items[] = {
    .get_value = prv_light_time_value,
    .change = prv_light_time_change,
    .is_limited = prv_light_time_is_limited},
+#ifdef CONFIG_SENSOR_ACCEL
+  {.label = pbl_i18n_noop("Raise timeout"),
+   .get_value = prv_raise_time_value,
+   .change = prv_raise_time_change,
+   .is_limited = prv_raise_time_is_limited},
+#endif
   {s_line, pbl_i18n_noop("Dark mode"), .get_value = prv_dark_mode_value,
    .change = prv_dark_mode_change},
   {s_line, pbl_i18n_noop("Hours"), .get_value = prv_dark_hours_value,
