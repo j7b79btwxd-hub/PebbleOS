@@ -3,14 +3,17 @@
 
 #include <fff.h>
 #include <pbl_test.h>
+#include <pebble/process_management/app_manager.h>
 #include <pebble/services/awake.h>
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/shell/normal/first_action.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/modals/modal_manager.h>
+#include <shell/system_app_ids.auto.h>
 
 DEFINE_FFF_GLOBALS;
 
+FAKE_VALUE_FUNC(AppInstallId, app_manager_get_current_app_id);
 FAKE_VALUE_FUNC(bool, awake_is_seen);
 FAKE_VALUE_FUNC(FirstAction, shell_prefs_get_first_action);
 FAKE_VALUE_FUNC(ModalPriority, modal_manager_get_focused_priority);
@@ -19,6 +22,7 @@ FAKE_VALUE_FUNC(bool, vibe_pattern_enqueue_step, uint32_t, bool);
 FAKE_VOID_FUNC(vibe_pattern_trigger_start);
 
 PBL_TEST_SETUP(first_action) {
+  RESET_FAKE(app_manager_get_current_app_id);
   RESET_FAKE(awake_is_seen);
   RESET_FAKE(shell_prefs_get_first_action);
   RESET_FAKE(modal_manager_get_focused_priority);
@@ -69,4 +73,14 @@ PBL_TEST(first_action, calls_and_alarms_pass) {
   pbl_test_assert(!first_action_handle_touch());
   modal_manager_get_focused_priority_fake.return_val = ModalPriorityNotification;
   pbl_test_assert(first_action_handle_touch());
+}
+
+PBL_TEST(first_action, music_buttons_pass) {
+  app_manager_get_current_app_id_fake.return_val = APP_ID_MUSIC;
+  pbl_test_assert(!first_action_handle_button(BUTTON_ID_UP, true));
+  pbl_test_assert(!first_action_handle_button(BUTTON_ID_UP, false));
+  pbl_test_assert(first_action_handle_touch());
+  // A notification over the app takes the buttons
+  modal_manager_get_focused_priority_fake.return_val = ModalPriorityNotification;
+  pbl_test_assert(first_action_handle_button(BUTTON_ID_UP, true));
 }
