@@ -25,7 +25,7 @@ We wanted a few things on our Pebble that PebbleOS does not have: light when you
 
 **Let's be frank: this was pretty much vibe coded.** An AI wrote nearly all of the new code, from ideas and feedback given while wearing the watch. It has unit tests and runs in the simulator, but nobody has reviewed it line by line. Expect rough edges.
 
-The goal is to add **important features**, not to get the longest battery life. We aim for about one week in normal use.
+The goal is to add **important features**, not to get the longest battery life. We aim for about one week in normal use for Pebble Round 2 (and probably 2-3 weeks on Pebble Time 2 - TBD)
 
 This fork is not made, reviewed or supported by Core Devices. Please don't report its bugs to them.
 
@@ -265,7 +265,7 @@ The word lists come from [wmkeyboard-data](https://github.com/wasi-master/wmkeyb
 
 **We don't know how long the battery lasts yet.** The code changes all the time, so it is hard to measure. We expect less than with the original firmware, and hope to get as close to it as possible.
 
-For us, about half of the original battery life is worth it for these features. The goal is about **one week in normal use**, but we have not measured it.
+For us, about half of the original battery life is worth it for these features. The goal is about **one week in normal use on Pebble Round 2**, but we have not measured it yet.
 
 **You can help:** use it for a few days and [tell us how it goes](https://github.com/j7b79btwxd-hub/PebbleOS/issues). Please include:
 
