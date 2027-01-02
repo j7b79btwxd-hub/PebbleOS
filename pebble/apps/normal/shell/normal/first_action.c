@@ -3,11 +3,13 @@
 
 #include <pbl/util/bits.h>
 
+#include <pebble/process_management/app_manager.h>
 #include <pebble/services/awake.h>
 #include <pebble/services/vibe_pattern.h>
 #include <pebble/shell/normal/first_action.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/modals/modal_manager.h>
+#include <shell/system_app_ids.auto.h>
 
 //! Two light ticks, unlike any other vibration
 #define TICK_SCALE  100
@@ -27,6 +29,12 @@ bool first_action_is_blocked(void) {
          !prv_is_urgent();
 }
 
+//! The buttons of the Music app are often used without looking
+static bool prv_is_music(void) {
+  return modal_manager_get_focused_priority() == ModalPriorityInvalid &&
+         app_manager_get_current_app_id() == APP_ID_MUSIC;
+}
+
 static bool prv_block(void) {
   if (!first_action_is_blocked()) {
     return false;
@@ -43,7 +51,7 @@ static bool prv_block(void) {
 bool first_action_handle_button(ButtonId button, bool down) {
   const uint8_t bit = PBL_BIT(button);
   if (down) {
-    if (prv_block()) {
+    if (!prv_is_music() && prv_block()) {
       s_blocked_buttons |= bit;
       return true;
     }

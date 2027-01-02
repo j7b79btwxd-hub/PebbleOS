@@ -443,7 +443,7 @@ static bool s_keyboard_swipe = true;
 #define PREF_KEY_KEYBOARD_OFFSET "keyboardOffset"
 static uint8_t s_keyboard_offset = KeyboardOffsetBitHigher;
 #define PREF_KEY_FIRST_ACTION "firstAction"
-static uint8_t s_first_action = FirstActionInteract;
+static uint8_t s_first_action = FirstActionVibrate;
 #define PREF_KEY_KEYBOARD_INFO "keyboardInfo"
 static bool s_keyboard_info = true;
 #define PREF_KEY_KEYBOARD_IN_APPS "keyboardInApps"
@@ -1294,7 +1294,7 @@ static bool prv_set_s_keyboard_offset(uint8_t *offset) {
 
 static bool prv_set_s_first_action(uint8_t *action) {
   const bool valid = (*action < FirstActionCount);
-  s_first_action = valid ? *action : FirstActionInteract;
+  s_first_action = valid ? *action : FirstActionVibrate;
   return valid;
 }
 
