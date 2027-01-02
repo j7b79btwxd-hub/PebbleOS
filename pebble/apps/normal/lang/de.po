@@ -291,6 +291,9 @@ msgstr "In Ordner legen"
 msgid "Remove from folder"
 msgstr "Aus Ordner nehmen"
 
+msgid "Keep app installed"
+msgstr "App behalten"
+
 msgid "New folder"
 msgstr "Neuer Ordner"
 

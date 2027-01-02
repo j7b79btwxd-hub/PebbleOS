@@ -291,6 +291,9 @@ msgstr "Naar map"
 msgid "Remove from folder"
 msgstr "Uit map halen"
 
+msgid "Keep app installed"
+msgstr "App behouden"
+
 msgid "New folder"
 msgstr "Nieuwe map"
 

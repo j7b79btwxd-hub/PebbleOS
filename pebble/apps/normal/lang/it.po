@@ -291,6 +291,9 @@ msgstr "Metti in cartella"
 msgid "Remove from folder"
 msgstr "Togli da cartella"
 
+msgid "Keep app installed"
+msgstr "Mantieni app"
+
 msgid "New folder"
 msgstr "Nuova cartella"
 

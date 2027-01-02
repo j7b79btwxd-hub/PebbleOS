@@ -366,7 +366,7 @@ static void prv_handle_glance_changed(void *data, void *context) {
 void launcher_app_glance_service_draw_glance_for_app_node(LauncherAppGlanceService *service,
                                                           GContext *ctx, const GRect *frame,
                                                           bool is_highlighted, int16_t round_inset,
-                                                          AppMenuNode *node) {
+                                                          GColor pin_color, AppMenuNode *node) {
   const bool use_glance_cache = prv_should_use_glance_cache_for_app_with_uuid(&node->uuid);
 
   LauncherAppGlance *glance = use_glance_cache
@@ -375,6 +375,7 @@ void launcher_app_glance_service_draw_glance_for_app_node(LauncherAppGlanceServi
 
   if (glance) {
     glance->round_inset = round_inset;
+    glance->pin_color = pin_color;
   }
 
   // Draw the glance in the provided frame

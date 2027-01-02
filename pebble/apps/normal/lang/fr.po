@@ -291,6 +291,9 @@ msgstr "Mettre en dossier"
 msgid "Remove from folder"
 msgstr "Sortir du dossier"
 
+msgid "Keep app installed"
+msgstr "Garder l'app"
+
 msgid "New folder"
 msgstr "Nouveau dossier"
 

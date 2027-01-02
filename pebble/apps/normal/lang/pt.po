@@ -291,6 +291,9 @@ msgstr "Mover p/ pasta"
 msgid "Remove from folder"
 msgstr "Tirar da pasta"
 
+msgid "Keep app installed"
+msgstr "Manter app"
+
 msgid "New folder"
 msgstr "Nova pasta"
 

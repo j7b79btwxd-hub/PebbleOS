@@ -25,6 +25,8 @@ typedef struct LauncherRow {
   LauncherRowKind kind;
   //! The index of a folder, or of an app in the data source's list. The owner's for a button.
   uint16_t index;
+  //! An app that is never removed to make room, which gets a pin
+  bool kept;
 } LauncherRow;
 
 //! Height of a button row, selected or not

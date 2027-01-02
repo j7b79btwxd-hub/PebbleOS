@@ -291,6 +291,9 @@ msgstr "Mover a carpeta"
 msgid "Remove from folder"
 msgstr "Sacar de carpeta"
 
+msgid "Keep app installed"
+msgstr "Conservar app"
+
 msgid "New folder"
 msgstr "Carpeta nueva"
 
