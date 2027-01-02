@@ -320,11 +320,13 @@ static uint16_t prv_score(const Search *search, const Word *word) {
 }
 
 //! Put a match in its place. One that is there already, from another file, keeps the best score.
-static void prv_insert(WordMatches *matches, const char *text, uint16_t score, uint32_t corrected) {
+//! @return Where it is in the list, or NULL
+static WordMatch *prv_insert(WordMatches *matches, const char *text, uint16_t score,
+                             uint32_t corrected) {
   for (int i = 0; i < matches->count; i++) {
     if (strcmp(matches->list[i].text, text) == 0) {
       if (matches->list[i].score >= score) {
-        return;
+        return nullptr;
       }
       matches->count--;
       matches->total--;
@@ -339,14 +341,16 @@ static void prv_insert(WordMatches *matches, const char *text, uint16_t score, u
     at--;
   }
   if (at == WORDS_MAX) {
-    return;
+    return nullptr;
   }
   matches->count = (uint8_t)PBL_MIN(matches->count + 1, WORDS_MAX);
   memmove(&matches->list[at + 1], &matches->list[at],
           (size_t)(matches->count - 1 - at) * sizeof(WordMatch));
   matches->list[at].score = score;
   matches->list[at].corrected = corrected;
+  matches->list[at].drawn = 0;
   strcpy(matches->list[at].text, text);
+  return &matches->list[at];
 }
 
 static void prv_add(Search *search, const Word *word) {
@@ -814,13 +818,13 @@ static void prv_clear(WordMatches *matches) {
   matches->typed_score = 0;
 }
 
-static void prv_insert_scored(WordMatches *matches, const Word *word, int32_t score,
-                              uint32_t corrected) {
+static WordMatch *prv_insert_scored(WordMatches *matches, const Word *word, int32_t score,
+                                    uint32_t corrected) {
   if (word->size >= WORDS_SIZE || score <= 0 ||
       (matches->count == WORDS_MAX && score <= matches->list[WORDS_MAX - 1].score)) {
-    return;
+    return nullptr;
   }
-  prv_insert(matches, word->text, (uint16_t)score, corrected);
+  return prv_insert(matches, word->text, (uint16_t)score, corrected);
 }
 
 //! Get how much each letter costs in the place of each typed one
@@ -1043,28 +1047,56 @@ static bool prv_can_skip_trace(const Scan *scan, uint16_t group) {
   return count > 0 && !(scan->packs->first_digits & (1u << (start >> 28)));
 }
 
+//! @return The size in bytes of the first letters of a text
+static uint8_t prv_get_size(const Reader *reader, const char *text, int num_letters) {
+  const char *at = text;
+  while (*at && num_letters > 0) {
+    char plain[2];
+    prv_fold_char(reader->chars, reader->header.num_chars, &at, plain);
+    num_letters -= (plain[0] != '\0') + (plain[1] != '\0');
+  }
+  return (uint8_t)(at - text);
+}
+
 static void prv_trace_word(const Scan *scan, const Word *word, int num_letters) {
   const WordPacks *packs = scan->packs;
   const uint8_t *letters = (const uint8_t *)word->letters;
   if (num_letters < 2 || !(packs->first & (1u << letters[0])) ||
-      !(packs->last & (1u << letters[num_letters - 1]))) {
+      (!scan->complete && !(packs->last & (1u << letters[num_letters - 1])))) {
     return;
   }
+  int32_t best = scan->matches->count > 0 ? scan->matches->list[0].score - MAX_BEHIND : 0;
+  int best_drawn = 0;
   int32_t length = 0;
-  for (int i = 1; i < num_letters; i++) {
-    length += packs->key_distances[letters[i - 1]][letters[i]];
+  for (int drawn = 2; drawn <= num_letters; drawn++) {
+    length += packs->key_distances[letters[drawn - 2]][letters[drawn - 1]];
+    const int more = num_letters - drawn;
+    if ((more > 0 && !scan->complete) || !(packs->last & (1u << letters[drawn - 1]))) {
+      continue;
+    }
+    const int32_t score = SCORE_BASE + SCORE_FREQ(word->freq) -
+                          (more > 0 ? COST_LONGER + COST_MORE_LETTER * more : 0);
+    if (score < best || PBL_ABS(length - packs->length) >
+                            40 * TRACE_UNIT + PBL_MAX(length, packs->length) * 2 / 5) {
+      continue;
+    }
+    const int32_t traced = score - prv_trace_cost(packs, packs->keys, word, drawn, length);
+    if (traced >= best) {
+      best = traced;
+      best_drawn = drawn;
+    }
   }
-  if (PBL_ABS(length - packs->length) > 40 * TRACE_UNIT + PBL_MAX(length, packs->length) * 2 / 5) {
+  if (best_drawn == 0) {
     return;
   }
-  prv_insert_scored(scan->matches, word,
-                    SCORE_BASE + SCORE_FREQ(word->freq) -
-                        prv_trace_cost(packs, packs->keys, word, num_letters, length),
-                    0);
+  WordMatch *match = prv_insert_scored(scan->matches, word, best, 0);
+  if (match && best_drawn < num_letters) {
+    match->drawn = prv_get_size(&packs->reader, word->text, best_drawn);
+  }
 }
 
 void words_trace(WordPacks *packs, const WordKeys *keys, const WordPoint *path, size_t num_points,
-                 WordMatches *matches) {
+                 bool complete, WordMatches *matches) {
   prv_clear(matches);
   if (num_points < 2) {
     return;
@@ -1087,7 +1119,8 @@ void words_trace(WordPacks *packs, const WordKeys *keys, const WordPoint *path, 
   }
   for (uint8_t slot = 0; slot < LANGUAGE_PACK_COUNT; slot++) {
     if (prv_open_loaded(packs, slot)) {
-      const Scan scan = {.packs = packs, .pack = &packs->packs[slot], .matches = matches};
+      const Scan scan =
+          {.packs = packs, .pack = &packs->packs[slot], .matches = matches, .complete = complete};
       prv_scan_groups(&scan, prv_can_skip_trace, prv_trace_word);
       prv_close(&packs->reader);
     }

@@ -17,6 +17,7 @@
 typedef struct WordMatch {
   uint32_t corrected; //!< a bit for each letter that is not the one typed, accents aside
   uint16_t score;
+  uint8_t drawn; //!< how many bytes of it a finger drew so far, or 0 for all
   char text[WORDS_SIZE];
 } WordMatch;
 
@@ -68,8 +69,9 @@ void words_correct(WordPacks *packs, const WordKeys *keys, const char *typed,
                    const WordPoint *touches, bool complete, WordMatches *matches);
 
 //! Find the words that a finger drew from key to key
+//! @param complete Also find longer words, for a path that has not ended
 void words_trace(WordPacks *packs, const WordKeys *keys, const WordPoint *path, size_t num_points,
-                 WordMatches *matches);
+                 bool complete, WordMatches *matches);
 #else
 static inline bool words_are_installed(void) {
   return false;
@@ -92,7 +94,7 @@ static inline void words_correct(WordPacks *packs, const WordKeys *keys, const c
 }
 
 static inline void words_trace(WordPacks *packs, const WordKeys *keys, const WordPoint *path,
-                               size_t num_points, WordMatches *matches) {
+                               size_t num_points, bool complete, WordMatches *matches) {
   *matches = (WordMatches){};
 }
 #endif

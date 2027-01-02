@@ -2255,7 +2255,7 @@ static void prv_type_drawn(TextEntryData *data) {
     prv_type(data, " ");
   }
   const WordKeys keys = prv_get_word_keys(data);
-  words_trace(prv_packs(data), &keys, data->path, data->num_points, data->matches);
+  words_trace(prv_packs(data), &keys, data->path, data->num_points, false, data->matches);
   if (data->matches->count == 0) {
     prv_find_words(data, false);
     graphics_input_haptic(GraphicsHaptic_Thud);

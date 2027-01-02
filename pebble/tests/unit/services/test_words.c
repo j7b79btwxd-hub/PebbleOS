@@ -278,11 +278,20 @@ PBL_TEST(words, drawn_words) {
       path[count] = keys.keys[*c - 'a'];
       path[count++].y += 5;
     }
-    words_trace(packs, &keys, path, count, &s_matches);
+    words_trace(packs, &keys, path, count, false, &s_matches);
     pbl_test_assert(s_matches.count > 0);
     pbl_test_assert_str_eq(s_matches.list[0].text, s_drawn[i][1]);
   }
-  words_trace(packs, &keys, keys.keys, 1, &s_matches);
+  // A longer word, while the finger still draws it
+  const WordPoint start[] = {
+    keys.keys['e' - 'a'], keys.keys['l' - 'a'], keys.keys['e' - 'a'], keys.keys['c' - 'a'],
+    keys.keys['t' - 'a']
+  };
+  words_trace(packs, &keys, start, sizeof(start) / sizeof(start[0]), true, &s_matches);
+  pbl_test_assert(s_matches.count > 0);
+  pbl_test_assert_str_eq(s_matches.list[0].text, "élection");
+  pbl_test_assert_eq(s_matches.list[0].drawn, sizeof("élect") - 1);
+  words_trace(packs, &keys, keys.keys, 1, false, &s_matches);
   pbl_test_assert_eq(s_matches.count, 0);
 
   // Another file took its place
@@ -382,7 +391,7 @@ PBL_TEST(words, broken_files_are_safe) {
     if (packs) {
       prv_correct(packs, "elect", 3, true);
       const WordKeys keys = prv_make_keys();
-      words_trace(packs, &keys, keys.keys, 5, &s_matches);
+      words_trace(packs, &keys, keys.keys, 5, false, &s_matches);
       pbl_test_assert(s_matches.count <= s_matches.total);
     }
     words_unload(packs);
