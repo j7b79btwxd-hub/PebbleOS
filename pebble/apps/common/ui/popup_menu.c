@@ -1,8 +1,11 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <string.h>
+
 #include <pbl/i18n/i18n.h>
 #include <pbl/kernel/malloc.h>
+#include <pbl/util/math.h>
 
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/graphics/fonts.h>
@@ -150,6 +153,43 @@ static void prv_draw_notice(GContext *ctx, const PopupMenu *menu, const Layer *c
   prv_draw_dot(ctx, left + title_w + DOT_GAP, NOTICE_LINE_H / 2 + 2);
 }
 
+static int16_t prv_width_of(GContext *ctx, const char *text, size_t len, GFont font) {
+  char part[64];
+  len = PBL_MIN(len, sizeof(part) - 1);
+  memcpy(part, text, len);
+  part[len] = '\0';
+  return graphics_text_layout_get_max_used_size(ctx, part, font, GRect(0, 0, 1000, 40),
+                                                GTextOverflowModeTrailingEllipsis,
+                                                GTextAlignmentLeft, nullptr)
+      .w;
+}
+
+void popup_menu_draw_marks(GContext *ctx, const char *text, GFont font, GPoint origin,
+                           uint32_t marks, GColor background, int16_t top, int16_t height) {
+  // Yellow would not show on the yellow accent colors
+  const bool is_yellow = background.r == 3 && background.g >= 2 && background.b <= 2;
+  const GColor color = PBL_IF_COLOR_ELSE(is_yellow ? GColorWhite : GColorYellow, GColorWhite);
+  size_t at = 0;
+  for (; marks && text[at]; marks >>= 1) {
+    size_t end = at + 1;
+    while (((uint8_t)text[end] & 0xc0) == 0x80) {
+      end++;
+    }
+    if (marks & 1) {
+      const int16_t left = prv_width_of(ctx, text, at, font);
+      const int16_t width = prv_width_of(ctx, text, end, font) - left;
+      char c[5] = "";
+      memcpy(c, &text[at], PBL_MIN(end - at, sizeof(c) - 1));
+      graphics_context_set_fill_color(ctx, color);
+      graphics_fill_rect(ctx, &GRect(origin.x + left - 1, origin.y + top, width + 1, height));
+      graphics_context_set_text_color(ctx, GColorBlack);
+      graphics_draw_text(ctx, c, font, GRect(origin.x + left, origin.y, width + 20, 40),
+                         GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+    }
+    at = end;
+  }
+}
+
 static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index,
                          void *context) {
   const PopupMenu *menu = context;
@@ -192,6 +232,13 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
   }
   graphics_draw_text(ctx, label, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft,
                      nullptr);
+  const uint32_t marks = menu->config->get_marks ? menu->config->get_marks(item, menu->context) : 0;
+  if (marks) {
+    const GColor background = menu_cell_layer_is_highlighted(cell_layer)
+                                  ? shell_prefs_get_theme_highlight_color()
+                                  : system_theme_get_bg_color();
+    popup_menu_draw_marks(ctx, label, font, text.origin, marks, background, 3, 19);
+  }
 }
 
 static void prv_draw_header(GContext *ctx, const Layer *cell_layer, uint16_t section_index,

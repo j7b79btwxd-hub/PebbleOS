@@ -141,6 +141,33 @@ bool shell_prefs_is_keyboard_layout_chosen(void);
 bool shell_prefs_get_keyboard_words(void);
 void shell_prefs_set_keyboard_words(bool enabled);
 
+//! Replace words that were probably mistyped, on the layouts with a key for each letter
+bool shell_prefs_get_keyboard_corrects(void);
+void shell_prefs_set_keyboard_corrects(bool enabled);
+
+//! Write words by sliding over their letters, on the same layouts
+bool shell_prefs_get_keyboard_swipe(void);
+void shell_prefs_set_keyboard_swipe(bool enabled);
+
+//! How far from the finger the keyboard takes a touch. The values are saved, so they can't change.
+typedef enum KeyboardOffset {
+  KeyboardOffsetLotHigher = 0,
+  KeyboardOffsetHigher,
+  KeyboardOffsetBitHigher,
+  KeyboardOffsetNone,
+  KeyboardOffsetBitLower,
+  KeyboardOffsetLower,
+  KeyboardOffsetLotLower,
+  KeyboardOffsetCount,
+} KeyboardOffset;
+
+KeyboardOffset shell_prefs_get_keyboard_offset(void);
+void shell_prefs_set_keyboard_offset(KeyboardOffset offset);
+
+//! Explain in a box what a key of the keyboard did, or why it did nothing
+bool shell_prefs_get_keyboard_info(void);
+void shell_prefs_set_keyboard_info(bool enabled);
+
 //! Offer the keyboard when an app asks for dictation
 bool shell_prefs_get_keyboard_in_apps(void);
 void shell_prefs_set_keyboard_in_apps(bool enabled);

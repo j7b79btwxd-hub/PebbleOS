@@ -100,11 +100,17 @@ msgstr "Tipo de teclado"
 msgid "Suggestions"
 msgstr "Sugerencias"
 
+msgid "Autocorrection"
+msgstr "Autocorrección"
+
+msgid "Swipe"
+msgstr "Deslizar"
+
 msgid "Missing words"
 msgstr "Faltan palabras"
 
-msgid "T9 (missing words)"
-msgstr "T9 (faltan palabras)"
+msgid "Grid 9 (missing words)"
+msgstr "Grid 9 (faltan palabras)"
 
 msgid "Phone needed"
 msgstr "Falta el teléfono"
@@ -479,6 +485,45 @@ msgstr "Brillo bajo"
 #. Settings item: the backlight fades between two levels, instead of changing at once
 msgid "Smooth Brightness"
 msgstr "Brillo gradual"
+
+msgid "Keyboard Vertical Offset"
+msgstr "Ajuste vertical teclado"
+
+msgid "Keyboard Info Box"
+msgstr "Avisos del teclado"
+
+msgid "Review message"
+msgstr "Revisar mensaje"
+
+msgid "Back to first option"
+msgstr "Primera opción"
+
+msgid "No correction available"
+msgstr "Sin corrección"
+
+msgid "Vertical Offset"
+msgstr "Ajuste vertical"
+
+msgid "A Lot Higher"
+msgstr "Mucho más arriba"
+
+msgid "Higher"
+msgstr "Más arriba"
+
+msgid "A Bit Higher"
+msgstr "Algo más arriba"
+
+msgid "No Offset"
+msgstr "Sin ajuste"
+
+msgid "A Bit Lower"
+msgstr "Algo más abajo"
+
+msgid "Lower"
+msgstr "Más abajo"
+
+msgid "A Lot Lower"
+msgstr "Mucho más abajo"
 
 msgid "Touch Test"
 msgstr "Prueba táctil"

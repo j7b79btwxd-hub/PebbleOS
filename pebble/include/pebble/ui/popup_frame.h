@@ -60,7 +60,8 @@ typedef struct PopupFrame {
   TouchNavWidgetNode list_node;
   PopupListHold list_hold;
   void *list_context;
-  KinoReel *icon; //!< owned by the frame, may be NULL
+  const ScrollLayer *scroll; //!< see popup_frame_attach_scroll()
+  KinoReel *icon;            //!< owned by the frame, may be NULL
   char title[POPUP_FRAME_TITLE_LEN];
 } PopupFrame;
 
@@ -102,6 +103,10 @@ GColor popup_frame_get_header_fg_color(void);
 //! @param hold May be NULL
 void popup_frame_attach_list(PopupFrame *frame, MenuLayer *list, Layer *root, PopupListHold hold,
                              void *context);
+
+//! Show a scroll bar for content that scrolls and is not a list. It has the frame
+//! popup_frame_get_content().
+void popup_frame_attach_scroll(PopupFrame *frame, const ScrollLayer *scroll);
 
 //! Call it before the list is deinitialized
 void popup_frame_deinit(PopupFrame *frame);

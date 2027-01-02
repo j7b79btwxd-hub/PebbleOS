@@ -146,23 +146,37 @@ Put apps in folders, move them, or sort them by name or by last use. Hold an app
 
 ### Keyboard
 
-Reply to notifications by typing, on a T9, alphabetical, QWERTY or AZERTY keyboard. The globe key changes the layout. Hold a key for its accents. The keyboard also opens in apps that ask for dictation, with dictation one press away.
+Reply to notifications by typing, on a Grid 9, alphabetical, QWERTY or AZERTY keyboard. Grid 9 has the nine keys of old phones, with several letters on each. The globe key changes the layout. Hold a key for its accents. Touch your message to read all of it. The keyboard also opens in apps that ask for dictation, with dictation one press away.
 
 With a word pack, every layout completes your words and adds the accents:
 
 - The end of the best word is shown in gray. Space, punctuation or OK accepts it.
 - Touch the word to choose another one, or to keep what you typed.
+- The round arrow next to the microphone shows the next word. Hold it to list them all. A small box and a vibration tell when it is back at the first word, or has nothing to show. To hide the box: Settings > Experimental > Keyboard Info Box.
 - Backspace right after a word was completed gives you back what you typed.
-- On T9, press each key once per letter. T9 needs a word pack.
+- On Grid 9, press each key once per letter. Grid 9 needs a word pack.
+
+On the alphabetical, QWERTY and AZERTY keyboards, a word pack also gives you:
+
+- **Autocorrection**: missed a key? The word you probably meant takes the place of what you typed, with the corrected letters in yellow. Touch the word to get back what you typed.
+- **Swipe**: slide from letter to letter without lifting your finger to write a whole word. The best guess shows while you slide, with the letters still to come in gray. Touch the word to choose another one. A space is added between words.
+
+Turn suggestions, autocorrection and swipe on or off from the globe key.
+
+Fingers often land lower than you think, so the keyboard takes each touch a bit higher. To change it: Settings > Experimental > Keyboard Vertical Offset.
 
 See [Word packs](#word-packs) to add one. Without one, the other layouts type letter by letter.
 
 <p>
   <img src="docs/_static/images/fork/reply-menu.png" width="170" alt="Reply menu with Keyboard first, then Voice and Canned messages">
-  <img src="docs/_static/images/fork/keyboard-t9.png" width="170" alt="T9 keyboard completing the word Tomorrow">
+  <img src="docs/_static/images/fork/keyboard-t9.png" width="170" alt="Grid 9 keyboard completing the word Tomorrow">
   <img src="docs/_static/images/fork/keyboard-words.png" width="170" alt="List of the possible words">
   <img src="docs/_static/images/fork/keyboard-typing.png" width="170" alt="QWERTY keyboard completing a word">
   <img src="docs/_static/images/fork/keyboard-variants.png" width="170" alt="Accents of the letter e">
+  <img src="docs/_static/images/fork/keyboard-correct.png" width="170" alt="Autocorrection with the corrected letter of Tomorrow in yellow">
+  <img src="docs/_static/images/fork/keyboard-swipe.png" width="170" alt="Line that follows the finger while it swipes the word thanks">
+  <img src="docs/_static/images/fork/keyboard-message.png" width="170" alt="Popup with the whole message">
+  <img src="docs/_static/images/fork/keyboard-options.png" width="170" alt="Globe key menu with Suggestions, Autocorrection and Swipe">
 </p>
 
 ### Passcode

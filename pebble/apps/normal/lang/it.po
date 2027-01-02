@@ -100,11 +100,17 @@ msgstr "Tipo di tastiera"
 msgid "Suggestions"
 msgstr "Suggerimenti"
 
+msgid "Autocorrection"
+msgstr "Correzione auto"
+
+msgid "Swipe"
+msgstr "Scorrimento"
+
 msgid "Missing words"
 msgstr "Parole mancanti"
 
-msgid "T9 (missing words)"
-msgstr "T9 (parole mancanti)"
+msgid "Grid 9 (missing words)"
+msgstr "Grid 9 (parole mancanti)"
 
 msgid "Phone needed"
 msgstr "Serve il telefono"
@@ -479,6 +485,45 @@ msgstr "Luminosità bassa"
 #. Settings item: the backlight fades between two levels, instead of changing at once
 msgid "Smooth Brightness"
 msgstr "Luminosità graduale"
+
+msgid "Keyboard Vertical Offset"
+msgstr "Spostamento tastiera"
+
+msgid "Keyboard Info Box"
+msgstr "Avvisi tastiera"
+
+msgid "Review message"
+msgstr "Rivedi messaggio"
+
+msgid "Back to first option"
+msgstr "Prima opzione"
+
+msgid "No correction available"
+msgstr "Nessuna correzione"
+
+msgid "Vertical Offset"
+msgstr "Spostamento"
+
+msgid "A Lot Higher"
+msgstr "Molto più in alto"
+
+msgid "Higher"
+msgstr "Più in alto"
+
+msgid "A Bit Higher"
+msgstr "Un po' più in alto"
+
+msgid "No Offset"
+msgstr "Nessuno"
+
+msgid "A Bit Lower"
+msgstr "Un po' più in basso"
+
+msgid "Lower"
+msgstr "Più in basso"
+
+msgid "A Lot Lower"
+msgstr "Molto più in basso"
 
 msgid "Touch Test"
 msgstr "Test tocco"

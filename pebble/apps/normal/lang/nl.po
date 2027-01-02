@@ -100,11 +100,17 @@ msgstr "Toetsindeling"
 msgid "Suggestions"
 msgstr "Suggesties"
 
+msgid "Autocorrection"
+msgstr "Autocorrectie"
+
+msgid "Swipe"
+msgstr "Vegen"
+
 msgid "Missing words"
 msgstr "Woorden ontbreken"
 
-msgid "T9 (missing words)"
-msgstr "T9 (woorden ontbreken)"
+msgid "Grid 9 (missing words)"
+msgstr "Grid 9 (woorden ontbreken)"
 
 msgid "Phone needed"
 msgstr "Telefoon nodig"
@@ -479,6 +485,45 @@ msgstr "Lage helderheid"
 #. Settings item: the backlight fades between two levels, instead of changing at once
 msgid "Smooth Brightness"
 msgstr "Vloeiende helderheid"
+
+msgid "Keyboard Vertical Offset"
+msgstr "Toetsenbordverschuiving"
+
+msgid "Keyboard Info Box"
+msgstr "Toetsenbordtips"
+
+msgid "Review message"
+msgstr "Bericht nalezen"
+
+msgid "Back to first option"
+msgstr "Weer eerste optie"
+
+msgid "No correction available"
+msgstr "Geen correctie"
+
+msgid "Vertical Offset"
+msgstr "Verschuiving"
+
+msgid "A Lot Higher"
+msgstr "Veel hoger"
+
+msgid "Higher"
+msgstr "Hoger"
+
+msgid "A Bit Higher"
+msgstr "Iets hoger"
+
+msgid "No Offset"
+msgstr "Geen"
+
+msgid "A Bit Lower"
+msgstr "Iets lager"
+
+msgid "Lower"
+msgstr "Lager"
+
+msgid "A Lot Lower"
+msgstr "Veel lager"
 
 msgid "Touch Test"
 msgstr "Aanraaktest"

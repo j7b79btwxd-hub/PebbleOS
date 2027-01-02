@@ -14,6 +14,10 @@ typedef struct TapArea {
   //! Optional. A finger held still, in place of the tap. Without it, that is a tap.
   void (*long_press)(GPoint point, void *context);
   void (*swipe)(SwipeDirection direction, void *context);
+  //! Optional. @return True to get the points of a touch that starts there through trace, instead
+  //! of a tap or a swipe
+  bool (*trace_can_start)(GPoint point, void *context);
+  void (*trace)(GPoint point, bool lifted, void *context);
   void *context;
 } TapArea;
 

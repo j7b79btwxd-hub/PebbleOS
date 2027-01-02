@@ -607,6 +607,22 @@ PBL_TEST(shell_prefs, simple_flags) {
   shell_prefs_set_keyboard_words(false);
   pbl_test_assert(!shell_prefs_get_keyboard_words());
 
+  pbl_test_assert(shell_prefs_get_keyboard_corrects());
+  shell_prefs_set_keyboard_corrects(false);
+  pbl_test_assert(!shell_prefs_get_keyboard_corrects());
+
+  pbl_test_assert(shell_prefs_get_keyboard_swipe());
+  shell_prefs_set_keyboard_swipe(false);
+  pbl_test_assert(!shell_prefs_get_keyboard_swipe());
+
+  pbl_test_assert_eq(shell_prefs_get_keyboard_offset(), KeyboardOffsetBitHigher);
+  shell_prefs_set_keyboard_offset(KeyboardOffsetLotLower);
+  pbl_test_assert_eq(shell_prefs_get_keyboard_offset(), KeyboardOffsetLotLower);
+
+  pbl_test_assert(shell_prefs_get_keyboard_info());
+  shell_prefs_set_keyboard_info(false);
+  pbl_test_assert(!shell_prefs_get_keyboard_info());
+
   pbl_test_assert(shell_prefs_get_keyboard_in_apps());
   shell_prefs_set_keyboard_in_apps(false);
   pbl_test_assert(!shell_prefs_get_keyboard_in_apps());
