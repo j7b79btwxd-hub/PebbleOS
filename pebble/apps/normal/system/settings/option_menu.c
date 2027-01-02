@@ -6,6 +6,8 @@
 #include <pebble/applib/app_malloc.h>
 #include <pebble/apps/system/settings/menu.h>
 #include <pebble/apps/system/settings/option_menu.h>
+#include <pebble/graphics/ui/input.h>
+#include <pebble/shell/system_theme.h>
 
 static void prv_menu_unload(OptionMenu *option_menu, void *context) {
   SettingsOptionMenuData *data = context;
@@ -25,7 +27,20 @@ static void prv_menu_draw_row(OptionMenu *option_menu, GContext *ctx, const Laye
                               const GRect *cell_frame, uint32_t row, bool selected, void *context) {
   SettingsOptionMenuData *data = context;
   const char *title = pbl_i18n_get(data->rows[row], option_menu);
+  if ((int)row == data->disabled_row && !selected) {
+    graphics_context_set_text_color(ctx,
+                                    system_theme_is_dark_mode() ? GColorLightGray : GColorDarkGray);
+  }
   option_menu_system_draw_row(option_menu, ctx, cell_layer, cell_frame, title, selected, context);
+}
+
+static void prv_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  SettingsOptionMenuData *data = context;
+  if (selection == data->disabled_row) {
+    graphics_input_haptic(GraphicsHaptic_Thud);
+    return;
+  }
+  data->callbacks.select(option_menu, selection, context);
 }
 
 static uint16_t prv_menu_get_cell_height(OptionMenu *option_menu, uint16_t row, bool selected,
@@ -61,7 +76,9 @@ OptionMenu *settings_option_menu_create(const char *i18n_title_key,
     .context = context,
     .num_rows = num_rows,
     .rows = rows,
+    .disabled_row = OPTION_MENU_CHOICE_NONE,
   };
+  callbacks.select = prv_menu_select;
   callbacks.draw_row = prv_menu_draw_row;
   if (!callbacks.get_cell_height) {
     callbacks.get_cell_height = prv_menu_get_cell_height;
@@ -83,6 +100,11 @@ OptionMenu *settings_option_menu_push(const char *i18n_title_key,
     app_window_stack_push(&option_menu->window, animated);
   }
   return option_menu;
+}
+
+void settings_option_menu_set_disabled_row(OptionMenu *option_menu, int row) {
+  SettingsOptionMenuData *data = option_menu->context;
+  data->disabled_row = row;
 }
 
 void *settings_option_menu_get_context(SettingsOptionMenuData *data) {
