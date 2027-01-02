@@ -22,14 +22,16 @@
 #define COMPOSITOR_RING_COLOR_PX 2
 /** @brief Width of the black line that separates it from the content. */
 #define COMPOSITOR_RING_GAP_PX 1
-/** @brief Width of the optional shading, black pixels that fade out towards the center. */
-#define COMPOSITOR_RING_SHADE_PX 4
+/** @brief Width of the optional glow, which has the color of the line and fades out inwards. */
+#define COMPOSITOR_RING_GLOW_PX 4
+/** @brief Width of the black under the glow, which fades out further in. */
+#define COMPOSITOR_RING_SHADE_PX 7
 
 /** @brief Look of the ring. */
 typedef struct {
   uint8_t argb;      /**< Color, or 0 for no ring. */
   uint8_t dash_argb; /**< Color of the dashes over the line, or 0 for none. */
-  bool shaded;       /**< Whether to add the shading. */
+  bool glows;        /**< Whether to add the glow and the black under it. */
 } CompositorRing;
 
 /**

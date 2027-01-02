@@ -46,9 +46,10 @@ static_assert(HALF_WIDTH <= UINT8_MAX);
 #define QUARTER_LENGTH (HALF_WIDTH + HALF_HEIGHT)
 #endif
 
-//! Black pixels out of 16 in each step of the shading, from the ring towards the center
-static const uint8_t s_shade_levels[COMPOSITOR_RING_SHADE_PX] = {14, 10, 6, 2};
-//! Order in which the pixels of a 4x4 square turn black
+//! Pixels out of 16 in each step from the ring towards the center. The glow is always over black.
+static const uint8_t s_shade_levels[COMPOSITOR_RING_SHADE_PX] = {16, 16, 14, 11, 8, 5, 2};
+static const uint8_t s_glow_levels[COMPOSITOR_RING_SHADE_PX] = {14, 10, 6, 2};
+//! Order in which the pixels of a 4x4 square are set
 static const uint8_t s_dither[4][4] = {
   {0, 8, 2, 10},
   {12, 4, 14, 6},
@@ -122,7 +123,7 @@ void compositor_ring_set(CompositorRing ring) {
 
 bool compositor_ring_is_pending(void) {
   return s_next_look.argb != s_look.argb || s_next_look.dash_argb != s_look.dash_argb ||
-         s_next_look.shaded != s_look.shaded;
+         s_next_look.glows != s_look.glows;
 }
 
 bool compositor_ring_take(void) {
@@ -146,7 +147,7 @@ static const RingRow *prv_find_row(uint16_t y) {
 
 //! Number of pixels to keep at each end of a row
 static size_t prv_get_covered(const RingRow *row) {
-  return (s_look.shaded ? row->shade[COMPOSITOR_RING_SHADE_PX - 1] : row->end) - row->first;
+  return (s_look.glows ? row->shade[COMPOSITOR_RING_SHADE_PX - 1] : row->end) - row->first;
 }
 
 //! Whether a pixel of the top left quarter is in a dash. One is centered on the middle of each
@@ -171,14 +172,16 @@ static void prv_dash_row(uint8_t *line, const RingRow *row, uint16_t y) {
   }
 }
 
-static void prv_shade_row(uint8_t *line, const RingRow *row, uint16_t y) {
+static void prv_glow_row(uint8_t *line, const RingRow *row, uint16_t y) {
   const uint8_t *dither = s_dither[PBL_MIN(y, PBL_DISPLAY_HEIGHT - 1 - y) % 4];
   uint16_t x = row->end;
   for (uint16_t i = 0; i < COMPOSITOR_RING_SHADE_PX; i++) {
     for (; x < row->shade[i]; x++) {
-      if (dither[x % 4] < s_shade_levels[i]) {
-        line[x] = GColorBlackARGB8;
-        line[PBL_DISPLAY_WIDTH - 1 - x] = GColorBlackARGB8;
+      const uint8_t level = dither[x % 4];
+      if (level < s_shade_levels[i]) {
+        const uint8_t argb = (level < s_glow_levels[i]) ? s_look.argb : GColorBlackARGB8;
+        line[x] = argb;
+        line[PBL_DISPLAY_WIDTH - 1 - x] = argb;
       }
     }
   }
@@ -209,8 +212,8 @@ void compositor_ring_apply(FrameBuffer *fb, uint16_t y0, uint16_t y1) {
     if (s_look.dash_argb != 0) {
       prv_dash_row(line, row, y);
     }
-    if (s_look.shaded) {
-      prv_shade_row(line, row, y);
+    if (s_look.glows) {
+      prv_glow_row(line, row, y);
     }
   }
 }

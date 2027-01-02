@@ -65,8 +65,9 @@ bool lock_service_is_locked(void) {
 }
 
 void compositor_set_ring(CompositorRing ring) {
-  // Only asleep is shaded, and only locked is dashed
-  pbl_test_assert_eq(ring.shaded, ring.argb == GColorVividCeruleanARGB8);
+  // Only asleep and full glow, and only locked is dashed
+  const bool full = ring.argb == GColorGreenARGB8 && s_battery.charge_percent == 100;
+  pbl_test_assert_eq(ring.glows, full || ring.argb == GColorVividCeruleanARGB8);
   pbl_test_assert_eq(ring.dash_argb, (s_locked && s_enabled) ? GColorDarkGrayARGB8 : 0);
   s_ring = ring;
 }
@@ -128,7 +129,7 @@ PBL_TEST(status_ring, color_of_each_state) {
   prv_set_battery(9, false);
   ASSERT_RING(GColorRed);
   prv_set_battery(50, true);
-  ASSERT_RING(GColorIslamicGreen);
+  ASSERT_RING(GColorGreen);
   prv_set_battery(100, true);
   ASSERT_RING(GColorGreen);
   prv_set_battery(50, false);
@@ -146,7 +147,7 @@ PBL_TEST(status_ring, first_state_wins) {
   prv_set_awake(false);
   ASSERT_RING(GColorVividCerulean);
   prv_set_battery(5, true);
-  ASSERT_RING(GColorIslamicGreen);
+  ASSERT_RING(GColorGreen);
 }
 
 PBL_TEST(status_ring, locked_keeps_the_color) {
@@ -155,7 +156,7 @@ PBL_TEST(status_ring, locked_keeps_the_color) {
   prv_set_awake(false);
   ASSERT_RING(GColorVividCerulean);
   prv_set_battery(50, true);
-  ASSERT_RING(GColorIslamicGreen);
+  ASSERT_RING(GColorGreen);
   prv_set_battery(50, false);
   prv_set_awake(true);
   prv_set_locked(false);
@@ -170,5 +171,5 @@ PBL_TEST(status_ring, off) {
   prv_set_battery(5, true);
   ASSERT_RING(GColorClear);
   prv_set_enabled(true);
-  ASSERT_RING(GColorIslamicGreen);
+  ASSERT_RING(GColorGreen);
 }

@@ -150,27 +150,35 @@ PBL_TEST(compositor_ring, outer_corners_are_round) {
   pbl_test_assert_eq(prv_pixel(LAST_X - x, LAST_Y), corner);
 }
 
-PBL_TEST(compositor_ring, shading_fades_towards_the_center) {
+PBL_TEST(compositor_ring, glow_over_black_fades_towards_the_center) {
   compositor_ring_set((CompositorRing){.argb = RING});
   compositor_ring_take();
-  compositor_ring_set((CompositorRing){.argb = RING, .shaded = true});
+  compositor_ring_set((CompositorRing){.argb = RING, .glows = true});
   pbl_test_assert(compositor_ring_take());
   compositor_ring_apply(&s_fb, 0, LAST_Y);
 
   // Columns next to the middle of the left edge, which is straight there on both shapes
   const uint16_t top = PBL_DISPLAY_HEIGHT / 2 - 4;
-  int previous = 8;
-  for (uint16_t x = 3; x < 7; x++) {
-    int black = 0;
+  int previous_glow = 8;
+  int previous_content = 0;
+  for (uint16_t x = 3; x < 10; x++) {
+    int glow = 0;
+    int content = 0;
     for (uint16_t y = top; y < top + 8; y++) {
-      black += (prv_pixel(x, y) == GAP);
+      glow += (prv_pixel(x, y) == RING);
+      content += (prv_pixel(x, y) == CONTENT);
       pbl_test_assert_eq(prv_pixel(LAST_X - x, y), prv_pixel(x, y));
     }
-    pbl_test_assert(black <= previous);
-    previous = black;
+    pbl_test_assert(glow <= previous_glow);
+    pbl_test_assert(content >= previous_content);
+    // The first two hide the content, and the glow ends after four
+    pbl_test_assert(x >= 5 || content == 0);
+    pbl_test_assert(x < 7 || glow == 0);
+    previous_glow = glow;
+    previous_content = content;
   }
-  pbl_test_assert(previous <= 2);
-  pbl_test_assert_eq(prv_pixel(7, top), CONTENT);
+  pbl_test_assert(previous_content >= 6);
+  pbl_test_assert_eq(prv_pixel(10, top), CONTENT);
 
   compositor_ring_restore(&s_fb, 0, LAST_Y);
   prv_assert_untouched();

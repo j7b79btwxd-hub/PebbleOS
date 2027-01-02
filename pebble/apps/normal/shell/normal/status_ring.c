@@ -16,48 +16,43 @@
 //! The battery is low below this
 #define LOW_BATTERY_PERCENT 10
 
-#define ASLEEP_COLOR GColorVividCerulean
 //! Under the dashes when nothing else gives a color
-#define LOCKED_COLOR      GColorWhite
-#define LOCKED_DASH_COLOR GColorDarkGray
+#define LOCKED_COLOR      GColorWhiteARGB8
+#define LOCKED_DASH_COLOR GColorDarkGrayARGB8
 
 static bool s_ready;
 static bool s_asleep;
 
 //! The first state that applies gives the color
-static GColor prv_get_color(void) {
-  if (!shell_prefs_get_status_ring()) {
-    return GColorClear;
-  }
+static CompositorRing prv_get_ring(void) {
   const BatteryChargeState battery = battery_get_charge_state();
   if (battery.is_plugged) {
-    return (battery.charge_percent >= 100) ? GColorGreen : GColorIslamicGreen;
+    // The glow tells that it is full
+    return (CompositorRing){.argb = GColorGreenARGB8, .glows = battery.charge_percent >= 100};
   }
   // Above the others, which show once the watch wakes
   if (s_asleep) {
-    return ASLEEP_COLOR;
+    return (CompositorRing){.argb = GColorVividCeruleanARGB8, .glows = true};
   }
   if (battery.charge_percent < LOW_BATTERY_PERCENT) {
-    return GColorRed;
+    return (CompositorRing){.argb = GColorRedARGB8};
   }
   if (device_mode_is_low_power()) {
-    return GColorYellow;
+    return (CompositorRing){.argb = GColorYellowARGB8};
   }
-  return GColorClear;
+  return (CompositorRing){};
 }
 
 static void prv_update([[maybe_unused]] void *data) {
-  const bool locked = shell_prefs_get_status_ring() && lock_service_is_locked();
-  GColor color = prv_get_color();
-  if (locked && gcolor_equal(color, GColorClear)) {
-    color = LOCKED_COLOR;
+  CompositorRing ring = {};
+  if (shell_prefs_get_status_ring()) {
+    ring = prv_get_ring();
+    if (lock_service_is_locked()) {
+      ring.argb = (ring.argb != 0) ? ring.argb : LOCKED_COLOR;
+      ring.dash_argb = LOCKED_DASH_COLOR;
+    }
   }
-  compositor_set_ring((CompositorRing){
-    .argb = color.argb,
-    .dash_argb = locked ? LOCKED_DASH_COLOR.argb : 0,
-    // Asleep has to be noticed before the first touch
-    .shaded = gcolor_equal(color, ASLEEP_COLOR),
-  });
+  compositor_set_ring(ring);
 }
 
 static void prv_state_changed([[maybe_unused]] void *data, [[maybe_unused]] void *context) {
