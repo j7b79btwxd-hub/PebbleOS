@@ -722,3 +722,6 @@ msgstr "Applis"
 
 msgid "Volume"
 msgstr "Volume"
+
+msgid "Not enough space"
+msgstr "Espace insuffisant"

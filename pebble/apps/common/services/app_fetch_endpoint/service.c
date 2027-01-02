@@ -32,6 +32,7 @@ typedef struct {
   uint32_t total_size;
   AppFetchResult prev_error;
   bool cancelling;
+  bool short_of_space; //!< a large app may not fit
   bool in_progress;
   bool app;
   bool worker;
@@ -138,7 +139,7 @@ void prv_put_bytes_event_sys_work_cb(void *data) {
       error = AppFetchResultUserCancelled;
     } else {
       PBL_LOG_ERR("Put bytes failure");
-      error = AppFetchResultPutBytesFailure;
+      error = s_fetch_state.short_of_space ? AppFetchResultNoSpace : AppFetchResultPutBytesFailure;
     }
 
     prv_cleanup(error);
@@ -231,6 +232,9 @@ void app_fetch_handle_put_bytes(const struct put_bytes_report *pb_event) {
 //! app_fetch_binaries().
 static void prv_app_fetch_binaries_sys_work_cb(void *data) {
   AppFetchInstallRequest *request = (AppFetchInstallRequest *)data;
+
+  // What the last fetch could not evict may be free to go now
+  s_fetch_state.short_of_space = !app_cache_make_room(request->app_id);
 
   // check if Bluetooth is active. If so, this will send.
   bool successful =
