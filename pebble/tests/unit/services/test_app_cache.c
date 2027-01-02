@@ -16,8 +16,10 @@
 #include <pbl_test.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_install_types.h>
+#include <pebble/process_management/kept_apps.h>
 #include <pebble/resource/resource_storage.h>
 #include <pebble/services/app_cache.h>
+#include <pebble/services/blob_db/app_db.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/process_management/app_file.h>
 #include <pebble/services/process_management/app_storage.h>
@@ -95,6 +97,30 @@ AppInstallId worker_manager_get_current_worker_id(void) {
   return s_test_id_running_worker;
 }
 
+// Apps 1 to 50 are installed, with their number in the UUID
+static uint8_t s_kept[50];
+static size_t s_num_kept;
+
+bool kept_apps_any(void) {
+  return s_num_kept > 0;
+}
+
+bool kept_apps_contains(const Uuid *uuid) {
+  for (size_t i = 0; i < s_num_kept; i++) {
+    if (s_kept[i] == uuid->byte15) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void app_db_enumerate_entries(AppDBEnumerateCb cb, void *data) {
+  for (uint8_t id = 1; id <= 50; id++) {
+    AppDBEntry entry = {.uuid.byte15 = id};
+    cb(id, &entry, data);
+  }
+}
+
 extern AppInstallId app_cache_get_next_eviction(void);
 
 /* Start of test */
@@ -150,6 +176,7 @@ PBL_TEST_TEARDOWN(app_cache) {
   s_test_id_worker = 0;
   s_test_id_running_app = 0;
   s_test_id_running_worker = 0;
+  s_num_kept = 0;
 }
 
 /*************************************
@@ -450,6 +477,35 @@ PBL_TEST(app_cache, free_up_space_keeps_running_processes) {
   pbl_test_assert(app_cache_entry_exists(17));
   pbl_test_assert(app_cache_entry_exists(50));
   pbl_test_assert_eq(t_data[16].size + t_data[49].size, app_cache_get_size());
+}
+
+/*************************************
+ * The apps that the owner keeps are never evicted *
+ *************************************/
+
+PBL_TEST(app_cache, free_up_space_keeps_kept_apps) {
+  // The two that would go first
+  s_kept[0] = 50;
+  s_kept[1] = 17;
+  s_num_kept = 2;
+
+  prv_cleanup();
+  pbl_test_assert_eq(0, app_cache_free_up_space(1));
+  pbl_test_assert(app_cache_entry_exists(50));
+  pbl_test_assert(app_cache_entry_exists(17));
+  pbl_test_assert(!app_cache_entry_exists(26));
+
+  // Not even when nothing else is left
+  pbl_test_assert_eq(0, app_cache_free_up_space(SIZE_SUM));
+  pbl_test_assert_eq(t_data[16].size + t_data[49].size, app_cache_get_size());
+  pbl_test_assert_eq(0, app_cache_free_up_space(1));
+  pbl_test_assert_eq(t_data[16].size + t_data[49].size, app_cache_get_size());
+
+  // And like the others once it is off
+  s_num_kept = 1;
+  pbl_test_assert_eq(0, app_cache_free_up_space(1));
+  pbl_test_assert(app_cache_entry_exists(50));
+  pbl_test_assert(!app_cache_entry_exists(17));
 }
 
 PBL_TEST(app_cache, free_up_space_lots_apps) {

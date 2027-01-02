@@ -33,6 +33,10 @@ PBL_WEAK int app_cache_remove_entry(AppInstallId app_id) {
   return 0;
 }
 
+PBL_WEAK bool app_cache_make_room(AppInstallId app_id) {
+  return true;
+}
+
 PBL_WEAK void app_cache_flush(void) {
   return;
 }

@@ -29,6 +29,9 @@ PBL_WEAK int app_db_flush(void) {
   return 0;
 }
 
+PBL_WEAK void app_db_enumerate_entries(AppDBEnumerateCb cb, void *data) {
+}
+
 PBL_WEAK int app_db_compact(void) {
   return 0;
 }
