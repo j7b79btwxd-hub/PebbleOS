@@ -343,10 +343,13 @@ msgstr "Alza polso"
 msgid "Shake"
 msgstr "Scuotimento"
 
-msgid "Light timeout"
+msgid "Light stays on"
 msgstr "Durata luce"
 
-msgid "Raise timeout"
+msgid "After a press"
+msgstr "Dopo un tocco"
+
+msgid "Wrist up"
 msgstr "Polso alzato"
 
 msgid "Dark mode"

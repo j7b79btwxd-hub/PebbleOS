@@ -343,10 +343,13 @@ msgstr "Pols heffen"
 msgid "Shake"
 msgstr "Schudden"
 
-msgid "Light timeout"
-msgstr "Lichtduur"
+msgid "Light stays on"
+msgstr "Licht blijft aan"
 
-msgid "Raise timeout"
+msgid "After a press"
+msgstr "Na een druk"
+
+msgid "Wrist up"
 msgstr "Pols geheven"
 
 msgid "Dark mode"

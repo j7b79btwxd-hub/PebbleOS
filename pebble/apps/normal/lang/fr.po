@@ -343,10 +343,13 @@ msgstr "Lever du poignet"
 msgid "Shake"
 msgstr "Secousse"
 
-msgid "Light timeout"
+msgid "Light stays on"
 msgstr "Durée lumière"
 
-msgid "Raise timeout"
+msgid "After a press"
+msgstr "Après un appui"
+
+msgid "Wrist up"
 msgstr "Poignet levé"
 
 msgid "Dark mode"

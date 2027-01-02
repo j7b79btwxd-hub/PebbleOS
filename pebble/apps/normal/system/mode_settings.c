@@ -47,6 +47,7 @@ typedef struct {
 } Page;
 
 static const char s_line[] = "";
+static const char s_light_stays_on[] = pbl_i18n_noop("Light stays on");
 static const char s_light_for[] = pbl_i18n_noop("Turn light on for");
 static const char s_vibrate_for[] = pbl_i18n_noop("Vibrate for");
 #ifdef CONFIG_SPEAKER
@@ -223,7 +224,7 @@ static void prv_light_time_change(void) {
 }
 
 #ifdef CONFIG_SENSOR_ACCEL
-static const uint8_t s_raise_times[] = {15, 30, 60, 120};
+static const uint8_t s_raise_times[] = {15, 30, 45, 60, 120};
 
 static uint8_t prv_raise_time(void) {
   return (uint8_t)(device_mode_get_raise_time_ms(s_edited_mode) / 1000);
@@ -286,15 +287,11 @@ static const Item s_screen_items[] = {
 #ifdef CONFIG_DYNAMIC_BACKLIGHT
   {.label = pbl_i18n_noop("Auto curve"), .get_value = prv_curve_value, .change = prv_curve_change},
 #endif
-  {.label = pbl_i18n_noop("Light timeout"),
-   .get_value = prv_light_time_value,
-   .change = prv_light_time_change,
-   .is_limited = prv_light_time_is_limited},
+  {s_light_stays_on, pbl_i18n_noop("After a press"), .get_value = prv_light_time_value,
+   .change = prv_light_time_change, .is_limited = prv_light_time_is_limited},
 #ifdef CONFIG_SENSOR_ACCEL
-  {.label = pbl_i18n_noop("Raise timeout"),
-   .get_value = prv_raise_time_value,
-   .change = prv_raise_time_change,
-   .is_limited = prv_raise_time_is_limited},
+  {s_light_stays_on, pbl_i18n_noop("Wrist up"), .get_value = prv_raise_time_value,
+   .change = prv_raise_time_change, .is_limited = prv_raise_time_is_limited},
 #endif
   {s_line, pbl_i18n_noop("Dark mode"), .get_value = prv_dark_mode_value,
    .change = prv_dark_mode_change},

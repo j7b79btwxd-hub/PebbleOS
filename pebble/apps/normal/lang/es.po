@@ -343,10 +343,13 @@ msgstr "Alzar muñeca"
 msgid "Shake"
 msgstr "Sacudida"
 
-msgid "Light timeout"
-msgstr "Tiempo de luz"
+msgid "Light stays on"
+msgstr "Luz encendida"
 
-msgid "Raise timeout"
+msgid "After a press"
+msgstr "Tras pulsar"
+
+msgid "Wrist up"
 msgstr "Muñeca alzada"
 
 msgid "Dark mode"

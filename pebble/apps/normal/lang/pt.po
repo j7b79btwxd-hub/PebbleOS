@@ -343,10 +343,13 @@ msgstr "Erguer pulso"
 msgid "Shake"
 msgstr "Sacudida"
 
-msgid "Light timeout"
-msgstr "Tempo de luz"
+msgid "Light stays on"
+msgstr "Luz acesa"
 
-msgid "Raise timeout"
+msgid "After a press"
+msgstr "Após um toque"
+
+msgid "Wrist up"
 msgstr "Pulso erguido"
 
 msgid "Dark mode"
