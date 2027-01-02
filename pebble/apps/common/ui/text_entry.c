@@ -841,7 +841,7 @@ static void prv_draw_choices(const TextEntryData *data, GContext *ctx) {
     }
     graphics_context_set_text_color(
         ctx, selected ? gcolor_legible_over(highlight) : system_theme_get_fg_color());
-    graphics_draw_text(ctx, pbl_i18n_get(s_layout_names[i], data),
+    graphics_draw_text(ctx, pbl_i18n_get(s_layout_names[keyboard_layout_from_row(i)], data),
                        fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
                        GRect(rect.origin.x, rect.origin.y + 1, rect.size.w, 28),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
@@ -1160,7 +1160,8 @@ static void prv_list_words(TextEntryData *data) {
 #define ITEM_WORDS KeyboardLayoutCount
 
 static const char *prv_keyboard_label(uint16_t index, [[maybe_unused]] void *context) {
-  return index == ITEM_WORDS ? pbl_i18n_noop("Suggestions") : s_layout_names[index];
+  return index == ITEM_WORDS ? pbl_i18n_noop("Suggestions")
+                             : s_layout_names[keyboard_layout_from_row(index)];
 }
 
 static const char *prv_keyboard_value(uint16_t index, void *context) {
@@ -1189,7 +1190,7 @@ static bool prv_keyboard_select(uint16_t index, void *context) {
   if (index == ITEM_WORDS) {
     shell_prefs_set_keyboard_words(!shell_prefs_get_keyboard_words());
   } else {
-    shell_prefs_set_keyboard_layout((KeyboardLayout)index);
+    shell_prefs_set_keyboard_layout(keyboard_layout_from_row(index));
     data->page = 0;
     data->caps = CapsAuto;
     data->selected = (uint8_t)prv_find_key(data, KeyActionGlobe);
@@ -1207,9 +1208,9 @@ static void prv_choose_keyboard(TextEntryData *data) {
     .closed = prv_popup_closed,
   };
   if (!data->popup) {
-    data->popup =
-        popup_menu_push_on(data->window.parent_window_stack, pbl_i18n_noop("Keyboard"),
-                           ITEM_WORDS + 1, shell_prefs_get_keyboard_layout(), &s_config, data);
+    data->popup = popup_menu_push_on(
+        data->window.parent_window_stack, pbl_i18n_noop("Keyboard"), ITEM_WORDS + 1,
+        keyboard_layout_to_row(shell_prefs_get_keyboard_layout()), &s_config, data);
   }
 }
 
@@ -1381,7 +1382,7 @@ static void prv_type_key(TextEntryData *data, const char *c) {
 }
 
 static void prv_choose(TextEntryData *data) {
-  shell_prefs_set_keyboard_layout((KeyboardLayout)data->selected);
+  shell_prefs_set_keyboard_layout(keyboard_layout_from_row(data->selected));
   data->choosing = false;
   data->selected = (uint8_t)prv_find_key(data, KeyActionDictate);
   prv_changed(data);
@@ -1819,7 +1820,7 @@ static void prv_push_keyboard(TextEntryData *data, WindowStack *stack) {
     data->matches = applib_zalloc_try(sizeof(*data->matches));
   }
   data->choosing = !shell_prefs_is_keyboard_layout_chosen();
-  data->selected = data->choosing ? shell_prefs_get_keyboard_layout()
+  data->selected = data->choosing ? keyboard_layout_to_row(shell_prefs_get_keyboard_layout())
                                   : (uint8_t)prv_find_key(data, KeyActionDictate);
 
   Window *window = &data->window;

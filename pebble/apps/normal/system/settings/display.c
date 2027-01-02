@@ -587,15 +587,16 @@ static void prv_backlight_submenu_push(void) {
 
 // Keyboard Settings
 /////////////////////////////
+//! In the order of keyboard_layout_from_row()
 static const char *s_keyboard_labels[KeyboardLayoutCount] = {
-  [KeyboardLayoutAlphabetical] = pbl_i18n_noop("Alphabetical"),
-  [KeyboardLayoutQwerty] = "QWERTY",
-  [KeyboardLayoutAzerty] = "AZERTY",
-  [KeyboardLayoutT9] = "T9",
+  "T9",
+  pbl_i18n_noop("Alphabetical"),
+  "QWERTY",
+  "AZERTY",
 };
 
 static void prv_keyboard_menu_select(OptionMenu *option_menu, int selection, void *context) {
-  shell_prefs_set_keyboard_layout((KeyboardLayout)selection);
+  shell_prefs_set_keyboard_layout(keyboard_layout_from_row(selection));
   app_window_stack_remove(&option_menu->window, true /* animated */);
 }
 
@@ -604,9 +605,10 @@ static void prv_keyboard_menu_push(SettingsDisplayData *data) {
     .select = prv_keyboard_menu_select,
   };
   const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("KEYBOARD"), pbl_i18n_noop("Keyboard"));
-  settings_option_menu_push(
-      title, OptionMenuContentType_SingleLine, shell_prefs_get_keyboard_layout(), &callbacks,
-      PBL_ARRAY_SIZE(s_keyboard_labels), true /* icons_enabled */, s_keyboard_labels, data);
+  settings_option_menu_push(title, OptionMenuContentType_SingleLine,
+                            keyboard_layout_to_row(shell_prefs_get_keyboard_layout()), &callbacks,
+                            PBL_ARRAY_SIZE(s_keyboard_labels), true /* icons_enabled */,
+                            s_keyboard_labels, data);
 }
 
 // Recent Apps Settings
@@ -919,7 +921,7 @@ static void prv_display_draw_row_cb(SettingsCallbacks *context, GContext *ctx,
       break;
     case SettingsDisplayKeyboard:
       title = pbl_i18n_noop("Keyboard");
-      subtitle = s_keyboard_labels[shell_prefs_get_keyboard_layout()];
+      subtitle = s_keyboard_labels[keyboard_layout_to_row(shell_prefs_get_keyboard_layout())];
       break;
 #ifdef CONFIG_MIC
     case SettingsDisplayKeyboardInApps:
