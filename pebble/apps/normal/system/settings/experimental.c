@@ -3,6 +3,7 @@
 
 #include "experimental.h"
 
+#include "color_grid.h"
 #include "touch_test.h"
 #include "window.h"
 
@@ -128,6 +129,11 @@ static const Feature s_features[] = {
     .is_paused = device_mode_is_low_power,
   },
 #endif
+  {
+    /// Settings item: a page with all the colors that the screen can show
+    .title = pbl_i18n_noop("Color Grid"),
+    .open = settings_color_grid_push,
+  },
 #ifdef CONFIG_TOUCH
   {
     .title = pbl_i18n_noop("Touch Test"),
