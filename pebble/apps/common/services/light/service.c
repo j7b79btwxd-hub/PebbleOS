@@ -6,6 +6,7 @@
 #include <pbl/drivers/als.h>
 #include <pbl/drivers/backlight.h>
 
+#include <pebble/services/awake.h>
 #include <pebble/services/clock.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
@@ -849,9 +850,13 @@ static uint32_t prv_auto_time_ms(void) {
   return prv_get_on_time_ms(backlight_get_timeout_ms());
 }
 
+uint32_t light_get_on_time_ms(bool user_initiated) {
+  return user_initiated ? prv_get_on_time_ms(device_mode_get_light_time_ms(device_mode_get()))
+                        : prv_auto_time_ms();
+}
+
 static uint32_t prv_timed_duration_ms(void) {
-  return s_user_lit ? prv_get_on_time_ms(device_mode_get_light_time_ms(device_mode_get()))
-                    : prv_auto_time_ms();
+  return light_get_on_time_ms(s_user_lit);
 }
 
 static void prv_change_state(BacklightState new_state) {
@@ -1097,9 +1102,17 @@ void light_handle_cover(void) {
   // Even with a button down, as the hand may rest on it
   prv_change_state(LIGHT_STATE_OFF);
   pbl_mutex_unlock(&s_mutex);
+  awake_end();
 }
 
 static void prv_light_up(bool user_initiated) {
+  // Also when the light stays off, e.g. in a bright room
+  if (user_initiated) {
+    awake_note_use();
+  } else {
+    awake_note_attention();
+  }
+
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
 
   // Automatic light never cuts short the time that a button or touch gives
@@ -1366,7 +1379,10 @@ uint8_t light_get_levels(uint8_t *levels, uint8_t max_levels) {
 }
 
 bool light_set_raised(bool raised) {
-  if (raised && !prv_is_covered()) {
+  if (!raised) {
+    awake_set_raised(false);
+  } else if (!prv_is_covered()) {
+    awake_set_raised(true);
     prv_light_up(false /* user_initiated */);
   }
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);

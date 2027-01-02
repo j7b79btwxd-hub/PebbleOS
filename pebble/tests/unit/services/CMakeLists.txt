@@ -605,6 +605,15 @@ pebble_unit_test(test_edge_swipe
   DEFINES CONFIG_TOUCH_EDGE_SWIPES
 )
 
+pebble_unit_test(test_awake
+  SOURCES
+    pebble/apps/common/services/awake/service.c
+    pebble/tests/unit/support/fakes/fake_wire.c
+    tests/unit/support/fakes/fake_rtc.c
+    pebble/tests/unit/support/fakes/fake_tz_storage.c
+  DEFINES CONFIG_SERVICE_AWAKE
+)
+
 pebble_unit_test(test_touch_session
   SOURCES
     pebble/apps/common/services/touch/touch_session.c

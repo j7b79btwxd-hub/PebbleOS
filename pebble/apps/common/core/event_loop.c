@@ -37,6 +37,7 @@
 #include <pebble/process_management/recent_apps.h>
 #include <pebble/process_management/worker_manager.h>
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/awake.h>
 #include <pebble/services/battery/battery_charger.h>
 #include <pebble/services/battery/battery_monitor.h>
 #include <pebble/services/battery/battery_state.h>
@@ -464,6 +465,7 @@ void launcher_handle_button(void *data) {
     light_button_released();
   }
 
+  awake_note_use();
   app_idle_timeout_refresh();
 
 #ifndef CONFIG_SHELL_RECOVERY
@@ -580,6 +582,7 @@ static PBL_NOINLINE void prv_launcher_main_loop_init(void) {
   services_set_runlevel(run_level);
 
   // emulate a button press-and-release to turn on/off the backlight
+  awake_note_use();
   light_button_pressed();
   light_button_released();
 
