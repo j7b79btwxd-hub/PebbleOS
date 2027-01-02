@@ -29,7 +29,8 @@
 // Half the height of the letters of a row, and where the second line starts
 #define LINE_HALF_H      7
 #define TWO_LINES_HALF_H 15
-#define REASON_Y         19
+#define VALUE_UNDER_Y    19
+#define VALUE_GAP        6
 
 // A title and two lines. The box is narrower on rectangular displays.
 #define NOTICE_LINE_H     PBL_IF_ROUND_ELSE(22, 18)
@@ -102,7 +103,19 @@ static int16_t prv_row_height([[maybe_unused]] MenuLayer *menu_layer, MenuIndex 
   return prv_is_notice(context, prv_get_item(context, *cell_index)) ? NOTICE_H : ROW_H;
 }
 
+#if PBL_ROUND
+//! @param middle Of the letters, from the middle of the box
 //! @param half_h Half the height of the letters
+//! @return How far the edge of the circle is from the side of the box there
+static int16_t prv_round_inset(const PopupMenu *menu, int16_t middle, int16_t half_h) {
+  const int16_t width = popup_frame_get_box(&menu->frame).size.w;
+  const int16_t radius = width / 2;
+  const int16_t dy = PBL_MIN(abs(middle) + half_h, radius);
+  const int16_t inset = radius - (int16_t)integer_sqrt(radius * radius - dy * dy);
+  return PBL_MIN(inset, radius - TEXT_PAD);
+}
+#endif
+
 //! @return Where the text of a row goes: from edge to edge of the box, which is a circle on round
 static GRect prv_text_box([[maybe_unused]] const PopupMenu *menu, const Layer *cell_layer,
                           [[maybe_unused]] int16_t half_h) {
@@ -110,15 +123,18 @@ static GRect prv_text_box([[maybe_unused]] const PopupMenu *menu, const Layer *c
   GRect text = GRect(TEXT_PAD, (size.h - 26) / 2, size.w - 2 * TEXT_PAD, 22);
 #if PBL_ROUND
   const GRect box = popup_frame_get_box(&menu->frame);
-  const int16_t radius = box.size.w / 2;
   const GRect on_screen = layer_convert_rect_to_screen(cell_layer, text);
-  // From the middle of the box to the end of the letters furthest from it
-  const int16_t middle = on_screen.origin.y + 13 - (box.origin.y + radius);
-  const int16_t dy = PBL_MIN(abs(middle) + half_h, radius);
-  const int16_t inset = radius - (int16_t)integer_sqrt(radius * radius - dy * dy);
-  text = grect_inset(text, GEdgeInsets(0, PBL_MIN(inset, size.w / 2 - TEXT_PAD)));
+  const int16_t middle = on_screen.origin.y + 13 - (box.origin.y + box.size.h / 2);
+  text = grect_inset(text, GEdgeInsets(0, prv_round_inset(menu, middle, half_h)));
 #endif
   return text;
+}
+
+//! @return The room for a line of text. On round it is that of the rows next to the selected one,
+//! so that the value does not change place when the list moves.
+static int16_t prv_line_width([[maybe_unused]] const PopupMenu *menu, const Layer *cell_layer) {
+  const int16_t width = cell_layer->bounds.size.w - 2 * TEXT_PAD;
+  return PBL_IF_ROUND_ELSE(width - 2 * prv_round_inset(menu, ROW_H, LINE_HALF_H), width);
 }
 
 static void prv_draw_dot(GContext *ctx, int16_t left, int16_t middle_y) {
@@ -200,19 +216,31 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
                          void *context) {
   const PopupMenu *menu = context;
   const uint16_t item = prv_get_item(menu, *cell_index);
-  // Why an item is disabled goes under its label, where both fit
-  const char *reason = (menu->config->get_value && prv_is_disabled(menu, item))
-                           ? menu->config->get_value(item, menu->context)
-                           : nullptr;
-  GRect text = prv_text_box(menu, cell_layer, reason ? TWO_LINES_HALF_H : LINE_HALF_H);
+  if (prv_is_notice(menu, item)) {
+    if (prv_text_box(menu, cell_layer, LINE_HALF_H).size.w >= MIN_TEXT_W) {
+      prv_draw_notice(ctx, menu, cell_layer);
+    }
+    return;
+  }
+  const char *label = menu->config->get_label(item, menu->context);
+  if (!menu->config->is_name || !menu->config->is_name(item, menu->context)) {
+    label = pbl_i18n_get(label, menu);
+  }
+  const char *value = menu->config->get_value ? menu->config->get_value(item, menu->context) : "";
+  value = value ? pbl_i18n_get(value, menu) : "";
+  const bool overridden = prv_is_overridden(menu, item);
+  const int16_t dot_w = overridden ? DOT_GAP + 2 * DOT_R : 0;
+  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  const GFont value_font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
+  const int16_t value_w = value[0] ? prv_width_of(ctx, value, strlen(value), value_font) : 0;
+  // A value that does not fit next to the label goes under it
+  const bool is_under =
+      value_w > 0 && prv_width_of(ctx, label, strlen(label), font) + dot_w + VALUE_GAP + value_w >
+                         prv_line_width(menu, cell_layer);
+  GRect text = prv_text_box(menu, cell_layer, is_under ? TWO_LINES_HALF_H : LINE_HALF_H);
   if (text.size.w < MIN_TEXT_W) {
     return;
   }
-  if (prv_is_notice(menu, item)) {
-    prv_draw_notice(ctx, menu, cell_layer);
-    return;
-  }
-  const bool overridden = prv_is_overridden(menu, item);
   if (overridden || prv_is_disabled(menu, item)) {
     prv_draw_read_only_highlight(ctx, cell_layer);
     const GColor lighter = system_theme_is_dark_mode() ? GColorLightGray : GColorDarkGray;
@@ -220,30 +248,22 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
     graphics_context_set_text_color(
         ctx, menu_cell_layer_is_highlighted(cell_layer) ? system_theme_get_fg_color() : lighter);
   }
-  if (reason) {
+  if (is_under) {
     text.origin.y = 0;
-    graphics_draw_text(ctx, pbl_i18n_get(reason, menu), fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                       GRect(text.origin.x, REASON_Y, text.size.w, 16),
+    graphics_draw_text(ctx, value, fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                       GRect(text.origin.x, VALUE_UNDER_Y, text.size.w, 16),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
-  } else if (menu->config->get_value) {
-    const char *value = pbl_i18n_get(menu->config->get_value(item, menu->context), menu);
-    const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
-    const GSize size = graphics_text_layout_get_max_used_size(
-        ctx, value, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentRight, nullptr);
-    graphics_draw_text(ctx, value, font, text, GTextOverflowModeTrailingEllipsis,
+  } else if (value_w > 0) {
+    graphics_draw_text(ctx, value, value_font, text, GTextOverflowModeTrailingEllipsis,
                        GTextAlignmentRight, nullptr);
-    text.size.w -= size.w + 6;
+    text.size.w -= value_w + VALUE_GAP;
   }
-  const char *label = menu->config->get_label(item, menu->context);
-  if (!menu->config->is_name || !menu->config->is_name(item, menu->context)) {
-    label = pbl_i18n_get(label, menu);
-  }
-  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
   if (overridden) {
-    text.size.w -= DOT_GAP + 2 * DOT_R;
+    text.size.w -= dot_w;
     const GSize size = graphics_text_layout_get_max_used_size(
         ctx, label, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
-    prv_draw_dot(ctx, text.origin.x + size.w + DOT_GAP, cell_layer->bounds.size.h / 2);
+    prv_draw_dot(ctx, text.origin.x + size.w + DOT_GAP,
+                 is_under ? text.origin.y + 13 : cell_layer->bounds.size.h / 2);
   }
   graphics_draw_text(ctx, label, font, text, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft,
                      nullptr);
