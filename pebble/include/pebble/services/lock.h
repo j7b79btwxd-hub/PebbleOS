@@ -6,6 +6,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <pbl/wire/wire.h>
+
 //! Result of a PIN attempt.
 typedef enum {
   LockAttemptOk,
@@ -15,6 +17,9 @@ typedef enum {
 } LockAttemptResult;
 
 #ifdef CONFIG_SERVICE_LOCK
+
+//! Published without data when the watch is locked or unlocked.
+PBL_WIRE_CHANNEL_DECLARE(lock_chan);
 
 //! @return True when a PIN is set. The lock is enabled only with a PIN.
 bool lock_service_is_pin_set(void);

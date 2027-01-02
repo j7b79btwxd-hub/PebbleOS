@@ -60,6 +60,7 @@ pebble_unit_test(test_status_ring
   DEFINES
     CONFIG_SERVICE_AWAKE
     CONFIG_SERVICE_COMPOSITOR_RING
+    CONFIG_SERVICE_LOCK
 )
 
 pebble_unit_test(test_shell_prefs

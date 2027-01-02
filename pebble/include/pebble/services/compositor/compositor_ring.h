@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <pebble/applib/graphics/framebuffer.h>
@@ -21,15 +22,24 @@
 #define COMPOSITOR_RING_COLOR_PX 2
 /** @brief Width of the black line that separates it from the content. */
 #define COMPOSITOR_RING_GAP_PX 1
+/** @brief Width of the optional glow, which has the color of the line and fades out inwards. */
+#define COMPOSITOR_RING_GLOW_PX 4
+/** @brief Width of the black under the glow, which fades out further in. */
+#define COMPOSITOR_RING_SHADE_PX 7
+
+/** @brief Look of the ring. */
+typedef struct {
+  uint8_t argb;      /**< Color, or 0 for no ring. */
+  uint8_t dash_argb; /**< Color of the dashes over the line, or 0 for none. */
+  bool glows;        /**< Whether to add the glow and the black under it. */
+} CompositorRing;
 
 /**
  * @brief Choose the ring to draw from the next flush on.
  *
  * Use compositor_set_ring() to also show it.
- *
- * @param argb Color, or 0 for no ring.
  */
-void compositor_ring_set(uint8_t argb);
+void compositor_ring_set(CompositorRing ring);
 
 /** @brief Whether the display still shows an older ring. */
 bool compositor_ring_is_pending(void);

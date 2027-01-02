@@ -27,6 +27,7 @@ pebble_unit_test(test_compositor_display
 pebble_unit_test(test_compositor_ring
   SOURCES
     drivers/display/round_mask.c
+    lib/util/trig.c
     pebble/apps/common/services/compositor/compositor_ring.c
   PLATFORMS emery gabbro
 )

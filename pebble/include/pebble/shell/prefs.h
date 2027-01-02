@@ -224,6 +224,14 @@ void shell_prefs_set_wrist_flick(bool enabled);
 bool shell_prefs_get_status_ring(void);
 void shell_prefs_set_status_ring(bool enabled);
 
+//! Whether the ring glows while the watch is asleep
+bool shell_prefs_get_ring_glow_asleep(void);
+void shell_prefs_set_ring_glow_asleep(bool enabled);
+
+//! Whether the ring glows while the watch is full on the charger
+bool shell_prefs_get_ring_glow_full(void);
+void shell_prefs_set_ring_glow_full(bool enabled);
+
 //! Seconds between refreshes of a watchface with seconds while the watch is probably not looked at,
 //! 1 to never slow down. Divides a minute, so that minutes change on time.
 #define IDLE_WATCHFACE_S_DEFAULT 15

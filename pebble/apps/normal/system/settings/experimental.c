@@ -189,6 +189,22 @@ static const Feature s_features[] = {
     .get = shell_prefs_get_status_ring,
     .set = shell_prefs_set_status_ring,
   },
+  {
+    .group = GroupScreen,
+    /// Settings item: the line around the screen glows while the watch is asleep
+    .title = pbl_i18n_noop("Ring Glow When Asleep"),
+    .get = shell_prefs_get_ring_glow_asleep,
+    .set = shell_prefs_set_ring_glow_asleep,
+    .is_visible = shell_prefs_get_status_ring,
+  },
+  {
+    .group = GroupScreen,
+    /// Settings item: the line around the screen glows while the watch is full on the charger
+    .title = pbl_i18n_noop("Ring Glow When Full"),
+    .get = shell_prefs_get_ring_glow_full,
+    .set = shell_prefs_set_ring_glow_full,
+    .is_visible = shell_prefs_get_status_ring,
+  },
 #endif
 #ifdef CONFIG_SERVICE_TICK_TIMER_IDLE
   {

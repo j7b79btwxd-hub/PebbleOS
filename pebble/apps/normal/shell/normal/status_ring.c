@@ -10,38 +10,55 @@
 #include <pebble/services/battery/battery_state.h>
 #include <pebble/services/compositor/compositor.h>
 #include <pebble/services/device_mode.h>
+#include <pebble/services/lock.h>
 #include <pebble/shell/prefs.h>
 
 //! The battery is low below this
 #define LOW_BATTERY_PERCENT 10
 
+//! Under the dashes when nothing else gives a color
+#define LOCKED_COLOR      GColorWhiteARGB8
+#define LOCKED_DASH_COLOR GColorDarkGrayARGB8
+
 static bool s_ready;
 static bool s_asleep;
 
 //! The first state that applies gives the color
-static GColor prv_get_color(void) {
-  if (!shell_prefs_get_status_ring()) {
-    return GColorClear;
-  }
+static CompositorRing prv_get_ring(void) {
   const BatteryChargeState battery = battery_get_charge_state();
   if (battery.is_plugged) {
-    return (battery.charge_percent >= 100) ? GColorGreen : GColorIslamicGreen;
+    // The glow tells that it is full
+    return (CompositorRing){
+      .argb = GColorGreenARGB8,
+      .glows = battery.charge_percent >= 100 && shell_prefs_get_ring_glow_full(),
+    };
   }
   // Above the others, which show once the watch wakes
   if (s_asleep) {
-    return GColorVividCerulean;
+    return (CompositorRing){
+      .argb = GColorVividCeruleanARGB8,
+      .glows = shell_prefs_get_ring_glow_asleep(),
+    };
   }
   if (battery.charge_percent < LOW_BATTERY_PERCENT) {
-    return GColorRed;
+    return (CompositorRing){.argb = GColorRedARGB8};
   }
   if (device_mode_is_low_power()) {
-    return GColorYellow;
+    return (CompositorRing){.argb = GColorYellowARGB8};
   }
-  return GColorClear;
+  return (CompositorRing){};
 }
 
 static void prv_update([[maybe_unused]] void *data) {
-  compositor_set_ring(prv_get_color());
+  CompositorRing ring = {};
+  if (shell_prefs_get_status_ring()) {
+    ring = prv_get_ring();
+    if (lock_service_is_locked()) {
+      ring.argb = (ring.argb != 0) ? ring.argb : LOCKED_COLOR;
+      ring.dash_argb = LOCKED_DASH_COLOR;
+    }
+  }
+  compositor_set_ring(ring);
 }
 
 static void prv_state_changed([[maybe_unused]] void *data, [[maybe_unused]] void *context) {
@@ -70,6 +87,13 @@ static struct pbl_wire_subscriber s_device_mode_subscriber = {
   .fn = prv_state_changed,
 };
 
+#ifdef CONFIG_SERVICE_LOCK
+static struct pbl_wire_subscriber s_lock_subscriber = {
+  .chan = &lock_chan,
+  .fn = prv_state_changed,
+};
+#endif
+
 void status_ring_prefs_changed(void) {
   if (s_ready) {
     main_work_call(prv_update, nullptr);
@@ -81,6 +105,9 @@ void status_ring_init(void) {
   pbl_wire_subscribe(&s_device_mode_subscriber);
 #ifdef CONFIG_SERVICE_AWAKE
   pbl_wire_subscribe(&s_awake_subscriber);
+#endif
+#ifdef CONFIG_SERVICE_LOCK
+  pbl_wire_subscribe(&s_lock_subscriber);
 #endif
   s_ready = true;
   prv_update(nullptr);
