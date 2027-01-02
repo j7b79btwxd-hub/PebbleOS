@@ -8,6 +8,7 @@ typedef struct {
   void *context;
   const char **rows;
   uint16_t num_rows;
+  int disabled_row; //!< it is gray and cannot be selected, or OPTION_MENU_CHOICE_NONE
 } SettingsOptionMenuData;
 
 OptionMenu *settings_option_menu_create(const char *i18n_title_key,
@@ -21,3 +22,6 @@ OptionMenu *settings_option_menu_push(const char *i18n_title_key,
                                       bool icons_enabled, const char **rows, void *context);
 
 void *settings_option_menu_get_context(SettingsOptionMenuData *data);
+
+//! Gray out a row, which then cannot be selected
+void settings_option_menu_set_disabled_row(OptionMenu *option_menu, int row);

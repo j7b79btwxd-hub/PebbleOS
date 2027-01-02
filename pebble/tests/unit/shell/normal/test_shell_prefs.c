@@ -603,6 +603,10 @@ PBL_TEST(shell_prefs, simple_flags) {
   pbl_test_assert(shell_prefs_is_keyboard_layout_chosen());
   pbl_test_assert_eq(shell_prefs_get_keyboard_layout(), KeyboardLayoutAzerty);
 
+  pbl_test_assert(shell_prefs_get_keyboard_words());
+  shell_prefs_set_keyboard_words(false);
+  pbl_test_assert(!shell_prefs_get_keyboard_words());
+
   pbl_test_assert(shell_prefs_get_keyboard_in_apps());
   shell_prefs_set_keyboard_in_apps(false);
   pbl_test_assert(!shell_prefs_get_keyboard_in_apps());

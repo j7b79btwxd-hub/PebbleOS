@@ -119,13 +119,27 @@ typedef enum KeyboardLayout {
   KeyboardLayoutAlphabetical = 0,
   KeyboardLayoutQwerty,
   KeyboardLayoutAzerty,
+  KeyboardLayoutT9,
   KeyboardLayoutCount,
 } KeyboardLayout;
+
+//! @return The layout in a row of a list of them: T9, then the others
+static inline KeyboardLayout keyboard_layout_from_row(int row) {
+  return row == 0 ? KeyboardLayoutT9 : (KeyboardLayout)(row - 1);
+}
+
+static inline uint8_t keyboard_layout_to_row(KeyboardLayout layout) {
+  return layout == KeyboardLayoutT9 ? 0 : (uint8_t)(layout + 1);
+}
 
 KeyboardLayout shell_prefs_get_keyboard_layout(void);
 void shell_prefs_set_keyboard_layout(KeyboardLayout layout);
 //! The user picked a layout, so the keyboard does not ask for it
 bool shell_prefs_is_keyboard_layout_chosen(void);
+
+//! Suggest words while typing, from the word files that are installed
+bool shell_prefs_get_keyboard_words(void);
+void shell_prefs_set_keyboard_words(bool enabled);
 
 //! Offer the keyboard when an app asks for dictation
 bool shell_prefs_get_keyboard_in_apps(void);

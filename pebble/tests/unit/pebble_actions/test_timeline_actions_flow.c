@@ -758,7 +758,7 @@ PBL_TEST(timeline_actions_flow, do_response_result) {
   pbl_test_assert(gcolor_equal(s_menu_config.colors.background, SMS_REPLY_COLOR));
   const ActionMenuLevel *root = s_menu_config.root_level;
   pbl_test_assert_eq(root->num_items, 4);
-  pbl_test_assert_str_eq(root->items[0].label, "Reply with Voice");
+  pbl_test_assert_str_eq(root->items[1].label, "Reply with Voice");
 
   const ActionMenuLevel *canned = prv_child(root, 2);
   prv_perform(&s_action_menu, &canned->items[0]);
@@ -896,8 +896,8 @@ PBL_TEST(timeline_actions_flow, response_levels) {
   pbl_test_assert_str_eq(root->items[0].label, "Reply");
   const ActionMenuLevel *responses = prv_child(root, 0);
   pbl_test_assert_eq(responses->num_items, 4);
-  pbl_test_assert_str_eq(responses->items[0].label, "Voice");
-  pbl_test_assert_str_eq(responses->items[1].label, "Keyboard");
+  pbl_test_assert_str_eq(responses->items[0].label, "Keyboard");
+  pbl_test_assert_str_eq(responses->items[1].label, "Voice");
   pbl_test_assert_str_eq(responses->items[2].label, "Canned messages");
   pbl_test_assert_str_eq(responses->items[3].label, "Emoji");
 
@@ -954,7 +954,7 @@ PBL_TEST(timeline_actions_flow, standalone_response_menu) {
   pbl_test_assert_ptr_eq(menu, &s_action_menu);
   pbl_test_assert_eq(s_action_source, TimelineItemActionSourceSendTextApp);
   const ActionMenuLevel *root = s_menu_config.root_level;
-  pbl_test_assert_str_eq(root->items[0].label, "Reply with Voice");
+  pbl_test_assert_str_eq(root->items[1].label, "Reply with Voice");
   s_menu_config.did_close(menu, NULL, s_menu_config.context);
 }
 
@@ -1025,7 +1025,7 @@ static ActionMenu *prv_start_voice(ActionMenuLevel **root_out) {
   timeline_actions_add_action_to_root_level(&reply, root);
   ActionMenu *menu = prv_push_menu(root, NULL);
   const ActionMenuLevel *responses = prv_child(root, 0);
-  prv_perform(menu, &responses->items[0]);
+  prv_perform(menu, &responses->items[1]);
   pbl_test_assert_eq(action_menu_freeze_fake.call_count, 1);
   pbl_test_assert_eq(voice_window_create_fake.arg2_val, VoiceEndpointSessionTypeDictation);
   pbl_test_assert_eq(voice_window_push_fake.call_count, 1);
@@ -1068,7 +1068,7 @@ static ActionMenu *prv_start_keyboard(void) {
       timeline_actions_create_action_menu_root_level(1, 0, TimelineItemActionSourceTimeline);
   timeline_actions_add_action_to_root_level(&s_pin.action_group.actions[1], root);
   ActionMenu *menu = prv_push_menu(root, NULL);
-  prv_perform(menu, &prv_child(root, 0)->items[1]);
+  prv_perform(menu, &prv_child(root, 0)->items[0]);
   pbl_test_assert_eq(text_entry_push_message_fake.call_count, 1);
   return menu;
 }

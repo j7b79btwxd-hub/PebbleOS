@@ -83,6 +83,21 @@ pebble_unit_test(test_language_pack_storage
     pebble/tests/unit/support/fixtures/resources/pfs_resource_table.c
 )
 
+pebble_unit_test(test_words
+  SOURCES
+    pebble/apps/common/services/language_pack/words.c
+    subsys/fs/pfs/flash_translation.c
+    subsys/fs/pfs/pfs.c
+    subsys/fs/fs.c
+    subsys/fs/pfs/pfs_fs.c
+    tests/unit/support/fakes/fake_pfs.c
+    drivers/flash/crc.c
+    tests/unit/support/fakes/fake_spi_flash.c
+    tests/unit/support/fakes/fake_rtc.c
+    pebble/tests/unit/support/fakes/fake_tz_storage.c
+  DEFINES CONFIG_SERVICE_LANGUAGE_PACK=1
+)
+
 pebble_unit_test(test_tick_timer
   SOURCES
     pebble/apps/common/services/tick_timer/service.c
