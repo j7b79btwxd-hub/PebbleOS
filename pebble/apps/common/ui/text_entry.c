@@ -25,6 +25,7 @@
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/app_window_stack.h>
+#include <pebble/ui/dialogs/expandable_dialog.h>
 #include <pebble/ui/popup_frame.h>
 #include <pebble/ui/popup_menu.h>
 #include <pebble/ui/tap_area.h>
@@ -167,12 +168,14 @@ typedef struct TextEntryData {
   void *context;
   const char *title;
   size_t max_len;
-  bool choosing;  //!< asks for the layout first
-  bool message;   //!< see text_entry_push_message()
-  bool replace;   //!< the next character replaces the initial text
-  bool has_words; //!< a word file is installed, which T9 needs
-  bool unloaded;  //!< only the popup still needs this
-  Window *popup;  //!< the menu over the keyboard, or NULL
+  bool choosing;   //!< asks for the layout first
+  bool message;    //!< see text_entry_push_message()
+  bool replace;    //!< the next character replaces the initial text
+  bool has_words;  //!< a word file is installed, which T9 needs
+  bool is_cut;     //!< the text does not fit in the header
+  GRect word_rect; //!< the word being typed as it is drawn, or empty
+  bool unloaded;   //!< only the popup still needs this
+  Window *popup;   //!< the menu over the keyboard, or NULL
 
   // The word being typed. On T9 it is not in the text yet.
   WordMatches *matches;   //!< NULL without word files
@@ -335,7 +338,7 @@ static void prv_key_label(const TextEntryData *data, const Key *key, char out[5]
       strcpy(out, "OK");
       break;
     case KeyActionPage:
-      strcpy(out, data->page == 0 ? "123" : "abc");
+      strcpy(out, data->page == 0 ? "#!?" : "abc");
       break;
     case KeyActionType:
       if (key->c == KEY_ELLIPSIS) {
@@ -646,6 +649,7 @@ static void prv_draw_last_line(GContext *ctx, TextEntryData *data, char *text, T
   if (width > style->max_w) {
     x = middle + style->max_w / 2 - width;
   }
+  data->is_cut = data->is_cut || width > style->max_w;
   const GRect saved_clip = ctx->draw_state.clip_box;
   grect_clip(&ctx->draw_state.clip_box,
              &GRect(middle - style->max_w / 2, 0, style->max_w, data->layer.bounds.size.h));
@@ -662,6 +666,7 @@ static void prv_draw_last_line(GContext *ctx, TextEntryData *data, char *text, T
   } else if (!tail->count[0]) {
     prv_draw_part(ctx, "_", style->font, x, style->y);
   } else {
+    data->word_rect = GRect(x, style->y, middle + width / 2 - x, style->line_y - style->y);
     char *rest = &tail->word[tail->typed];
     const int16_t rest_w = prv_text_width(ctx, rest, style->thin_font);
     graphics_context_set_text_color(ctx,
@@ -742,6 +747,7 @@ static void prv_draw_message(TextEntryData *data, GContext *ctx, Tail *tail) {
     at = end + 1;
   }
 
+  data->is_cut = line_before > 0;
   if (line_before_end == 0) {
     prv_draw_title(data, ctx);
   } else {
@@ -752,6 +758,7 @@ static void prv_draw_message(TextEntryData *data, GContext *ctx, Tail *tail) {
          next && prv_text_width(ctx, &text[line_before], style.font) > MESSAGE_TOP_W;) {
       next = strchr(&text[line_before], ' ');
       line_before = next ? (size_t)(next + 1 - text) : line_before;
+      data->is_cut = true;
     }
     graphics_context_set_text_color(ctx, popup_frame_get_header_fg_color());
     graphics_draw_text(ctx, &text[line_before], style.font,
@@ -791,6 +798,8 @@ static void prv_draw_word(TextEntryData *data, GContext *ctx, Tail *tail) {
 static void prv_draw_text(TextEntryData *data, GContext *ctx) {
   Tail tail;
   prv_get_tail(data, &tail);
+  data->is_cut = false;
+  data->word_rect = GRectZero;
   // Without what the tail draws
   const char saved = data->text[tail.text_len];
   data->text[tail.text_len] = '\0';
@@ -1442,10 +1451,29 @@ static void prv_type_symbol(TextEntryData *data, const char *c) {
   }
 }
 
+//! @return The text ends with a word and a space
+static bool prv_ends_with_word_and_space(const TextEntryData *data) {
+  const size_t len = strlen(data->text);
+  if (len < 2 || data->text[len - 1] != ' ') {
+    return false;
+  }
+  const size_t ellipsis = strlen(ELLIPSIS);
+  if (len > ellipsis && memcmp(&data->text[len - 1 - ellipsis], ELLIPSIS, ellipsis) == 0) {
+    return false;
+  }
+  const char c = data->text[len - 2];
+  return isalnum((unsigned char)c) || (uint8_t)c >= 0x80 || c == ')' || c == '"';
+}
+
 static void prv_type_space(TextEntryData *data) {
   const WordMatches *matches = prv_words(data);
   if ((!matches || matches->total == 0) && !data->auto_space && !data->period) {
     data->undo = UndoNone;
+    if (data->message && data->page == 0 && prv_ends_with_word_and_space(data)) {
+      // A second space ends the sentence
+      prv_delete_last(data->text);
+      prv_type(data, ".");
+    }
   }
   if (!prv_end_word(data)) {
     return;
@@ -1731,6 +1759,34 @@ static const char *prv_find_variants(TextEntryData *data, const Key *key) {
   return nullptr;
 }
 
+//! Show all of the text over the keyboard, which only has its end
+static void prv_read_text(TextEntryData *data) {
+  Tail tail;
+  prv_get_tail(data, &tail);
+  const size_t len = tail.count[0] ? tail.text_len : strlen(data->text);
+  char *text = applib_malloc(len + sizeof(tail.word));
+  ExpandableDialog *dialog = text ? expandable_dialog_create("Read Text") : nullptr;
+  if (!dialog) {
+    applib_free(text);
+    graphics_input_haptic(GraphicsHaptic_Thud);
+    return;
+  }
+  memcpy(text, data->text, len);
+  strcpy(&text[len], tail.word);
+  // It also keeps the text out of the top of a round display
+  expandable_dialog_set_header(dialog, data->title);
+  dialog_set_text(&dialog->dialog, text);
+  applib_free(text);
+  dialog_set_colors_follow_theme(&dialog->dialog, false);
+  expandable_dialog_show_action_bar(dialog, false);
+  expandable_dialog_set_select_action(dialog, RESOURCE_ID_INVALID, expandable_dialog_close_cb);
+  expandable_dialog_push(dialog, data->window.parent_window_stack);
+}
+
+static bool prv_has_text(const TextEntryData *data) {
+  return data->text[0] || data->keys[0];
+}
+
 //! Offer the variants of the selected key, or the words. A key without any is pressed.
 static void prv_hold(TextEntryData *data) {
   if (!data->choosing && !data->variants) {
@@ -1740,6 +1796,11 @@ static void prv_hold(TextEntryData *data) {
         (key.action == KeyActionSpace || (key.action == KeyActionCaps && prv_is_t9()))) {
       graphics_input_haptic(GraphicsHaptic_TouchTick);
       prv_list_words(data);
+      return;
+    }
+    if (key.action == KeyActionOk && prv_has_text(data)) {
+      graphics_input_haptic(GraphicsHaptic_TouchTick);
+      prv_read_text(data);
       return;
     }
     data->variants = prv_find_variants(data, &key);
@@ -1851,7 +1912,13 @@ static void prv_touch(TextEntryData *data, GPoint point, bool held) {
   }
   if (point.y < popup_frame_get_content(&data->frame).origin.y) {
     graphics_input_haptic(GraphicsHaptic_TouchTick);
-    prv_list_words(data);
+    const GRect word = grect_inset(data->word_rect, GEdgeInsets(-4, -8, -20, -8));
+    const bool has_word = data->word_rect.size.w > 0;
+    if (has_word && (!data->is_cut || grect_contains_point(&word, &point))) {
+      prv_list_words(data);
+    } else if (prv_has_text(data)) {
+      prv_read_text(data);
+    }
     return;
   }
   // OK is the last one, over the keys above it
