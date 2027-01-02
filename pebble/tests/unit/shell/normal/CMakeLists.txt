@@ -77,3 +77,9 @@ pebble_unit_test(test_prefs_sync
   SOURCES
     pebble/apps/normal/shell/normal/prefs_sync.c
 )
+
+pebble_unit_test(test_first_action
+  SOURCES
+    pebble/apps/normal/shell/normal/first_action.c
+  DEFINES CONFIG_SERVICE_AWAKE
+)

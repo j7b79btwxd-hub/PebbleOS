@@ -14,6 +14,10 @@ Window *PBL_WEAK modal_manager_get_top_window(void) {
   return nullptr;
 }
 
+ModalPriority PBL_WEAK modal_manager_get_focused_priority(void) {
+  return ModalPriorityInvalid;
+}
+
 ClickManager *PBL_WEAK modal_manager_get_click_manager(void) {
   return nullptr;
 }

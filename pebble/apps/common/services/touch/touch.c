@@ -15,6 +15,7 @@
 #include <pebble/core/pebble_tasks.h>
 #include <pebble/core/task_domains.h>
 #include <pebble/graphics/ui/touch_event.h>
+#include <pebble/services/awake.h>
 #include <pebble/services/touch/edge_swipe.h>
 #include <pebble/services/touch/touch.h>
 #include <pebble/services/touch/touch_session.h>
@@ -261,6 +262,7 @@ void touch_deliver(const TouchEvent *event, bool app_masked) {
 static void prv_arm_session_cb(void *unused) {
   // touch_session is Main-only, and injection runs off a timer callback.
   touch_session_arm(TouchSessionArmSource_Injected);
+  awake_note_use();
 }
 
 //! Applies one sample's state transition and queues the matching events.

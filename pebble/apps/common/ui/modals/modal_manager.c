@@ -656,6 +656,16 @@ static Window *prv_get_visible_focused_window(void) {
   return window_stack_get_top_window(stack);
 }
 
+ModalPriority modal_manager_get_focused_priority(void) {
+  const WindowStack *stack = prv_find_window_stack(prv_has_visible_focusable_window, nullptr);
+  for (ModalPriority idx = ModalPriorityMin; idx < NumModalPriorities; idx++) {
+    if (stack == &s_modal_window_stacks[idx].window_stack) {
+      return idx;
+    }
+  }
+  return ModalPriorityInvalid;
+}
+
 void modal_manager_handle_button(ButtonId id, bool down) {
   ClickManager *click_manager = modal_manager_get_click_manager();
   if (!down) {

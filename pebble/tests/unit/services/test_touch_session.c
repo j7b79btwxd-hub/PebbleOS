@@ -5,7 +5,9 @@
 
 #include <fake_rtc.h>
 #include <pbl_test.h>
+#include <pebble/services/awake.h>
 #include <pebble/services/touch/touch_session.h>
+#include <pebble/shell/prefs.h>
 #include <pebble/ui/modals/modal_manager.h>
 
 // Stubs
@@ -35,6 +37,16 @@ bool light_is_lit_by_touch(void) {
   return s_light_on && s_light_lit_by_touch;
 }
 
+static bool s_awake;
+bool awake_is_awake(void) {
+  return s_awake;
+}
+
+static FirstAction s_first_action;
+FirstAction shell_prefs_get_first_action(void) {
+  return s_first_action;
+}
+
 // The session deadline follows the backlight timeout pref, sampled per arm.
 static uint32_t s_backlight_timeout_ms;
 uint32_t backlight_get_timeout_ms(void) {
@@ -53,6 +65,8 @@ PBL_TEST_SETUP(touch_session) {
   s_modal_properties = ModalPropertyDefault;
   s_light_on = false;
   s_light_lit_by_touch = false;
+  s_awake = false;
+  s_first_action = FirstActionInteract;
   s_backlight_timeout_ms = 3000;
   touch_session_reset();
 }
@@ -183,4 +197,22 @@ PBL_TEST(touch_session, reset_leaves_overrides) {
   // Environmental overrides are not the deadline's business.
   s_watchface_running = false;
   pbl_test_assert(touch_session_is_active());
+}
+
+PBL_TEST(touch_session, awake_in_bright_room) {
+  // The light stays off. Touch is guarded, unless the first action is ignored while asleep.
+  s_awake = true;
+  pbl_test_assert(!touch_session_is_active());
+  s_first_action = FirstActionWake;
+  pbl_test_assert(touch_session_is_active());
+  s_awake = false;
+  pbl_test_assert(!touch_session_is_active());
+}
+
+PBL_TEST(touch_session, awake_lit_by_touch_stays_guarded) {
+  s_awake = true;
+  s_first_action = FirstActionWake;
+  s_light_on = true;
+  s_light_lit_by_touch = true;
+  pbl_test_assert(!touch_session_is_active());
 }
