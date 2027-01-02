@@ -435,6 +435,10 @@ static uint8_t s_keyboard_layout = KeyboardLayoutAlphabetical;
 static bool s_keyboard_layout_chosen = false;
 #define PREF_KEY_KEYBOARD_WORDS "keyboardWords"
 static bool s_keyboard_words = true;
+#define PREF_KEY_KEYBOARD_CORRECTS "keyboardCorrects"
+static bool s_keyboard_corrects = true;
+#define PREF_KEY_KEYBOARD_SWIPE "keyboardSwipe"
+static bool s_keyboard_swipe = true;
 #define PREF_KEY_KEYBOARD_IN_APPS "keyboardInApps"
 static bool s_keyboard_in_apps = true;
 #define PREF_KEY_RECENT_APPS_COUNT "recentAppsCount"
@@ -1253,6 +1257,16 @@ static bool prv_set_s_keyboard_layout_chosen(bool *chosen) {
 
 static bool prv_set_s_keyboard_words(bool *enabled) {
   s_keyboard_words = *enabled;
+  return true;
+}
+
+static bool prv_set_s_keyboard_corrects(bool *enabled) {
+  s_keyboard_corrects = *enabled;
+  return true;
+}
+
+static bool prv_set_s_keyboard_swipe(bool *enabled) {
+  s_keyboard_swipe = *enabled;
   return true;
 }
 
@@ -3002,6 +3016,22 @@ bool shell_prefs_get_keyboard_words(void) {
 
 void shell_prefs_set_keyboard_words(bool enabled) {
   prv_pref_set(PREF_KEY_KEYBOARD_WORDS, &enabled, sizeof(enabled));
+}
+
+bool shell_prefs_get_keyboard_corrects(void) {
+  return s_keyboard_corrects;
+}
+
+void shell_prefs_set_keyboard_corrects(bool enabled) {
+  prv_pref_set(PREF_KEY_KEYBOARD_CORRECTS, &enabled, sizeof(enabled));
+}
+
+bool shell_prefs_get_keyboard_swipe(void) {
+  return s_keyboard_swipe;
+}
+
+void shell_prefs_set_keyboard_swipe(bool enabled) {
+  prv_pref_set(PREF_KEY_KEYBOARD_SWIPE, &enabled, sizeof(enabled));
 }
 
 bool shell_prefs_get_keyboard_in_apps(void) {

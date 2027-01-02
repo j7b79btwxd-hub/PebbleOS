@@ -104,6 +104,20 @@ bool shell_prefs_get_keyboard_words(void) {
 void shell_prefs_set_keyboard_words(bool enabled) {
 }
 
+bool shell_prefs_get_keyboard_corrects(void) {
+  return false;
+}
+
+void shell_prefs_set_keyboard_corrects(bool enabled) {
+}
+
+bool shell_prefs_get_keyboard_swipe(void) {
+  return false;
+}
+
+void shell_prefs_set_keyboard_swipe(bool enabled) {
+}
+
 uint8_t shell_prefs_get_recent_apps_count(void) {
   return 0;
 }
