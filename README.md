@@ -225,9 +225,11 @@ $\color{red}{\textsf{Stops counting your steps and sleep.}}$ It also turns off r
 
 ### Ignore the first press or touch
 
-Lit the watch with a button or a touch, and opened something you had not seen yet? That first action can wake the watch and do nothing else, with a small double tick that you feel if you want. Off by default: Settings > Experimental > First Action When Asleep.
+Lit the watch with a button or a touch, and opened something you had not seen yet? That first action now only wakes the watch, with a small double tick to tell you. Do it again and it works as usual.
 
 The watch counts as asleep once its light went off, or would have in a bright room. Calls and alarms always answer at once.
+
+$\color{red}{\textsf{Takes one more press when the watch is asleep.}}$ You notice it most if you use the buttons without looking, for example to skip a song. To turn it off: Settings > Experimental > First Action When Asleep > Wake and Interact.
 
 ### Slower watchfaces when you don't look
 
