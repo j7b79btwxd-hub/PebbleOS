@@ -42,7 +42,7 @@ static uint8_t s_last_settings[DeviceModeCount][ModeSettingCount - FIRST_LAST_SE
 #define LOW_POWER_VIBRATION 60
 //! In seconds, 0 for the default
 static uint8_t s_light_times[DeviceModeCount];
-#define DEFAULT_RAISE_TIME_S 60U
+#define DEFAULT_RAISE_TIME_S 45U
 //! In seconds, 0 for the default
 static uint8_t s_raise_times[DeviceModeCount];
 //! Each a DarkMode, or SETTING_DEFAULT. Normal is in the shell prefs.

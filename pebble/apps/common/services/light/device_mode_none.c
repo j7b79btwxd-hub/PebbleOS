@@ -31,7 +31,7 @@ uint32_t device_mode_get_light_time_ms(DeviceMode mode) {
 }
 
 uint32_t device_mode_get_raise_time_ms([[maybe_unused]] DeviceMode mode) {
-  return 60000;
+  return 45000;
 }
 
 uint32_t device_mode_limit_light_time_ms(uint32_t time_ms) {
