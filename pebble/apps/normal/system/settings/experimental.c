@@ -168,6 +168,12 @@ static const Feature s_features[] = {
     .is_visible = touch_is_globally_enabled,
   },
   {
+    /// Settings item: a box tells what a key of the keyboard did, or why it did nothing
+    .title = pbl_i18n_noop("Keyboard Info Box"),
+    .get = shell_prefs_get_keyboard_info,
+    .set = shell_prefs_set_keyboard_info,
+  },
+  {
     .title = pbl_i18n_noop("Touch Test"),
     .open = settings_touch_test_push,
     .is_visible = touch_is_globally_enabled,

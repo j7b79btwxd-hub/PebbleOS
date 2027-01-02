@@ -154,7 +154,7 @@ With a word pack, every layout completes your words and adds the accents:
 
 - The end of the best word is shown in gray. Space, punctuation or OK accepts it.
 - Touch the word to choose another one, or to keep what you typed.
-- The round arrow next to the microphone shows the next word. Hold it to list them all.
+- The round arrow next to the microphone shows the next word. Hold it to list them all. A small box and a vibration tell when it is back at the first word, or has nothing to show. To hide the box: Settings > Experimental > Keyboard Info Box.
 - Backspace right after a word was completed gives you back what you typed.
 - On Grid 9, press each key once per letter. Grid 9 needs a word pack.
 

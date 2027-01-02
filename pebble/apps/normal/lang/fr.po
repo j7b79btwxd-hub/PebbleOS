@@ -495,6 +495,18 @@ msgstr "Luminosité graduelle"
 msgid "Keyboard Vertical Offset"
 msgstr "Décalage du clavier"
 
+msgid "Keyboard Info Box"
+msgstr "Infos du clavier"
+
+msgid "Review message"
+msgstr "Relire le message"
+
+msgid "Back to first option"
+msgstr "Retour au premier mot"
+
+msgid "No correction available"
+msgstr "Aucune correction"
+
 msgid "Vertical Offset"
 msgstr "Décalage vertical"
 
