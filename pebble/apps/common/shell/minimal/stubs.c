@@ -118,6 +118,13 @@ bool shell_prefs_get_keyboard_swipe(void) {
 void shell_prefs_set_keyboard_swipe(bool enabled) {
 }
 
+KeyboardOffset shell_prefs_get_keyboard_offset(void) {
+  return KeyboardOffsetBitHigher;
+}
+
+void shell_prefs_set_keyboard_offset(KeyboardOffset offset) {
+}
+
 uint8_t shell_prefs_get_recent_apps_count(void) {
   return 0;
 }

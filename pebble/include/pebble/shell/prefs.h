@@ -149,6 +149,21 @@ void shell_prefs_set_keyboard_corrects(bool enabled);
 bool shell_prefs_get_keyboard_swipe(void);
 void shell_prefs_set_keyboard_swipe(bool enabled);
 
+//! How far from the finger the keyboard takes a touch. The values are saved, so they can't change.
+typedef enum KeyboardOffset {
+  KeyboardOffsetLotHigher = 0,
+  KeyboardOffsetHigher,
+  KeyboardOffsetBitHigher,
+  KeyboardOffsetNone,
+  KeyboardOffsetBitLower,
+  KeyboardOffsetLower,
+  KeyboardOffsetLotLower,
+  KeyboardOffsetCount,
+} KeyboardOffset;
+
+KeyboardOffset shell_prefs_get_keyboard_offset(void);
+void shell_prefs_set_keyboard_offset(KeyboardOffset offset);
+
 //! Offer the keyboard when an app asks for dictation
 bool shell_prefs_get_keyboard_in_apps(void);
 void shell_prefs_set_keyboard_in_apps(bool enabled);
