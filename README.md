@@ -148,12 +148,13 @@ When storage is full, the watch removes the apps you use least, and downloads th
 
 ### Keyboard
 
-Reply to notifications by typing, on a Grid 9, alphabetical, QWERTY or AZERTY keyboard. Grid 9 has the nine keys of old phones, with several letters on each. The globe key changes the layout. Hold a key for its accents. The keyboard also opens in apps that ask for dictation, with dictation one press away.
+Reply to notifications by typing, on a Grid 9, alphabetical, QWERTY or AZERTY keyboard. Grid 9 has the nine keys of old phones, with several letters on each. The globe key changes the layout. Hold a key for its accents. Touch your message to read all of it. The keyboard also opens in apps that ask for dictation, with dictation one press away.
 
 With a word pack, every layout completes your words and adds the accents:
 
 - The end of the best word is shown in gray. Space, punctuation or OK accepts it.
 - Touch the word to choose another one, or to keep what you typed.
+- The round arrow next to the microphone shows the next word. Hold it to list them all.
 - Backspace right after a word was completed gives you back what you typed.
 - On Grid 9, press each key once per letter. Grid 9 needs a word pack.
 
@@ -176,6 +177,7 @@ See [Word packs](#word-packs) to add one. Without one, the other layouts type le
   <img src="docs/_static/images/fork/keyboard-variants.png" width="170" alt="Accents of the letter e">
   <img src="docs/_static/images/fork/keyboard-correct.png" width="170" alt="Autocorrection with the corrected letter of Tomorrow in yellow">
   <img src="docs/_static/images/fork/keyboard-swipe.png" width="170" alt="Line that follows the finger while it swipes the word thanks">
+  <img src="docs/_static/images/fork/keyboard-message.png" width="170" alt="Popup with the whole message">
   <img src="docs/_static/images/fork/keyboard-options.png" width="170" alt="Globe key menu with Suggestions, Autocorrection and Swipe">
 </p>
 
