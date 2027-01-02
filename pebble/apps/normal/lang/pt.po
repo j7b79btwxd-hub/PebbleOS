@@ -853,6 +853,24 @@ msgstr "Espaço insuficiente"
 msgid "Wake and Gestures"
 msgstr "Despertar e gestos"
 
+#. Settings item: a popup suggests to look for a new firmware every one or two weeks
+msgid "Update Reminder"
+msgstr "Lembrete de atualização"
+
+#. Above a QR code. The number is 2 or more.
+#, c-format
+msgid "This firmware was installed %d weeks ago and might have been updated"
+msgstr "Este firmware foi instalado há %d semanas e pode ter sido atualizado"
+
+#. Above a QR code. The number is 7 or more.
+#, c-format
+msgid "This firmware was installed %d days ago and might have been updated"
+msgstr "Este firmware foi instalado há %d dias e pode ter sido atualizado"
+
+#. Under a QR code that opens a post about the firmware
+msgid "Details on Reddit"
+msgstr "Detalhes no Reddit"
+
 #. Title above the screens that test the hardware
 msgid "Tests"
 msgstr "Testes"

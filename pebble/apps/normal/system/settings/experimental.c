@@ -25,6 +25,7 @@ typedef enum {
   GroupWake,
   GroupScreen,
   GroupKeyboard,
+  GroupFirmware,
   GroupTests,
 } Group;
 
@@ -33,6 +34,7 @@ static const char *const s_group_titles[] = {
   [GroupWake] = pbl_i18n_noop("Wake and Gestures"),
   [GroupScreen] = pbl_i18n_noop("Screen"),
   [GroupKeyboard] = pbl_i18n_noop("Keyboard"),
+  [GroupFirmware] = pbl_i18n_noop("Firmware"),
   /// Title above the screens that test the hardware
   [GroupTests] = pbl_i18n_noop("Tests"),
 };
@@ -258,6 +260,13 @@ static const Feature s_features[] = {
     .set = shell_prefs_set_keyboard_info,
   },
 #endif
+  {
+    .group = GroupFirmware,
+    /// Settings item: a popup suggests to look for a new firmware every one or two weeks
+    .title = pbl_i18n_noop("Update Reminder"),
+    .get = shell_prefs_get_update_reminder,
+    .set = shell_prefs_set_update_reminder,
+  },
   {
     .group = GroupTests,
     /// Settings item: a page with all the colors that the screen can show

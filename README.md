@@ -246,6 +246,10 @@ If several apply, the first one in this list shows. While the watch is locked, g
 
 $\color{red}{\textsf{Covers the 3 outer pixels of every screen.}}$ The glow covers up to 7 more, with black under it to stand out on light screens. To turn it off: Ring Glow When Asleep and Ring Glow When Full, in the same menu. Most screens have nothing there, but a watchface that draws along the edge loses a bit of it.
 
+### Update reminder
+
+The watch can't look for a new version by itself. Instead, a popup with a QR code reminds you to check [Reddit](https://www.reddit.com/r/pebble/s/LMwyjkfMck): 7 days after you install a version, 7 days later, then every 14 days. It shows without light or vibration, and stays until you press Back. To turn it off: Settings > Experimental > Update Reminder.
+
 ### Ignore the first press or touch
 
 Lit the watch with a button or a touch, and opened something you had not seen yet? That first action now only wakes the watch, with a small double tick to tell you. Do it again and it works as usual.
