@@ -947,8 +947,8 @@ fail:
 }
 
 typedef enum ReplyOption {
-  ReplyOption_Voice,
   ReplyOption_Keyboard,
+  ReplyOption_Voice,
   ReplyOption_Template,
   ReplyOption_Emoji,
   ReplyOptionCount,
@@ -992,6 +992,11 @@ static ActionMenuLevel *prv_create_responses_level(TimelineItemAction *action,
   }
 
   ActionMenuItem reply_options[ReplyOptionCount] = {
+    {
+      .label = pbl_i18n_get("Keyboard", root_level),
+      .perform_action = prv_start_keyboard_reply,
+      .action_data = action,
+    },
 #ifdef CONFIG_MIC
     {
       .label = (reply_prefix ? pbl_i18n_get("Reply with Voice", root_level)
@@ -1004,11 +1009,6 @@ static ActionMenuLevel *prv_create_responses_level(TimelineItemAction *action,
       // This should never get used because prv_is_reply_option_supported() will return false
     },
 #endif
-    {
-      .label = pbl_i18n_get("Keyboard", root_level),
-      .perform_action = prv_start_keyboard_reply,
-      .action_data = action,
-    },
     {
       .label = pbl_i18n_get("Canned messages", root_level),
       .is_leaf = 0,
