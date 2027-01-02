@@ -2083,7 +2083,8 @@ static GRect prv_get_touch_rect(const TextEntryData *data, Key key) {
   return rect;
 }
 
-static void prv_touch(TextEntryData *data, GPoint point, bool held) {
+//! @return False if nothing is there
+static bool prv_touch(TextEntryData *data, GPoint point, bool held) {
   if (data->variants) {
     for (int i = 0; i < prv_num_variants(data); i++) {
       const GRect rect = prv_variant_rect(data, i);
@@ -2091,26 +2092,26 @@ static void prv_touch(TextEntryData *data, GPoint point, bool held) {
         data->variant = (uint8_t)i;
         graphics_input_haptic(GraphicsHaptic_TouchTick);
         prv_press(data);
-        return;
+        return true;
       }
     }
-    return;
+    return false;
   }
   for (int i = 0; data->choosing && i < KeyboardLayoutCount; i++) {
     const GRect rect = prv_choice_rect(data, i);
     if (grect_contains_point(&rect, &point)) {
       if (!prv_is_available(data, keyboard_layout_from_row(i))) {
         graphics_input_haptic(GraphicsHaptic_Thud);
-        return;
+        return true;
       }
       data->selected = (uint8_t)i;
       graphics_input_haptic(GraphicsHaptic_TouchTick);
       prv_choose(data);
-      return;
+      return true;
     }
   }
   if (data->choosing) {
-    return;
+    return false;
   }
   if (point.y < popup_frame_get_content(&data->frame).origin.y) {
     graphics_input_haptic(GraphicsHaptic_TouchTick);
@@ -2121,7 +2122,7 @@ static void prv_touch(TextEntryData *data, GPoint point, bool held) {
     } else if (prv_has_text(data)) {
       prv_read_text(data);
     }
-    return;
+    return true;
   }
   // OK is the last one, over the keys above it
   for (int key = prv_num_keys(data) - 1; key >= 0; key--) {
@@ -2130,23 +2131,43 @@ static void prv_touch(TextEntryData *data, GPoint point, bool held) {
       data->selected = (uint8_t)key;
       if (held) {
         prv_hold(data);
-        return;
+        return true;
       }
       graphics_input_haptic(GraphicsHaptic_TouchTick);
       data->touch = point;
       prv_press(data);
       data->touch = TOUCH_NONE;
-      return;
+      return true;
     }
+  }
+  return false;
+}
+
+//! Get where a finger was meant to land. A touch below the header stays there.
+static GPoint prv_get_meant(const TextEntryData *data, GPoint point) {
+  static const int8_t s_offsets[KeyboardOffsetCount] = {
+    [KeyboardOffsetLotHigher] = -10, [KeyboardOffsetHigher] = -6, [KeyboardOffsetBitHigher] = -3,
+    [KeyboardOffsetBitLower] = 3,    [KeyboardOffsetLower] = 6,   [KeyboardOffsetLotLower] = 10,
+  };
+  const int16_t header_bottom = popup_frame_get_content(&data->frame).origin.y;
+  const int16_t top = point.y >= header_bottom ? header_bottom : 0;
+  const int16_t y = point.y + s_offsets[shell_prefs_get_keyboard_offset()];
+  return GPoint(point.x, PBL_CLAMP(y, top, data->layer.bounds.size.h - 1));
+}
+
+//! Touch what was meant, or else what is right under the finger
+static void prv_touch_meant(TextEntryData *data, GPoint point, bool held) {
+  if (!prv_touch(data, prv_get_meant(data, point), held)) {
+    prv_touch(data, point, held);
   }
 }
 
 static void prv_tap(GPoint point, void *context) {
-  prv_touch(context, point, false);
+  prv_touch_meant(context, point, false);
 }
 
 static void prv_long_press(GPoint point, void *context) {
-  prv_touch(context, point, true);
+  prv_touch_meant(context, point, true);
 }
 
 //! Put the word that a finger drew after the text, until a space or the next word
@@ -2199,6 +2220,16 @@ static void prv_add_point(TextEntryData *data, GPoint point) {
   data->path[data->num_points++] = (WordPoint){point.x, point.y};
 }
 
+static bool prv_is_on_letter(const TextEntryData *data, GPoint point) {
+  for (int i = 0; i < prv_num_grid_keys(0); i++) {
+    const Key key = prv_get_key(data, i);
+    if (prv_is_letter_key(&key) && grect_contains_point(&key.rect, &point)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static bool prv_trace_can_start(GPoint point, void *context) {
   TextEntryData *data = context;
   data->tracing = false;
@@ -2207,21 +2238,20 @@ static bool prv_trace_can_start(GPoint point, void *context) {
       data->variants || data->choosing || data->popup) {
     return false;
   }
-  for (int i = 0; i < prv_num_grid_keys(0); i++) {
-    const Key key = prv_get_key(data, i);
-    if (prv_is_letter_key(&key) && grect_contains_point(&key.rect, &point)) {
-      prv_add_point(data, point);
-      return prv_packs(data) != nullptr;
-    }
+  const GPoint meant = prv_get_meant(data, point);
+  if (!prv_is_on_letter(data, meant) && !prv_is_on_letter(data, point)) {
+    return false;
   }
-  return false;
+  prv_add_point(data, meant);
+  return prv_packs(data) != nullptr;
 }
 
 static void prv_trace(GPoint point, bool lifted, void *context) {
   TextEntryData *data = context;
-  prv_add_point(data, point);
+  const GPoint meant = prv_get_meant(data, point);
+  prv_add_point(data, meant);
   const WordPoint first = data->path[0];
-  if (PBL_ABS(point.x - first.x) > TRACE_MIN_PX || PBL_ABS(point.y - first.y) > TRACE_MIN_PX) {
+  if (PBL_ABS(meant.x - first.x) > TRACE_MIN_PX || PBL_ABS(meant.y - first.y) > TRACE_MIN_PX) {
     data->tracing = true;
   }
   if (lifted) {
@@ -2230,7 +2260,7 @@ static void prv_trace(GPoint point, bool lifted, void *context) {
       prv_type_drawn(data);
       prv_changed(data);
     } else {
-      prv_touch(data, point, false);
+      prv_touch_meant(data, point, false);
     }
     return;
   }
