@@ -48,12 +48,33 @@ static void prv_pan_update([[maybe_unused]] void *w, [[maybe_unused]] GPoint bas
   .pan_started = prv_nop, .get_base_offset = prv_get_base, .pan_update = prv_pan_update, \
   .pan_snap = prv_pan_snap, .pan_cancel = prv_nop, .tap = prv_tap, .swipe = prv_swipe
 
+static bool prv_trace_can_start(void *w, GPoint point) {
+  const TapArea *area = w;
+  return area->trace_can_start(point, area->context);
+}
+
+static void prv_trace(void *w, GPoint point, bool lifted) {
+  const TapArea *area = w;
+  area->trace(point, lifted, area->context);
+}
+
 static const TouchNavWidgetOps s_ops = {OPS};
 static const TouchNavWidgetOps s_long_press_ops = {OPS, .long_press = prv_long_press};
+//! With a long press too
+static const TouchNavWidgetOps s_trace_ops = {
+  OPS,
+  .long_press = prv_long_press,
+  .trace_can_start = prv_trace_can_start,
+  .trace = prv_trace,
+};
 
 void tap_area_init(TapArea *area, Layer *layer) {
   touch_nav_registry_add(window_manager_get_touch_nav_state(), TouchNavWidgetType_Scroll,
-                         &area->node, layer, area->long_press ? &s_long_press_ops : &s_ops, area);
+                         &area->node, layer,
+                         area->trace_can_start ? &s_trace_ops
+                         : area->long_press    ? &s_long_press_ops
+                                               : &s_ops,
+                         area);
 }
 
 void tap_area_deinit(TapArea *area) {
