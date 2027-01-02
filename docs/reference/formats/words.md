@@ -1,7 +1,7 @@
 # Word file format (PBWL, version 1)
 
-Word lists for keyboard prediction, made by the page in `tools/word_files`. Nothing in the
-firmware reads them yet. All numbers are little-endian, all sections start on a multiple of 4 bytes.
+Word lists for keyboard prediction, made by the page in `tools/word_files` and read by
+`pebble/apps/common/services/language_pack/words.c`. All numbers are little-endian, all sections start on a multiple of 4 bytes.
 
 ## Header (88 bytes)
 
@@ -92,7 +92,7 @@ An app-size resource pack (table of 256 entries) with 32 entries:
 | 2 to 31 | Empty. 2 to 30 are the fonts of a normal language pack |
 | 32 | The word file |
 
-- Not tested yet: whether the Pebble app accepts such a pack.
+- The Pebble app installs such a pack. Tried on a Round 2.
 - In slots 1 to 3, entry 32 can be read as a resource. Slot 0 maps fewer entries, so the firmware has to open that file itself.
 - The pack can be chosen as a display language, which then shows English text.
 
