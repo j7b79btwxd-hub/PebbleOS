@@ -12,6 +12,7 @@
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
 
+#include <pebble/applib/app_timer.h>
 #include <pebble/applib/applib_malloc.h>
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
@@ -107,6 +108,9 @@
 #define TRACE_SPACING_PX 3
 //! Drawing takes longer than the time between two points
 #define TRACE_REDRAW_MS 60
+//! Guesses of the word while it is drawn. Each waits for several times what the last one took.
+#define GUESS_MIN_MS 150
+#define GUESS_WAIT   4
 //! The end of the line that follows the finger
 #define TRACE_DRAWN_POINTS 24
 #define TOUCH_NONE         GPoint(-1, -1)
@@ -184,6 +188,13 @@ typedef enum {
   UndoDone,  //!< it is there as typed, and goes on once what follows it is deleted
 } UndoState;
 
+//! Of the word that a finger draws
+typedef enum DrawState {
+  DrawNone,
+  DrawReady,  //!< the text is ready for the word
+  DrawFailed, //!< there is no room for it
+} DrawState;
+
 typedef struct TextEntryData {
   Window window;
   PopupFrame frame;
@@ -224,6 +235,10 @@ typedef struct TextEntryData {
   bool tracing;                   //!< the finger went far enough to draw a word
   uint8_t num_points;
   uint64_t trace_drawn_ms;
+  DrawState draw_state;
+  bool path_changed;                //!< since the last guess
+  uint32_t guess_ms;                //!< what the last guess took
+  AppTimer *guess_timer;            //!< until the next guess, or NULL
   WordPoint path[TRACE_MAX_POINTS]; //!< of the finger
 
   // The last word that was completed
@@ -618,7 +633,8 @@ typedef struct {
 //! @return How much of a match was typed, in bytes
 static uint8_t prv_get_typed_size(const TextEntryData *data, const char *word) {
   if (data->drawn) {
-    return (uint8_t)strlen(word);
+    const uint8_t drawn = data->matches->list[data->shown].drawn;
+    return drawn ? drawn : (uint8_t)strlen(word);
   }
   size_t num_typed = strlen(data->keys);
   if (!prv_is_t9()) {
@@ -1898,6 +1914,7 @@ static int prv_num_items(const TextEntryData *data) {
 }
 
 static void prv_press(TextEntryData *data) {
+  data->draw_state = DrawNone;
   title_box_dismiss(&data->info);
   if (data->choosing) {
     prv_choose(data);
@@ -2090,6 +2107,7 @@ static void prv_select_hold([[maybe_unused]] ClickRecognizerRef recognizer, void
 }
 
 static void prv_back(TextEntryData *data) {
+  data->draw_state = DrawNone;
   title_box_dismiss(&data->info);
   if (data->variants) {
     data->variants = nullptr;
@@ -2238,12 +2256,16 @@ static void prv_long_press(GPoint point, void *context) {
   prv_touch_meant(context, point, true);
 }
 
-//! Put the word that a finger drew after the text, until a space or the next word
-static void prv_type_drawn(TextEntryData *data) {
+//! End the word before the one that a finger draws
+static bool prv_start_drawn(TextEntryData *data) {
+  if (data->draw_state != DrawNone) {
+    return data->draw_state == DrawReady;
+  }
   size_t len = strlen(data->text);
   const bool joins = !data->replace && len > 0 && strchr("'-(\"", data->text[len - 1]);
   if (!joins && !prv_end_word(data)) {
-    return;
+    data->draw_state = DrawFailed;
+    return false;
   }
   if (data->replace) {
     data->text[0] = '\0';
@@ -2254,22 +2276,64 @@ static void prv_type_drawn(TextEntryData *data) {
   if (len > 0 && !joins && data->text[len - 1] != ' ') {
     prv_type(data, " ");
   }
+  data->drawn = false;
+  data->drawn_caps = data->caps == CapsLock ? CapsLock : prv_is_upper(data) ? CapsSwap : CapsAuto;
+  data->shown = 0;
+  data->keep_word = false;
+  data->auto_space = false;
+  data->draw_state = DrawReady;
+  return true;
+}
+
+static void prv_find_drawn(TextEntryData *data, bool complete) {
   const WordKeys keys = prv_get_word_keys(data);
-  words_trace(prv_packs(data), &keys, data->path, data->num_points, false, data->matches);
-  if (data->matches->count == 0) {
+  words_trace(prv_packs(data), &keys, data->path, data->num_points, complete, data->matches);
+  data->drawn = data->matches->count > 0;
+}
+
+//! Put the word that a finger drew after the text, until a space or the next word
+static void prv_type_drawn(TextEntryData *data) {
+  if (!prv_start_drawn(data)) {
+    return;
+  }
+  prv_find_drawn(data, false);
+  if (!data->drawn) {
     prv_find_words(data, false);
     graphics_input_haptic(GraphicsHaptic_Thud);
     return;
   }
-  data->drawn_caps = data->caps == CapsLock ? CapsLock : prv_is_upper(data) ? CapsSwap : CapsAuto;
   if (data->caps == CapsSwap) {
     data->caps = CapsAuto;
   }
-  data->drawn = true;
-  data->shown = 0;
-  data->keep_word = false;
-  data->auto_space = false;
   graphics_input_haptic(GraphicsHaptic_TouchTick);
+}
+
+//! Show the best guess of the word while the finger still draws it
+static void prv_guess(void *context) {
+  TextEntryData *data = context;
+  data->guess_timer = nullptr;
+  if (!data->tracing || data->popup || !prv_start_drawn(data)) {
+    return;
+  }
+  const uint64_t start = pbl_uptime_ms();
+  prv_find_drawn(data, true);
+  data->guess_ms = (uint32_t)(pbl_uptime_ms() - start);
+  data->path_changed = false;
+  prv_changed(data);
+}
+
+static void prv_plan_guess(TextEntryData *data) {
+  if (data->path_changed && !data->guess_timer) {
+    const uint32_t wait = PBL_MAX(GUESS_MIN_MS, GUESS_WAIT * data->guess_ms);
+    data->guess_timer = app_timer_register(wait, prv_guess, data);
+  }
+}
+
+static void prv_stop_guesses(TextEntryData *data) {
+  if (data->guess_timer) {
+    app_timer_cancel(data->guess_timer);
+    data->guess_timer = nullptr;
+  }
 }
 
 static void prv_add_point(TextEntryData *data, GPoint point) {
@@ -2286,6 +2350,7 @@ static void prv_add_point(TextEntryData *data, GPoint point) {
     data->num_points = TRACE_MAX_POINTS / 2;
   }
   data->path[data->num_points++] = (WordPoint){point.x, point.y};
+  data->path_changed = true;
 }
 
 static bool prv_is_on_letter(const TextEntryData *data, GPoint point) {
@@ -2302,6 +2367,8 @@ static bool prv_trace_can_start(GPoint point, void *context) {
   TextEntryData *data = context;
   data->tracing = false;
   data->num_points = 0;
+  data->draw_state = DrawNone;
+  prv_stop_guesses(data);
   if (!data->matches || !shell_prefs_get_keyboard_swipe() || prv_is_t9() || data->page != 0 ||
       data->variants || data->choosing || data->popup) {
     return false;
@@ -2324,6 +2391,7 @@ static void prv_trace(GPoint point, bool lifted, void *context) {
     title_box_dismiss(&data->info);
   }
   if (lifted) {
+    prv_stop_guesses(data);
     if (data->tracing) {
       data->tracing = false;
       prv_type_drawn(data);
@@ -2332,6 +2400,9 @@ static void prv_trace(GPoint point, bool lifted, void *context) {
       prv_touch_meant(data, point, false);
     }
     return;
+  }
+  if (data->tracing) {
+    prv_plan_guess(data);
   }
   const uint64_t now = pbl_uptime_ms();
   if (data->tracing && now - data->trace_drawn_ms >= TRACE_REDRAW_MS) {
@@ -2382,6 +2453,7 @@ static void prv_unload(Window *window) {
   TextEntryData *data = window_get_user_data(window);
   prv_set_back_deletes(false);
   tap_area_deinit(&data->tap_area);
+  prv_stop_guesses(data);
   title_box_deinit(&data->info);
   words_unload(data->packs);
   data->packs = nullptr;
