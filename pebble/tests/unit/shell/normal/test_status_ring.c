@@ -11,6 +11,7 @@
 #include <pebble/services/battery/battery_state.h>
 #include <pebble/services/compositor/compositor.h>
 #include <pebble/services/device_mode.h>
+#include <pebble/services/lock.h>
 #include <pebble/shell/prefs.h>
 
 // Fakes
@@ -19,13 +20,15 @@
 static BatteryChargeState s_battery;
 static bool s_low_power;
 static bool s_enabled;
-static GColor s_ring;
+static bool s_locked;
+static CompositorRing s_ring;
 
 struct pbl_wire_channel awake_chan;
 struct pbl_wire_channel battery_state_chan;
 struct pbl_wire_channel device_mode_chan;
+struct pbl_wire_channel lock_chan;
 
-static struct pbl_wire_subscriber *s_subscribers[3];
+static struct pbl_wire_subscriber *s_subscribers[4];
 static size_t s_num_subscribers;
 
 void pbl_wire_subscribe(struct pbl_wire_subscriber *subscriber) {
@@ -57,8 +60,15 @@ bool shell_prefs_get_status_ring(void) {
   return s_enabled;
 }
 
-void compositor_set_ring(GColor8 color) {
-  s_ring = color;
+bool lock_service_is_locked(void) {
+  return s_locked;
+}
+
+void compositor_set_ring(CompositorRing ring) {
+  // Only asleep is shaded, and only locked is dashed
+  pbl_test_assert_eq(ring.shaded, ring.argb == GColorVividCeruleanARGB8);
+  pbl_test_assert_eq(ring.dash_argb, (s_locked && s_enabled) ? GColorDarkGrayARGB8 : 0);
+  s_ring = ring;
 }
 
 // Helpers
@@ -83,6 +93,11 @@ static void prv_set_low_power(bool on) {
   prv_publish(&device_mode_chan, false);
 }
 
+static void prv_set_locked(bool locked) {
+  s_locked = locked;
+  prv_publish(&lock_chan, false);
+}
+
 #define ASSERT_RING(color) pbl_test_assert_eq(s_ring.argb, color##ARGB8)
 
 // Tests
@@ -94,6 +109,7 @@ PBL_TEST_SETUP(status_ring) {
   }
   prv_set_battery(50, false);
   prv_set_low_power(false);
+  prv_set_locked(false);
   prv_set_awake(true);
   prv_set_enabled(true);
 }
@@ -133,7 +149,21 @@ PBL_TEST(status_ring, first_state_wins) {
   ASSERT_RING(GColorIslamicGreen);
 }
 
+PBL_TEST(status_ring, locked_keeps_the_color) {
+  prv_set_locked(true);
+  ASSERT_RING(GColorWhite);
+  prv_set_awake(false);
+  ASSERT_RING(GColorVividCerulean);
+  prv_set_battery(50, true);
+  ASSERT_RING(GColorIslamicGreen);
+  prv_set_battery(50, false);
+  prv_set_awake(true);
+  prv_set_locked(false);
+  ASSERT_RING(GColorClear);
+}
+
 PBL_TEST(status_ring, off) {
+  prv_set_locked(true);
   prv_set_awake(false);
   prv_set_enabled(false);
   ASSERT_RING(GColorClear);

@@ -10,10 +10,16 @@
 #include <pebble/services/battery/battery_state.h>
 #include <pebble/services/compositor/compositor.h>
 #include <pebble/services/device_mode.h>
+#include <pebble/services/lock.h>
 #include <pebble/shell/prefs.h>
 
 //! The battery is low below this
 #define LOW_BATTERY_PERCENT 10
+
+#define ASLEEP_COLOR GColorVividCerulean
+//! Under the dashes when nothing else gives a color
+#define LOCKED_COLOR      GColorWhite
+#define LOCKED_DASH_COLOR GColorDarkGray
 
 static bool s_ready;
 static bool s_asleep;
@@ -29,7 +35,7 @@ static GColor prv_get_color(void) {
   }
   // Above the others, which show once the watch wakes
   if (s_asleep) {
-    return GColorVividCerulean;
+    return ASLEEP_COLOR;
   }
   if (battery.charge_percent < LOW_BATTERY_PERCENT) {
     return GColorRed;
@@ -41,7 +47,17 @@ static GColor prv_get_color(void) {
 }
 
 static void prv_update([[maybe_unused]] void *data) {
-  compositor_set_ring(prv_get_color());
+  const bool locked = shell_prefs_get_status_ring() && lock_service_is_locked();
+  GColor color = prv_get_color();
+  if (locked && gcolor_equal(color, GColorClear)) {
+    color = LOCKED_COLOR;
+  }
+  compositor_set_ring((CompositorRing){
+    .argb = color.argb,
+    .dash_argb = locked ? LOCKED_DASH_COLOR.argb : 0,
+    // Asleep has to be noticed before the first touch
+    .shaded = gcolor_equal(color, ASLEEP_COLOR),
+  });
 }
 
 static void prv_state_changed([[maybe_unused]] void *data, [[maybe_unused]] void *context) {
@@ -70,6 +86,13 @@ static struct pbl_wire_subscriber s_device_mode_subscriber = {
   .fn = prv_state_changed,
 };
 
+#ifdef CONFIG_SERVICE_LOCK
+static struct pbl_wire_subscriber s_lock_subscriber = {
+  .chan = &lock_chan,
+  .fn = prv_state_changed,
+};
+#endif
+
 void status_ring_prefs_changed(void) {
   if (s_ready) {
     main_work_call(prv_update, nullptr);
@@ -81,6 +104,9 @@ void status_ring_init(void) {
   pbl_wire_subscribe(&s_device_mode_subscriber);
 #ifdef CONFIG_SERVICE_AWAKE
   pbl_wire_subscribe(&s_awake_subscriber);
+#endif
+#ifdef CONFIG_SERVICE_LOCK
+  pbl_wire_subscribe(&s_lock_subscriber);
 #endif
   s_ready = true;
   prv_update(nullptr);

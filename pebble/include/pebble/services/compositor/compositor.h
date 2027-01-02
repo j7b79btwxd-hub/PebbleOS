@@ -8,6 +8,7 @@
 #include <pebble/core/pebble_tasks.h>
 #include <pebble/graphics/animation/property_animation.h>
 #include <pebble/graphics/ui/window.h>
+#include <pebble/services/compositor/compositor_ring.h>
 
 //! The app is about to gain or lose the input focus, data is whether it will have it.
 PBL_WIRE_CHANNEL_DECLARE(app_will_focus_chan);
@@ -290,9 +291,9 @@ bool compositor_compose_held_app(CompositorHeldFrameCallback callback);
  * Main only. A change sends the whole display once. After that, each frame draws the ring over
  * the rows it sends. Needs CONFIG_SERVICE_COMPOSITOR_RING.
  *
- * @param color Color of the line, or GColorClear for none.
+ * @param ring Look of the line.
  */
-void compositor_set_ring(GColor8 color);
+void compositor_set_ring(CompositorRing ring);
 
 /** @brief Show the app again, undoing compositor_hold_app(). Main only. */
 void compositor_release_app(void);

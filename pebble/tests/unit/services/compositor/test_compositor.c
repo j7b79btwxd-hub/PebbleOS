@@ -197,8 +197,8 @@ void compositor_display_init(void) {
 
 static uint8_t s_ring;
 static uint8_t s_next_ring;
-void compositor_ring_set(uint8_t argb) {
-  s_next_ring = argb;
+void compositor_ring_set(CompositorRing ring) {
+  s_next_ring = ring.argb;
 }
 
 bool compositor_ring_is_pending(void) {
@@ -929,9 +929,9 @@ PBL_TEST(compositor, scaled_app_frame_keeps_the_aspect_ratio) {
 PBL_TEST(compositor, ring_change_is_sent_at_once) {
   compositor_app_render_ready();
   pbl_test_assert_eq(s_count_display_update, 1);
-  compositor_set_ring(GColorRed);
+  compositor_set_ring((CompositorRing){.argb = GColorRedARGB8});
   pbl_test_assert_eq(s_count_display_update, 2);
-  compositor_set_ring(GColorRed);
+  compositor_set_ring((CompositorRing){.argb = GColorRedARGB8});
   pbl_test_assert_eq(s_count_display_update, 2);
 
   // The app did not draw, and its next frame still copies only what changed
@@ -942,7 +942,7 @@ PBL_TEST(compositor, ring_change_is_sent_at_once) {
 
 PBL_TEST(compositor, ring_change_waits_for_the_display) {
   s_display_update_in_progress = true;
-  compositor_set_ring(GColorRed);
+  compositor_set_ring((CompositorRing){.argb = GColorRedARGB8});
   pbl_test_assert_eq(s_count_display_update, 0);
   s_display_update_in_progress = false;
   prv_handle_display_update_complete(true /* success */);
@@ -952,11 +952,27 @@ PBL_TEST(compositor, ring_change_waits_for_the_display) {
 PBL_TEST(compositor, ring_change_leaves_an_unsent_frame) {
   // Something was drawn that is not for the display yet
   framebuffer_mark_dirty_rect(compositor_get_framebuffer(), GRect(0, 0, 10, 10));
-  compositor_set_ring(GColorRed);
+  compositor_set_ring((CompositorRing){.argb = GColorRedARGB8});
   pbl_test_assert_eq(s_count_display_update, 0);
 
   // The next frame has it
   compositor_app_render_ready();
   pbl_test_assert_eq(s_count_display_update, 1);
   pbl_test_assert(!compositor_ring_is_pending());
+}
+
+PBL_TEST(compositor, ring_change_before_a_deferred_transition) {
+  const GRect full_rect = GRect(0, 0, PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT);
+  compositor_app_render_ready();
+
+  // The transition waits for the display, and starts once the flush of the ring ends
+  s_display_update_in_progress = true;
+  compositor_transition(nullptr);
+  s_display_update_in_progress = false;
+  compositor_set_ring((CompositorRing){.argb = GColorRedARGB8});
+
+  // The first frame of the new app is still composited in full
+  prv_mark_app_framebuffer_dirty(GRect(10, 20, 30, 40));
+  compositor_app_render_ready();
+  pbl_test_assert(grect_equal(&s_last_bitblt_rect, &full_rect));
 }

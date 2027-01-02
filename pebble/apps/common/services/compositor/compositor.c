@@ -387,9 +387,9 @@ static void prv_flush_ring(void) {
 }
 
 #ifdef CONFIG_SERVICE_COMPOSITOR_RING
-void compositor_set_ring(GColor8 color) {
+void compositor_set_ring(CompositorRing ring) {
   PBL_ASSERT_TASK(PebbleTask_Main);
-  compositor_ring_set(color.argb);
+  compositor_ring_set(ring);
   prv_flush_ring();
 }
 #endif

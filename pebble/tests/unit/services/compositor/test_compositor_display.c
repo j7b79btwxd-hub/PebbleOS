@@ -335,7 +335,7 @@ PBL_TEST(compositor_display, flush_between_bands_is_refused) {
 
 PBL_TEST(compositor_display, ring_change_sends_every_row_once) {
   // Nothing is dirty, but the ring changed
-  compositor_ring_set(GColorRedARGB8);
+  compositor_ring_set((CompositorRing){.argb = GColorRedARGB8});
   compositor_display_update(prv_handler);
   prv_assert_update(0, 0, ROWS - 1);
   pbl_test_assert_eq(prv_pixel(0, 100), GColorRedARGB8);
@@ -358,7 +358,7 @@ PBL_TEST(compositor_display, ring_change_sends_every_row_once) {
 
   // Removing it sends every row without it
   s_num_updates = 0;
-  compositor_ring_set(0);
+  compositor_ring_set((CompositorRing){});
   compositor_display_update(prv_handler);
   pbl_test_assert_eq(prv_pixel(0, 100), FILL);
   prv_finish_flush();
@@ -368,7 +368,7 @@ PBL_TEST(compositor_display, ring_change_sends_every_row_once) {
 PBL_TEST(compositor_display, ring_change_waits_for_the_flush) {
   prv_mark_rows(0, 47);
   compositor_display_update(prv_handler);
-  compositor_ring_set(GColorRedARGB8);
+  compositor_ring_set((CompositorRing){.argb = GColorRedARGB8});
   compositor_display_update(prv_refused_handler);
   pbl_test_assert(compositor_ring_is_pending());
   prv_finish_flush();
@@ -377,7 +377,7 @@ PBL_TEST(compositor_display, ring_change_waits_for_the_flush) {
   compositor_display_update(prv_handler);
   pbl_test_assert(!compositor_ring_is_pending());
   prv_finish_flush();
-  compositor_ring_set(0);
+  compositor_ring_set((CompositorRing){});
   s_num_updates = 0;
   compositor_display_update(prv_handler);
   prv_finish_flush();
@@ -385,7 +385,7 @@ PBL_TEST(compositor_display, ring_change_waits_for_the_flush) {
 
 PBL_TEST(compositor_display, lost_ring_is_sent_again) {
   s_fail_start_at = 1;
-  compositor_ring_set(GColorRedARGB8);
+  compositor_ring_set((CompositorRing){.argb = GColorRedARGB8});
   compositor_display_update(prv_handler);
   pbl_test_assert(!s_handler_success);
 
@@ -398,7 +398,7 @@ PBL_TEST(compositor_display, lost_ring_is_sent_again) {
   pbl_test_assert_eq(s_updates[s_num_updates - 1].y1, PBL_DISPLAY_HEIGHT - 1);
 
   s_num_updates = 0;
-  compositor_ring_set(0);
+  compositor_ring_set((CompositorRing){});
   compositor_display_update(prv_handler);
   prv_finish_flush();
 }
