@@ -204,6 +204,10 @@ void shell_prefs_set_auto_lock_mins(uint8_t mins);
 bool shell_prefs_get_wrist_flick(void);
 void shell_prefs_set_wrist_flick(bool enabled);
 
+//! Whether a colored ring around the display shows the state of the watch
+bool shell_prefs_get_status_ring(void);
+void shell_prefs_set_status_ring(bool enabled);
+
 //! Seconds between refreshes of a watchface with seconds while the watch is probably not looked at,
 //! 1 to never slow down. Divides a minute, so that minutes change on time.
 #define IDLE_WATCHFACE_S_DEFAULT 15
