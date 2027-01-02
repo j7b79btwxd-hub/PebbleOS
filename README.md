@@ -13,6 +13,7 @@ An unofficial fork of [PebbleOS](https://github.com/coredevices/PebbleOS), made 
 - [Supported watches](#supported-watches)
 - [New features](#new-features)
 - [Language packs](#language-packs)
+- [Word packs](#word-packs)
 - [Battery life](#battery-life)
 - [Try it](#try-it)
 - [Test and contribute](#test-and-contribute)
@@ -145,11 +146,22 @@ Put apps in folders, move them, or sort them by name or by last use. Hold an app
 
 ### Keyboard
 
-Reply to notifications by typing, in alphabetical, QWERTY or AZERTY order. Hold a key for its accents. The keyboard also opens in apps that ask for dictation, with dictation one press away.
+Reply to notifications by typing, on a T9, alphabetical, QWERTY or AZERTY keyboard. The globe key changes the layout. Hold a key for its accents. The keyboard also opens in apps that ask for dictation, with dictation one press away.
+
+With a word pack, every layout completes your words and adds the accents:
+
+- The end of the best word is shown in gray. Space, punctuation or OK accepts it.
+- Touch the word to choose another one, or to keep what you typed.
+- Backspace right after a word was completed gives you back what you typed.
+- On T9, press each key once per letter. T9 needs a word pack.
+
+See [Word packs](#word-packs) to add one. Without one, the other layouts type letter by letter.
 
 <p>
-  <img src="docs/_static/images/fork/reply-menu.png" width="170" alt="Reply menu with Voice, Keyboard, Canned messages and Emoji">
-  <img src="docs/_static/images/fork/keyboard-typing.png" width="170" alt="QWERTY keyboard with the word Travel typed">
+  <img src="docs/_static/images/fork/reply-menu.png" width="170" alt="Reply menu with Keyboard first, then Voice and Canned messages">
+  <img src="docs/_static/images/fork/keyboard-t9.png" width="170" alt="T9 keyboard completing the word Tomorrow">
+  <img src="docs/_static/images/fork/keyboard-words.png" width="170" alt="List of the possible words">
+  <img src="docs/_static/images/fork/keyboard-typing.png" width="170" alt="QWERTY keyboard completing a word">
   <img src="docs/_static/images/fork/keyboard-variants.png" width="170" alt="Accents of the letter e">
 </p>
 
@@ -238,6 +250,16 @@ python pebble/tools/make_language_packs.py --output-dir build/lang
 $\color{red}{\textsf{Only tried in French, on one Round 2 PV2.}}$ There, the extra pack installed with the Pebble app and the official pack stayed. The other languages and watches are untested. If the rest of your watch turns to English, installing the official pack again should bring it back.
 
 An AI wrote the translations. Only the French screens were looked at, so text may sound odd or be cut in the other languages. Names of apps and folders are not translated. To fix a translation, edit its file in `pebble/apps/normal/lang`.
+
+## Word packs
+
+The firmware comes without words, so you choose the languages and the number of words.
+
+1. Open the [word file page](https://j7b79btwxd-hub.github.io/PebbleOS/) on your phone or computer. It makes the file in your browser.
+2. Choose a language, try the words on the page if you like, and save the `.pbl` file.
+3. Open it with the Pebble app on your phone.
+
+The word lists come from [wmkeyboard-data](https://github.com/wasi-master/wmkeyboard-data). You can also use your own list. Only a French word pack was tried on a real watch.
 
 ## Battery life
 
