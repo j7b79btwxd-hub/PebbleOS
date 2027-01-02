@@ -25,9 +25,9 @@
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/app_window_stack.h>
-#include <pebble/ui/dialogs/expandable_dialog.h>
 #include <pebble/ui/popup_frame.h>
 #include <pebble/ui/popup_menu.h>
+#include <pebble/ui/popup_text.h>
 #include <pebble/ui/tap_area.h>
 #include <pebble/ui/text_entry.h>
 
@@ -1966,23 +1966,9 @@ static void prv_read_text(TextEntryData *data) {
   Tail tail;
   prv_get_tail(data, &tail);
   const size_t len = tail.count[0] ? tail.text_len : strlen(data->text);
-  char *text = applib_malloc(len + sizeof(tail.word));
-  ExpandableDialog *dialog = text ? expandable_dialog_create("Read Text") : nullptr;
-  if (!dialog) {
-    applib_free(text);
+  if (!popup_text_push(data->window.parent_window_stack, data->title, data->text, len, tail.word)) {
     graphics_input_haptic(GraphicsHaptic_Thud);
-    return;
   }
-  memcpy(text, data->text, len);
-  strcpy(&text[len], tail.word);
-  // It also keeps the text out of the top of a round display
-  expandable_dialog_set_header(dialog, data->title);
-  dialog_set_text(&dialog->dialog, text);
-  applib_free(text);
-  dialog_set_colors_follow_theme(&dialog->dialog, false);
-  expandable_dialog_show_action_bar(dialog, false);
-  expandable_dialog_set_select_action(dialog, RESOURCE_ID_INVALID, expandable_dialog_close_cb);
-  expandable_dialog_push(dialog, data->window.parent_window_stack);
 }
 
 static bool prv_has_text(const TextEntryData *data) {
