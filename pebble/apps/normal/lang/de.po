@@ -503,6 +503,10 @@ msgstr "Morgenbildschirm"
 msgid "Finer Brightness"
 msgstr "Feinere Helligkeit"
 
+#. Settings item: a page with all the colors that the screen can show
+msgid "Color Grid"
+msgstr "Farbraster"
+
 msgid "Low Brightness"
 msgstr "Geringe Helligkeit"
 

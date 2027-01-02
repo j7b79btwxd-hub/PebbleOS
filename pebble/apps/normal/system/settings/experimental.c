@@ -3,6 +3,7 @@
 
 #include "experimental.h"
 
+#include "color_grid.h"
 #include "touch_test.h"
 #include "window.h"
 
@@ -256,6 +257,14 @@ static const Feature s_features[] = {
     .get = shell_prefs_get_keyboard_info,
     .set = shell_prefs_set_keyboard_info,
   },
+#endif
+  {
+    .group = GroupTests,
+    /// Settings item: a page with all the colors that the screen can show
+    .title = pbl_i18n_noop("Color Grid"),
+    .open = settings_color_grid_push,
+  },
+#ifdef CONFIG_TOUCH
   {
     .group = GroupTests,
     .title = pbl_i18n_noop("Touch Test"),

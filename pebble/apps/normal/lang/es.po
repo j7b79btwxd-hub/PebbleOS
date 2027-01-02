@@ -503,6 +503,10 @@ msgstr "Pantalla matinal"
 msgid "Finer Brightness"
 msgstr "Brillo fino"
 
+#. Settings item: a page with all the colors that the screen can show
+msgid "Color Grid"
+msgstr "Cuadrícula de colores"
+
 msgid "Low Brightness"
 msgstr "Brillo bajo"
 
