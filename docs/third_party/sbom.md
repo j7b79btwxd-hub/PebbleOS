@@ -31,7 +31,7 @@ of the configured board and application:
    when available, its package URL (purl) and CPE.
 
 The top-level component is the firmware image itself, with its version (from
-`git describe`) and the SHA-256 and SHA-512 hashes of the firmware binary.
+`VERSION.txt`, else `git describe`) and the SHA-256 and SHA-512 hashes of the firmware binary.
 
 Generation fails if a file from outside the tree, for example a toolchain
 header, belongs to no component, or if a file lies in a submodule's own

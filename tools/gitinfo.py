@@ -1,11 +1,16 @@
 # SPDX-FileCopyrightText: 2024 Google LLC
 # SPDX-License-Identifier: Apache-2.0
 
-"""Firmware version information, derived from the git checkout."""
+"""Firmware version information, from VERSION.txt or the git checkout."""
 
+import os
 import re
 import subprocess
 import sys
+
+VERSION_FILE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "VERSION.txt"
+)
 
 
 def _git(*args):
@@ -25,17 +30,30 @@ def _is_dirty():
     ) != 0
 
 
+def _file_version():
+    """The version set in VERSION.txt, or None without the file."""
+    try:
+        with open(VERSION_FILE) as f:
+            return f.read().strip() or None
+    except FileNotFoundError:
+        return None
+
+
+def _describe():
+    try:
+        tag = _git("describe")
+    except subprocess.CalledProcessError:
+        tag = "v9.9.9-dev"
+        print(f"Git tag not found, using {tag}", file=sys.stderr)
+        return tag
+    return tag + "-dirty" if _is_dirty() else tag
+
+
 def get_git_revision():
     # One process for both: the version rule runs on every build.
     timestamp, commit = _git("log", "-1", "--format=%ct%n%h", "HEAD").split("\n")
 
-    try:
-        tag = _git("describe")
-        if _is_dirty():
-            tag += "-dirty"
-    except subprocess.CalledProcessError:
-        tag = "v9.9.9-dev"
-        print(f"Git tag not found, using {tag}", file=sys.stderr)
+    tag = _file_version() or _describe()
 
     # The tag must follow the documented form. See
     # https://github.com/pebble/tintin/wiki/Firmware,-PRF-&-Bootloader-Versions
