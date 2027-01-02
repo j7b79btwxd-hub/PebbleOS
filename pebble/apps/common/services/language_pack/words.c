@@ -8,6 +8,7 @@
 #include <pbl/kernel/compiler.h>
 #include <pbl/kernel/malloc.h>
 #include <pbl/util/math.h>
+#include <pbl/util/size.h>
 
 #include <pebble/resource/language_pack.h>
 #include <pebble/resource/resource_storage_impl.h>
@@ -168,15 +169,15 @@ static uint16_t prv_next_char(const char **text) {
   return code <= UINT16_MAX ? (uint16_t)code : 0;
 }
 
-static const CharEntry *prv_find_char(const Reader *reader, uint16_t code) {
+static const CharEntry *prv_find_char(const CharEntry *chars, uint16_t num_chars, uint16_t code) {
   int low = 0;
-  int high = reader->header.num_chars - 1;
+  int high = num_chars - 1;
   while (low <= high) {
     const int mid = (low + high) / 2;
-    if (reader->chars[mid].code == code) {
-      return &reader->chars[mid];
+    if (chars[mid].code == code) {
+      return &chars[mid];
     }
-    if (reader->chars[mid].code < code) {
+    if (chars[mid].code < code) {
       low = mid + 1;
     } else {
       high = mid - 1;
@@ -190,29 +191,37 @@ static char prv_digit(char letter) {
   return s_digits[letter - 'a'];
 }
 
-//! Get the plain letters and the T9 digits of a text
+//! Get the plain letters of the character at the start of a text
+//! @return False if it is not in the file
+static bool prv_fold_char(const CharEntry *chars, uint16_t num_chars, const char **text,
+                          char plain[2]) {
+  const uint16_t code = prv_next_char(text);
+  plain[0] = '\0';
+  plain[1] = '\0';
+  if (code < 0x80 && ((code | 0x20) >= 'a' && (code | 0x20) <= 'z')) {
+    plain[0] = (char)(code | 0x20);
+    return true;
+  }
+  const CharEntry *entry = prv_find_char(chars, num_chars, code);
+  if (!entry && code >= 0xc0 && code <= 0xde) {
+    // A capital that only the small letter is in the file of
+    entry = prv_find_char(chars, num_chars, code + 0x20);
+  }
+  if (entry) {
+    memcpy(plain, entry->letters, 2);
+  }
+  return entry != nullptr;
+}
+
+//! Get the plain letters and the digits of a text
 //! @return False if it has a character that the file does not know
 static bool prv_fold(const Reader *reader, const char *text, char letters[MAX_LETTERS + 1],
                      char digits[MAX_LETTERS + 1]) {
   size_t len = 0;
   bool known = true;
   while (*text) {
-    uint16_t code = prv_next_char(&text);
-    char plain[2] = {};
-    if (code < 0x80 && ((code | 0x20) >= 'a' && (code | 0x20) <= 'z')) {
-      plain[0] = (char)(code | 0x20);
-    } else {
-      const CharEntry *entry = prv_find_char(reader, code);
-      if (!entry && code >= 0xc0 && code <= 0xde) {
-        // A capital that only the small letter is in the file of
-        entry = prv_find_char(reader, code + 0x20);
-      }
-      if (entry) {
-        memcpy(plain, entry->letters, sizeof(plain));
-      } else {
-        known = false;
-      }
-    }
+    char plain[2];
+    known = prv_fold_char(reader->chars, reader->header.num_chars, &text, plain) && known;
     for (size_t i = 0; i < sizeof(plain); i++) {
       if (plain[i] >= 'a' && plain[i] <= 'z' && len < MAX_LETTERS) {
         letters[len] = plain[i];
@@ -311,14 +320,9 @@ static uint16_t prv_score(const Search *search, const Word *word) {
 }
 
 //! Put a match in its place. One that is there already, from another file, keeps the best score.
-static void prv_add(Search *search, const Word *word) {
-  if (word->size >= WORDS_SIZE) {
-    return;
-  }
-  WordMatches *matches = search->matches;
-  const uint16_t score = prv_score(search, word);
+static void prv_insert(WordMatches *matches, const char *text, uint16_t score, uint32_t corrected) {
   for (int i = 0; i < matches->count; i++) {
-    if (strcmp(matches->list[i].text, word->text) == 0) {
+    if (strcmp(matches->list[i].text, text) == 0) {
       if (matches->list[i].score >= score) {
         return;
       }
@@ -341,7 +345,14 @@ static void prv_add(Search *search, const Word *word) {
   memmove(&matches->list[at + 1], &matches->list[at],
           (size_t)(matches->count - 1 - at) * sizeof(WordMatch));
   matches->list[at].score = score;
-  strcpy(matches->list[at].text, word->text);
+  matches->list[at].corrected = corrected;
+  strcpy(matches->list[at].text, text);
+}
+
+static void prv_add(Search *search, const Word *word) {
+  if (word->size < WORDS_SIZE) {
+    prv_insert(search->matches, word->text, prv_score(search, word), 0);
+  }
 }
 
 //! Go through the words that match
@@ -464,6 +475,7 @@ void words_search(const char *typed, bool all, WordMatches *matches) {
   matches->total = 0;
   matches->count = 0;
   matches->partial = false;
+  matches->typed_score = 0;
   Search search = {
     .typed = typed,
     .typed_len = strlen(typed),
@@ -497,4 +509,593 @@ void words_search(const char *typed, bool all, WordMatches *matches) {
     matches->total = WORDS_MAX;
   }
   pbl_free(reader);
+}
+
+/////////////////////
+// Searches through all the words that start close enough. Scores are in eighths of a natural
+// logarithm.
+
+//! Keeps scores above 0
+#define SCORE_BASE 8000
+//! The frequencies of the files have 13 steps for each
+#define SCORE_FREQ(freq) ((int32_t)(freq) * 8 / 13)
+//! Bonus of a word with the letters that were typed
+#define SCORE_EXACT 36
+//! For what was typed, as if it were a word. Long words that no file has are more often mistakes.
+#define SCORE_UNKNOWN(letters) PBL_MAX(8, 44 - 4 * (letters))
+//! Cost of a word longer than what was typed, and of each of its other letters
+#define COST_LONGER      24
+#define COST_MORE_LETTER 6
+//! Much less likely than the best word, so not worth a place in the list
+#define MAX_BEHIND 64
+//! Cost of a letter that can't have been meant
+#define COST_NEVER 255
+
+//! Square of the distance from a key that costs one: fingers land about 1 mm around it
+#define TOUCH_COST_PX2 15
+
+//! Points that are compared along the way from the first letter to the last
+#define TRACE_POINTS 24
+//! Lengths of a trace have this many steps per pixel
+#define TRACE_UNIT 16
+//! How far it can start and end from the keys
+#define TRACE_MAX_PX 32
+//! Divides the sum of the squared distances, to get a cost
+#define TRACE_COST_DIV  31744
+#define TRACE_MAX_WORDS 20
+
+//! Digits of the start of a word, 4 bits each
+#define START_DIGITS 8
+//! Words are read together up to this size
+#define READ_SIZE 2048
+//! Blocks are put together in this many groups at most, to keep less in memory
+#define MAX_GROUPS 768
+
+//! What tells which groups of blocks of a file to read
+typedef struct {
+  uint32_t *starts; //!< digits of the first word of each group
+  uint16_t *sizes;  //!< of each group
+  uint16_t num_groups;
+  uint16_t blocks_per_group;
+  WordsHeader header;
+} Pack;
+
+struct WordPacks {
+  Pack packs[LANGUAGE_PACK_COUNT];
+  Reader reader; //!< its word has letters from 0
+  union {
+    uint8_t data[READ_SIZE];
+    uint32_t index[READ_SIZE / sizeof(uint32_t)];
+  };
+
+  // Of words_correct()
+  uint8_t typed[WORDS_SIZE];
+  uint8_t costs[WORDS_SIZE][26];      //!< of each letter in the place of a typed one
+  uint8_t digit_costs[WORDS_SIZE][8]; //!< of the best letter of a digit
+
+  // Of words_trace()
+  uint16_t key_distances[26][26];
+  WordPoint trace[TRACE_POINTS];
+  const WordKeys *keys;
+  uint32_t first; //!< letters it can start with, a bit for each
+  uint32_t last;
+  uint32_t first_digits;
+  int32_t length;
+};
+
+typedef struct {
+  WordPacks *packs;
+  const Pack *pack;
+  WordMatches *matches;
+  int len; //!< letters typed
+  int32_t max_cost;
+  bool complete;
+} Scan;
+
+typedef bool (*CanSkip)(const Scan *scan, uint16_t group);
+typedef void (*HandleWord)(const Scan *scan, const Word *word, int num_letters);
+
+//! The next word of a block, with its plain letters
+//! @return How many letters, or -1 if the file is broken
+static int prv_next_in_memory(Reader *reader, const uint8_t **at, const uint8_t *end) {
+  const uint8_t *data = *at;
+  Word *word = &reader->word;
+  if (end - data < 3) {
+    return -1;
+  }
+  const uint32_t size = (uint32_t)data[0] + data[1];
+  if (data[0] > word->size || size > 255 || end - data - 3 < data[1]) {
+    return -1;
+  }
+  memcpy(&word->text[data[0]], &data[3], data[1]);
+  word->text[size] = '\0';
+  word->size = (uint8_t)size;
+  word->freq = data[2];
+  *at += 3 + data[1];
+
+  int len = 0;
+  for (const char *text = word->text; *text && len < MAX_LETTERS - 1;) {
+    const uint8_t small = (uint8_t)(*text | 0x20) - 'a';
+    if ((uint8_t)*text < 0x80) {
+      text++;
+      if (small < 26) {
+        word->letters[len++] = (char)small;
+      }
+      continue;
+    }
+    char plain[2];
+    prv_fold_char(reader->chars, reader->header.num_chars, &text, plain);
+    for (size_t i = 0; i < sizeof(plain); i++) {
+      if (plain[i] >= 'a' && plain[i] <= 'z') {
+        word->letters[len++] = (char)(plain[i] - 'a');
+      }
+    }
+  }
+  return len;
+}
+
+static uint32_t prv_get_start(const Word *word, int num_letters) {
+  uint32_t start = 0;
+  for (int i = 0; i < START_DIGITS; i++) {
+    start <<= 4;
+    if (i < num_letters) {
+      start |= (uint32_t)(prv_digit((char)(word->letters[i] + 'a')) - '0');
+    }
+  }
+  return start;
+}
+
+static bool prv_open_pack(WordPacks *packs, uint8_t slot) {
+  Reader *reader = &packs->reader;
+  if (!prv_open(reader, slot)) {
+    return false;
+  }
+  if (prv_read(reader, reader->start + reader->header.chars_at, reader->chars,
+               reader->header.num_chars * sizeof(CharEntry))) {
+    return true;
+  }
+  prv_close(reader);
+  return false;
+}
+
+//! Go through the groups that can't be skipped
+static void prv_scan_groups(const Scan *scan, CanSkip can_skip, HandleWord handle_word) {
+  WordPacks *packs = scan->packs;
+  Reader *reader = &packs->reader;
+  const Pack *pack = scan->pack;
+  uint32_t file_at = reader->start + pack->header.words_at;
+  for (uint16_t group = 0; group < pack->num_groups;) {
+    if (can_skip(scan, group)) {
+      file_at += pack->sizes[group++];
+      continue;
+    }
+    uint32_t size = pack->sizes[group++];
+    while (group < pack->num_groups && size + pack->sizes[group] <= READ_SIZE &&
+           !can_skip(scan, group)) {
+      size += pack->sizes[group++];
+    }
+    // Only the start of a group that is too large
+    const uint32_t read_size = PBL_MIN(size, READ_SIZE);
+    if (!prv_read(reader, file_at, packs->data, read_size)) {
+      return;
+    }
+    file_at += size;
+    const uint8_t *at = packs->data;
+    reader->word.size = 0;
+    for (;;) {
+      const int len = prv_next_in_memory(reader, &at, &packs->data[read_size]);
+      if (len < 0) {
+        break;
+      }
+      handle_word(scan, &reader->word, len);
+    }
+  }
+}
+
+static bool prv_load_sizes(WordPacks *packs, Pack *pack) {
+  const WordsHeader *header = &pack->header;
+  const uint32_t per_read = PBL_ARRAY_SIZE(packs->index);
+  uint32_t before = 0;
+  for (uint32_t block = 0; block < header->num_blocks; block++) {
+    if (block % per_read == 0 &&
+        !prv_read(&packs->reader, packs->reader.start + header->index_at + block * sizeof(uint32_t),
+                  packs->index, PBL_MIN(per_read, header->num_blocks - block) * sizeof(uint32_t))) {
+      return false;
+    }
+    if (block % pack->blocks_per_group != 0) {
+      continue;
+    }
+    const uint32_t at = packs->index[block % per_read];
+    if (at < before || at - before > UINT16_MAX || (block == 0 && at != 0)) {
+      return false;
+    }
+    if (block > 0) {
+      pack->sizes[block / pack->blocks_per_group - 1] = (uint16_t)(at - before);
+    }
+    before = at;
+  }
+  if (before > header->words_size || header->words_size - before > UINT16_MAX) {
+    return false;
+  }
+  pack->sizes[pack->num_groups - 1] = (uint16_t)(header->words_size - before);
+  return true;
+}
+
+static bool prv_load_starts(WordPacks *packs, Pack *pack) {
+  Reader *reader = &packs->reader;
+  const WordsHeader *header = &pack->header;
+  uint32_t data_at = 0;
+  uint32_t data_size = 0;
+  uint32_t group_at = 0;
+  for (uint16_t group = 0; group < pack->num_groups; group++) {
+    // Only the first word of each
+    const uint32_t size = PBL_MIN(pack->sizes[group], 3 + 255);
+    if (group_at + size > data_at + data_size) {
+      data_at = group_at;
+      data_size = PBL_MIN(READ_SIZE, header->words_size - group_at);
+      if (!prv_read(reader, reader->start + header->words_at + data_at, packs->data, data_size)) {
+        return false;
+      }
+    }
+    const uint8_t *at = &packs->data[group_at - data_at];
+    reader->word.size = 0;
+    const int len = prv_next_in_memory(reader, &at, at + size);
+    if (len < 0) {
+      return false;
+    }
+    pack->starts[group] = prv_get_start(&reader->word, len);
+    group_at += pack->sizes[group];
+  }
+  return true;
+}
+
+static bool prv_load_pack(WordPacks *packs, Pack *pack) {
+  pack->header = packs->reader.header;
+  pack->blocks_per_group = (uint16_t)PBL_DIV_ROUND_UP(pack->header.num_blocks, MAX_GROUPS);
+  pack->num_groups = (uint16_t)PBL_DIV_ROUND_UP(pack->header.num_blocks, pack->blocks_per_group);
+  pack->starts = pbl_malloc(pack->num_groups * (sizeof(uint32_t) + sizeof(uint16_t)));
+  if (!pack->starts) {
+    return false;
+  }
+  pack->sizes = (uint16_t *)&pack->starts[pack->num_groups];
+  if (!prv_load_sizes(packs, pack) || !prv_load_starts(packs, pack)) {
+    pbl_free(pack->starts);
+    pack->starts = nullptr;
+  }
+  return pack->starts;
+}
+
+//! Open the file of a pack that was loaded, if it is still the same
+static bool prv_open_loaded(WordPacks *packs, uint8_t slot) {
+  const Pack *pack = &packs->packs[slot];
+  if (!pack->starts || !prv_open_pack(packs, slot)) {
+    return false;
+  }
+  if (memcmp(&pack->header, &packs->reader.header, sizeof(pack->header)) != 0) {
+    prv_close(&packs->reader);
+    return false;
+  }
+  return true;
+}
+
+WordPacks *words_load(void) {
+  WordPacks *packs = pbl_zalloc(sizeof(*packs));
+  if (!packs) {
+    return nullptr;
+  }
+  bool found = false;
+  for (uint8_t slot = 0; slot < LANGUAGE_PACK_COUNT; slot++) {
+    if (prv_open_pack(packs, slot)) {
+      found = prv_load_pack(packs, &packs->packs[slot]) || found;
+      prv_close(&packs->reader);
+    }
+  }
+  if (!found) {
+    pbl_free(packs);
+    return nullptr;
+  }
+  return packs;
+}
+
+void words_unload(WordPacks *packs) {
+  if (!packs) {
+    return;
+  }
+  for (uint8_t slot = 0; slot < LANGUAGE_PACK_COUNT; slot++) {
+    pbl_free(packs->packs[slot].starts);
+  }
+  pbl_free(packs);
+}
+
+static void prv_clear(WordMatches *matches) {
+  matches->total = 0;
+  matches->count = 0;
+  matches->partial = false;
+  matches->typed_score = 0;
+}
+
+static void prv_insert_scored(WordMatches *matches, const Word *word, int32_t score,
+                              uint32_t corrected) {
+  if (word->size >= WORDS_SIZE || score <= 0 ||
+      (matches->count == WORDS_MAX && score <= matches->list[WORDS_MAX - 1].score)) {
+    return;
+  }
+  prv_insert(matches, word->text, (uint16_t)score, corrected);
+}
+
+//! Get how much each letter costs in the place of each typed one
+//! @return How many letters were typed, or 0 if the file does not know a character
+static int prv_get_costs(WordPacks *packs, const WordKeys *keys, const char *typed,
+                         const WordPoint *touches) {
+  const Reader *reader = &packs->reader;
+  int len = 0;
+  for (const char *c = typed; *c;) {
+    const WordPoint touch = touches[c - typed];
+    char plain[2];
+    if (!prv_fold_char(reader->chars, reader->header.num_chars, &c, plain)) {
+      return 0;
+    }
+    for (size_t i = 0; i < sizeof(plain) && plain[i] && len < WORDS_SIZE; i++, len++) {
+      packs->typed[len] = (uint8_t)(plain[i] - 'a');
+      memset(packs->digit_costs[len], COST_NEVER, sizeof(packs->digit_costs[len]));
+      for (uint8_t letter = 0; letter < 26; letter++) {
+        int32_t cost = letter == packs->typed[len] ? 0 : COST_NEVER;
+        if (touch.x >= 0) {
+          const int32_t dx = touch.x - keys->keys[letter].x;
+          const int32_t dy = touch.y - keys->keys[letter].y;
+          cost = PBL_MIN((dx * dx + dy * dy) / TOUCH_COST_PX2, COST_NEVER);
+        }
+        packs->costs[len][letter] = (uint8_t)cost;
+        uint8_t *digit_cost = &packs->digit_costs[len][prv_digit((char)('a' + letter)) - '2'];
+        *digit_cost = (uint8_t)PBL_MIN(*digit_cost, cost);
+      }
+    }
+  }
+  return len;
+}
+
+//! @return The digits that all words of a group start with, and how many they are
+static uint32_t prv_get_shared_start(const Pack *pack, uint16_t group, int *count) {
+  *count = 0;
+  const uint32_t start = pack->starts[group];
+  if (group + 1 < pack->num_groups) {
+    const uint32_t different = start ^ pack->starts[group + 1];
+    *count = different ? __builtin_clz(different) / 4 : START_DIGITS;
+  }
+  return start;
+}
+
+//! @return No word of the group can be close to what was typed
+static bool prv_can_skip(const Scan *scan, uint16_t group) {
+  int count;
+  const uint32_t start = prv_get_shared_start(scan->pack, group, &count);
+  int32_t cost = 0;
+  for (int i = 0; i < PBL_MIN(count, scan->len); i++) {
+    const uint32_t digit = (start >> (28 - 4 * i)) & 0xf;
+    if (digit == 0) {
+      // All of them are shorter
+      return true;
+    }
+    cost += scan->packs->digit_costs[i][digit - 2];
+  }
+  return cost > scan->max_cost;
+}
+
+static void prv_correct_word(const Scan *scan, const Word *word, int num_letters) {
+  const WordPacks *packs = scan->packs;
+  const int len = scan->len;
+  if (num_letters < len || (num_letters > len && !scan->complete)) {
+    return;
+  }
+  int32_t cost = 0;
+  uint32_t corrected = 0;
+  for (int i = 0; i < len; i++) {
+    const uint8_t letter = (uint8_t)word->letters[i];
+    cost += packs->costs[i][letter];
+    if (cost > scan->max_cost) {
+      return;
+    }
+    if (letter != packs->typed[i]) {
+      corrected |= 1u << i;
+    }
+  }
+  int32_t score = SCORE_BASE - cost + SCORE_FREQ(word->freq);
+  if (corrected == 0) {
+    score += SCORE_EXACT;
+  }
+  if (num_letters > len) {
+    score -= COST_LONGER + COST_MORE_LETTER * (num_letters - len);
+  } else if (len <= 2 && prv_is_acronym(word->text)) {
+    score -= COST_LONGER;
+  }
+  prv_insert_scored(scan->matches, word, score, corrected);
+}
+
+void words_correct(WordPacks *packs, const WordKeys *keys, const char *typed,
+                   const WordPoint *touches, bool complete, WordMatches *matches) {
+  prv_clear(matches);
+  if (strlen(typed) >= WORDS_SIZE) {
+    return;
+  }
+  for (uint8_t slot = 0; slot < LANGUAGE_PACK_COUNT; slot++) {
+    if (!prv_open_loaded(packs, slot)) {
+      continue;
+    }
+    const int len = prv_get_costs(packs, keys, typed, touches);
+    if (len > 0) {
+      int32_t score = SCORE_BASE + SCORE_UNKNOWN(len);
+      for (int i = 0; i < len; i++) {
+        score -= packs->costs[i][packs->typed[i]];
+      }
+      matches->typed_score = (uint16_t)PBL_MAX(score, 0);
+      const Scan scan = {
+        .packs = packs,
+        .pack = &packs->packs[slot],
+        .matches = matches,
+        .len = len,
+        .max_cost = 36 + 13 * len,
+        .complete = complete,
+      };
+      prv_scan_groups(&scan, prv_can_skip, prv_correct_word);
+    }
+    prv_close(&packs->reader);
+  }
+  // Corrections that are unlikely only hide the other words
+  const int best = matches->count > 0 ? matches->list[0].score : 0;
+  uint8_t kept = 0;
+  for (uint8_t i = 0; i < matches->count; i++) {
+    if (matches->list[i].corrected == 0 || matches->list[i].score >= best - MAX_BEHIND) {
+      matches->list[kept++] = matches->list[i];
+    }
+  }
+  if (kept < matches->count) {
+    matches->total = kept;
+  }
+  matches->count = kept;
+}
+
+static int32_t prv_distance(WordPoint a, WordPoint b) {
+  const int32_t dx = a.x - b.x;
+  const int32_t dy = a.y - b.y;
+  return integer_sqrt(dx * dx + dy * dy);
+}
+
+static WordPoint prv_between(WordPoint from, WordPoint to, int32_t part, int32_t whole) {
+  if (whole <= 0) {
+    return from;
+  }
+  return (WordPoint){
+    .x = (int16_t)(from.x + (to.x - from.x) * part / whole),
+    .y = (int16_t)(from.y + (to.y - from.y) * part / whole),
+  };
+}
+
+static WordPoint prv_scale(WordPoint point) {
+  return (WordPoint){(int16_t)(point.x * TRACE_UNIT), (int16_t)(point.y * TRACE_UNIT)};
+}
+
+//! Put points at the same distance from each other along the path
+//! @return Its length
+static int32_t prv_space_out(const WordPoint *path, size_t num_points,
+                             WordPoint out[TRACE_POINTS]) {
+  int32_t length = 0;
+  for (size_t i = 1; i < num_points; i++) {
+    length += prv_distance(prv_scale(path[i - 1]), prv_scale(path[i]));
+  }
+  size_t at = 1;
+  int32_t before = 0;
+  for (int i = 0; i < TRACE_POINTS; i++) {
+    const int32_t target = length * i / (TRACE_POINTS - 1);
+    WordPoint from = prv_scale(path[at - 1]);
+    WordPoint to = prv_scale(path[at]);
+    int32_t step = prv_distance(from, to);
+    while (before + step < target && at + 1 < num_points) {
+      before += step;
+      at++;
+      from = to;
+      to = prv_scale(path[at]);
+      step = prv_distance(from, to);
+    }
+    out[i] = prv_between(from, to, PBL_MIN(target - before, step), step);
+  }
+  return length;
+}
+
+//! @return The cost of a word as what was drawn
+static int32_t prv_trace_cost(const WordPacks *packs, const WordKeys *keys, const Word *word,
+                              int num_letters, int32_t length) {
+  const uint8_t *letters = (const uint8_t *)word->letters;
+  uint32_t sum = 0;
+  int at = 1;
+  int32_t before = 0;
+  int32_t step = packs->key_distances[letters[0]][letters[1]];
+  for (int i = 0; i < TRACE_POINTS; i++) {
+    const int32_t target = length * i / (TRACE_POINTS - 1);
+    while (before + step < target && at + 1 < num_letters) {
+      before += step;
+      at++;
+      step = packs->key_distances[letters[at - 1]][letters[at]];
+    }
+    const WordPoint point =
+        prv_between(prv_scale(keys->keys[letters[at - 1]]), prv_scale(keys->keys[letters[at]]),
+                    PBL_MIN(target - before, step), step);
+    const int32_t dx = point.x - packs->trace[i].x;
+    const int32_t dy = point.y - packs->trace[i].y;
+    sum += (uint32_t)(dx * dx + dy * dy);
+  }
+  return (int32_t)(sum / TRACE_COST_DIV);
+}
+
+//! @return A bit for each letter with a key close to a point
+static uint32_t prv_get_letters_near(const WordKeys *keys, WordPoint point) {
+  uint32_t near = 0;
+  for (uint8_t letter = 0; letter < 26; letter++) {
+    if (prv_distance(keys->keys[letter], point) <= TRACE_MAX_PX) {
+      near |= 1u << letter;
+    }
+  }
+  return near;
+}
+
+static bool prv_can_skip_trace(const Scan *scan, uint16_t group) {
+  int count;
+  const uint32_t start = prv_get_shared_start(scan->pack, group, &count);
+  return count > 0 && !(scan->packs->first_digits & (1u << (start >> 28)));
+}
+
+static void prv_trace_word(const Scan *scan, const Word *word, int num_letters) {
+  const WordPacks *packs = scan->packs;
+  const uint8_t *letters = (const uint8_t *)word->letters;
+  if (num_letters < 2 || !(packs->first & (1u << letters[0])) ||
+      !(packs->last & (1u << letters[num_letters - 1]))) {
+    return;
+  }
+  int32_t length = 0;
+  for (int i = 1; i < num_letters; i++) {
+    length += packs->key_distances[letters[i - 1]][letters[i]];
+  }
+  if (PBL_ABS(length - packs->length) > 40 * TRACE_UNIT + PBL_MAX(length, packs->length) * 2 / 5) {
+    return;
+  }
+  prv_insert_scored(scan->matches, word,
+                    SCORE_BASE + SCORE_FREQ(word->freq) -
+                        prv_trace_cost(packs, packs->keys, word, num_letters, length),
+                    0);
+}
+
+void words_trace(WordPacks *packs, const WordKeys *keys, const WordPoint *path, size_t num_points,
+                 WordMatches *matches) {
+  prv_clear(matches);
+  if (num_points < 2) {
+    return;
+  }
+  packs->keys = keys;
+  packs->length = prv_space_out(path, num_points, packs->trace);
+  for (uint8_t from = 0; from < 26; from++) {
+    for (uint8_t to = 0; to < 26; to++) {
+      packs->key_distances[from][to] =
+          (uint16_t)prv_distance(prv_scale(keys->keys[from]), prv_scale(keys->keys[to]));
+    }
+  }
+  packs->first = prv_get_letters_near(keys, path[0]);
+  packs->last = prv_get_letters_near(keys, path[num_points - 1]);
+  packs->first_digits = 0;
+  for (uint8_t letter = 0; letter < 26; letter++) {
+    if (packs->first & (1u << letter)) {
+      packs->first_digits |= 1u << (prv_digit((char)('a' + letter)) - '0');
+    }
+  }
+  for (uint8_t slot = 0; slot < LANGUAGE_PACK_COUNT; slot++) {
+    if (prv_open_loaded(packs, slot)) {
+      const Scan scan = {.packs = packs, .pack = &packs->packs[slot], .matches = matches};
+      prv_scan_groups(&scan, prv_can_skip_trace, prv_trace_word);
+      prv_close(&packs->reader);
+    }
+  }
+  matches->count = (uint8_t)PBL_MIN(matches->count, TRACE_MAX_WORDS);
+  while (matches->count > 0 &&
+         matches->list[matches->count - 1].score + MAX_BEHIND < matches->list[0].score) {
+    matches->count--;
+  }
+  matches->total = matches->count;
 }

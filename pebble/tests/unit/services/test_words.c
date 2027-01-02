@@ -38,7 +38,7 @@ static const struct {
   char letters[2];
 } s_chars[] = {{'\'', {}}, {0xc9, "e"}, {0xe7, "c"}, {0xe9, "e"}, {0x153, "oe"}};
 
-static uint8_t s_pack[16 * 1024];
+static uint8_t s_pack[64 * 1024];
 static size_t s_pack_size;
 static WordMatches s_matches;
 
@@ -195,6 +195,133 @@ PBL_TEST(words, languages_are_merged) {
   pbl_test_assert_eq(s_matches.total, 5);
 }
 
+//! AZERTY, as on the 260 px screen
+static WordKeys prv_make_keys(void) {
+  static const char *const s_rows[] = {"azertyuiop", "qsdfghjklm", "wxcvbn"};
+  static const int16_t s_lefts[] = {30, 30, 60};
+  WordKeys keys;
+  for (int row = 0; row < 3; row++) {
+    for (int i = 0; s_rows[row][i]; i++) {
+      keys.keys[s_rows[row][i] - 'a'] =
+          (WordPoint){(int16_t)(s_lefts[row] + 20 * i + 10), (int16_t)(93 + 39 * row)};
+    }
+  }
+  return keys;
+}
+
+static void prv_correct(WordPacks *packs, const char *typed, int16_t offset, bool complete) {
+  const WordKeys keys = prv_make_keys();
+  WordPoint touches[WORDS_SIZE];
+  for (size_t i = 0; typed[i]; i++) {
+    touches[i] = typed[i] >= 'a' && typed[i] <= 'z' ? keys.keys[typed[i] - 'a'] : WORD_POINT_NONE;
+    touches[i].x += touches[i].x >= 0 ? offset : 0;
+  }
+  words_correct(packs, &keys, typed, touches, complete, &s_matches);
+}
+
+static bool prv_replaces_typed(void) {
+  return s_matches.count > 0 && s_matches.list[0].score > s_matches.typed_score;
+}
+
+PBL_TEST(words, neighbor_keys_are_corrected) {
+  pbl_test_assert_ptr_eq(words_load(), nullptr);
+  prv_install_french(1);
+  WordPacks *packs = words_load();
+  pbl_test_assert(packs);
+
+  // r is next to e, and the finger was between both
+  prv_correct(packs, "rlection", -8, true);
+  pbl_test_assert_str_eq(s_matches.list[0].text, "élection");
+  pbl_test_assert_eq(s_matches.list[0].corrected, 1);
+  pbl_test_assert(prv_replaces_typed());
+
+  // What was typed stays when it is a word
+  prv_correct(packs, "cas", 0, true);
+  pbl_test_assert_str_eq(s_matches.list[0].text, "cas");
+  pbl_test_assert_eq(s_matches.list[0].corrected, 0);
+
+  // Words that are not finished
+  prv_correct(packs, "elrct", 0, true);
+  pbl_test_assert_eq(s_matches.list[0].corrected, 1 << 2);
+  prv_correct(packs, "elrct", 0, false);
+  pbl_test_assert_eq(s_matches.count, 0);
+
+  // Too far from everything
+  prv_correct(packs, "mmm", 0, true);
+  pbl_test_assert(!prv_replaces_typed());
+  words_unload(packs);
+}
+
+PBL_TEST(words, letters_without_a_touch_stay) {
+  prv_install_french(0);
+  WordPacks *packs = words_load();
+  const WordKeys keys = prv_make_keys();
+  const WordPoint touches[] = {WORD_POINT_NONE, WORD_POINT_NONE, WORD_POINT_NONE};
+  words_correct(packs, &keys, "cqs", touches, true, &s_matches);
+  pbl_test_assert_eq(s_matches.count, 0);
+  words_correct(packs, &keys, "cas", touches, true, &s_matches);
+  pbl_test_assert_str_eq(s_matches.list[0].text, "cas");
+  words_unload(packs);
+}
+
+PBL_TEST(words, drawn_words) {
+  prv_install_french(2);
+  WordPacks *packs = words_load();
+  const WordKeys keys = prv_make_keys();
+  // Double letters are not drawn, and the path does not stop on the keys
+  static const char *const s_drawn[][2] =
+      {{"cas", "cas"}, {"due", "due"}, {"coeur", "cœur"}, {"electrique", "électrique"}};
+  for (size_t i = 0; i < sizeof(s_drawn) / sizeof(s_drawn[0]); i++) {
+    WordPoint path[16];
+    size_t count = 0;
+    for (const char *c = s_drawn[i][0]; *c; c++) {
+      path[count] = keys.keys[*c - 'a'];
+      path[count++].y += 5;
+    }
+    words_trace(packs, &keys, path, count, &s_matches);
+    pbl_test_assert(s_matches.count > 0);
+    pbl_test_assert_str_eq(s_matches.list[0].text, s_drawn[i][1]);
+  }
+  words_trace(packs, &keys, keys.keys, 1, &s_matches);
+  pbl_test_assert_eq(s_matches.count, 0);
+
+  // Another file took its place
+  static const TestWord s_english[] = {{"cat", "228", 200}};
+  prv_make_pack(s_english, 1);
+  prv_install(2);
+  prv_correct(packs, "cas", 0, true);
+  pbl_test_assert_eq(s_matches.count, 0);
+  words_unload(packs);
+}
+
+PBL_TEST(words, long_files_are_all_searched) {
+  // More blocks than there are groups of them
+  enum {
+    COUNT = 3500
+  };
+  static char s_texts[COUNT][8];
+  static TestWord s_words[COUNT];
+  static char s_digits[COUNT][8];
+  static const char s_keypad[] = "22233344455566677778889999";
+  for (int i = 0; i < COUNT; i++) {
+    for (int c = 0, rest = i; c < 4; c++, rest /= 8) {
+      const int letter = rest % 8 * 3;
+      s_texts[i][3 - c] = (char)('a' + letter);
+      s_digits[i][3 - c] = s_keypad[letter];
+    }
+    s_words[i] = (TestWord){s_texts[i], s_digits[i], 100};
+  }
+  prv_make_pack(s_words, COUNT);
+  prv_install(0);
+  WordPacks *packs = words_load();
+  pbl_test_assert(packs);
+  for (int i = 0; i < COUNT; i += 7) {
+    prv_correct(packs, s_texts[i], 0, false);
+    pbl_test_assert_str_eq(s_matches.list[0].text, s_texts[i]);
+  }
+  words_unload(packs);
+}
+
 PBL_TEST(words, many_matches_stop_the_count) {
   static char s_texts[150][5];
   static TestWord s_words[150];
@@ -251,6 +378,14 @@ PBL_TEST(words, broken_files_are_safe) {
     words_search("3532", true, &s_matches);
     words_search("e", false, &s_matches);
     pbl_test_assert(s_matches.count <= s_matches.total);
+    WordPacks *packs = words_load();
+    if (packs) {
+      prv_correct(packs, "elect", 3, true);
+      const WordKeys keys = prv_make_keys();
+      words_trace(packs, &keys, keys.keys, 5, &s_matches);
+      pbl_test_assert(s_matches.count <= s_matches.total);
+    }
+    words_unload(packs);
   }
   // A short file
   s_pack_size = RESOURCE_STORE_METADATA_BYTES + 40;

@@ -92,6 +92,7 @@ pebble_unit_test(test_words
     subsys/fs/pfs/pfs_fs.c
     tests/unit/support/fakes/fake_pfs.c
     drivers/flash/crc.c
+    lib/util/math.c
     tests/unit/support/fakes/fake_spi_flash.c
     tests/unit/support/fakes/fake_rtc.c
     pebble/tests/unit/support/fakes/fake_tz_storage.c
