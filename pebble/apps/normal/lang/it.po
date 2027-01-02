@@ -471,6 +471,10 @@ msgstr "Ritmo a riposo"
 msgid "Idle Watchface Refresh"
 msgstr "Quadrante a riposo"
 
+#. Settings item: a colored line around the screen shows if the watch charges, is asleep, etc.
+msgid "Status Ring"
+msgstr "Anello di stato"
+
 #. Settings item: a quick turn of the wrist closes a notification or silences a call
 msgid "Flick to Dismiss"
 msgstr "Chiudi con gesto"

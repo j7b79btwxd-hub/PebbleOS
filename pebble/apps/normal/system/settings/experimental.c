@@ -119,6 +119,14 @@ static const Feature s_features[] = {
     .get_choice = prv_idle_get_choice,
   },
 #endif
+#ifdef CONFIG_SERVICE_COMPOSITOR_RING
+  {
+    /// Settings item: a colored line around the screen shows if the watch charges, is asleep, etc.
+    .title = pbl_i18n_noop("Status Ring"),
+    .get = shell_prefs_get_status_ring,
+    .set = shell_prefs_set_status_ring,
+  },
+#endif
 #ifdef CONFIG_SERVICE_WRIST_FLICK
   {
     /// Settings item: a quick turn of the wrist closes a notification or silences a call

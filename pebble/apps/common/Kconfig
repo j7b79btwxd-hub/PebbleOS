@@ -353,7 +353,7 @@ config WATCHFACE_PREVIEWS
       day.
 
 config SETTINGS_EXPERIMENTAL
-    def_bool SERVICE_TICK_TIMER_IDLE || SERVICE_WRIST_FLICK
+    def_bool SERVICE_TICK_TIMER_IDLE || SERVICE_WRIST_FLICK || SERVICE_COMPOSITOR_RING
     help
       Page of the system Settings with the features that are still being
       tried out.

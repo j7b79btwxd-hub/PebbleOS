@@ -471,6 +471,10 @@ msgstr "Takt in Ruhe"
 msgid "Idle Watchface Refresh"
 msgstr "Zifferblatt in Ruhe"
 
+#. Settings item: a colored line around the screen shows if the watch charges, is asleep, etc.
+msgid "Status Ring"
+msgstr "Statusring"
+
 #. Settings item: a quick turn of the wrist closes a notification or silences a call
 msgid "Flick to Dismiss"
 msgstr "Per Drehung schließen"
