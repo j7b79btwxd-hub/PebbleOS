@@ -26,6 +26,7 @@
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/compositor/compositor.h>
 #include <pebble/services/compositor/compositor_display.h>
+#include <pebble/services/compositor/compositor_ring.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/modals/modal_manager.h>
 #include <pebble/ui/system_ui.h>
@@ -43,6 +44,9 @@ static FrameBuffer s_framebuffer;
 //! True while the system framebuffer still holds the last app frame as it was copied, so the
 //! next app frame can copy only its dirty rectangle.
 static bool s_app_framebuffer_mirrored;
+
+//! The next flush only changes the ring, and leaves the mirror as it is.
+static bool s_keep_mirror;
 
 //! The area a transparent modal drew over the last app frame, restored before it draws again.
 static GRect s_modal_rect;
@@ -365,6 +369,31 @@ void compositor_render_modal(void) {
 // Compositor implementation
 ///////////////////////////////////////////////////////////
 
+static bool prv_should_render(void);
+static void prv_compositor_flush(void);
+
+//! Sends the ring chosen last, over what the display shows
+static void prv_flush_ring(void) {
+#ifdef CONFIG_SERVICE_COMPOSITOR_RING
+  // A dirty framebuffer holds something that is not for the display yet: its flush has the ring
+  if (!compositor_ring_is_pending() || !prv_should_render() ||
+      framebuffer_is_dirty(&s_framebuffer)) {
+    return;
+  }
+  // The framebuffer keeps the same content
+  s_keep_mirror = true;
+  prv_compositor_flush();
+#endif
+}
+
+#ifdef CONFIG_SERVICE_COMPOSITOR_RING
+void compositor_set_ring(CompositorRing ring) {
+  PBL_ASSERT_TASK(PebbleTask_Main);
+  compositor_ring_set(ring);
+  prv_flush_ring();
+}
+#endif
+
 static void prv_notify_frozen(void) {
   if (!s_frozen_callback || compositor_display_update_in_progress()) {
     return;
@@ -399,6 +428,7 @@ PBL_T_STATIC void prv_handle_display_update_complete(bool success) {
     s_deferred_render.app.pending = false;
     compositor_app_render_ready();
   }
+  prv_flush_ring();
   prv_notify_frozen();
 }
 
@@ -722,6 +752,10 @@ FrameBuffer *compositor_get_framebuffer(void) {
 }
 
 void compositor_app_framebuffer_mirror_invalidate(void) {
+  if (s_keep_mirror) {
+    s_keep_mirror = false;
+    return;
+  }
   s_app_framebuffer_mirrored = false;
 }
 

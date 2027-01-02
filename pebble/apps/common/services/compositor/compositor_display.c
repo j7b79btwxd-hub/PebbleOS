@@ -18,13 +18,20 @@
 #include <pebble/core/pebble_tasks.h>
 #include <pebble/graphics/draw/gcolor_definitions.h>
 #include <pebble/services/compositor/compositor.h>
+#include <pebble/services/compositor/compositor_display.h>
 #include <pebble/services/compositor/compositor_private.h>
+#include <pebble/services/compositor/compositor_ring.h>
 
 static void (*s_update_complete_handler)(bool success);
 
 static uint64_t s_flush_start_ticks;
 static uint32_t s_flush_count;
 static uint64_t s_flush_ticks;
+
+#ifdef CONFIG_SERVICE_COMPOSITOR_RING
+// Set from the change of the ring until all its rows reached the panel
+static bool s_ring_stale;
+#endif
 
 static uint16_t s_flush_y0;
 static uint16_t s_flush_y1;
@@ -113,6 +120,12 @@ static void prv_flush_finish(void *data) {
 #ifdef COMPOSITOR_DISPLAY_CORNERS
   prv_corners_apply(compositor_get_framebuffer(), false);
 #endif
+#ifdef CONFIG_SERVICE_COMPOSITOR_RING
+  compositor_ring_restore(compositor_get_framebuffer(), s_flush_y0, s_flush_y1);
+  if (success) {
+    s_ring_stale = false;
+  }
+#endif
 
   uint64_t elapsed = pbl_uptime_ticks() - s_flush_start_ticks;
   pbl_irq_lock();
@@ -194,6 +207,16 @@ void compositor_display_init(void) {
 
 void compositor_display_update(void (*handle_update_complete_cb)(bool success)) {
   FrameBuffer *fb = compositor_get_framebuffer();
+#ifdef CONFIG_SERVICE_COMPOSITOR_RING
+  // Rows that are not sent keep the ring they were sent with
+  if (!compositor_display_update_in_progress()) {
+    const bool changed = compositor_ring_take();
+    s_ring_stale |= changed;
+    if (changed || (s_ring_stale && framebuffer_is_dirty(fb))) {
+      framebuffer_dirty_all(fb);
+    }
+  }
+#endif
   if (!framebuffer_is_dirty(fb)) {
     return;
   }
@@ -212,6 +235,9 @@ void compositor_display_update(void (*handle_update_complete_cb)(bool success)) 
   s_update_complete_handler = handle_update_complete_cb;
   s_flush_start_ticks = pbl_uptime_ticks();
 
+#ifdef CONFIG_SERVICE_COMPOSITOR_RING
+  compositor_ring_apply(fb, s_flush_y0, s_flush_y1);
+#endif
 #ifdef COMPOSITOR_DISPLAY_CORNERS
   prv_corners_apply(fb, true);
 #endif

@@ -10,6 +10,7 @@
 #include <pebble/graphics/draw/gcontext.h>
 #include <pebble/services/compositor/compositor.h>
 #include <pebble/services/compositor/compositor_private.h>
+#include <pebble/services/compositor/compositor_ring.h>
 #include <pebble/ui/modals/modal_manager.h>
 
 // Stubs
@@ -165,6 +166,10 @@ void framebuffer_clear(FrameBuffer *f) {
 void framebuffer_dirty_all(FrameBuffer *fb) {
 }
 
+bool framebuffer_is_dirty(FrameBuffer *fb) {
+  return fb->is_dirty;
+}
+
 GBitmap framebuffer_get_as_bitmap(FrameBuffer *fb, const GSize *size) {
   return (GBitmap){
     .addr = (fb == &s_app_framebuffer) ? s_app_framebuffer_data : s_framebuffer_data,
@@ -190,10 +195,24 @@ AnimationPrivate *animation_private_animation_find(Animation *handle) {
 void compositor_display_init(void) {
 }
 
+static uint8_t s_ring;
+static uint8_t s_next_ring;
+void compositor_ring_set(CompositorRing ring) {
+  s_next_ring = ring.argb;
+}
+
+bool compositor_ring_is_pending(void) {
+  return s_next_ring != s_ring;
+}
+
 static int s_count_display_update = 0;
 static bool s_display_update_success = true;
+static GRect s_flushed_rect;
 void compositor_display_update(void (*handle_update_complete_cb)(bool success)) {
   ++s_count_display_update;
+  s_ring = s_next_ring;
+  s_flushed_rect = compositor_get_framebuffer()->dirty_rect;
+  framebuffer_reset_dirty(compositor_get_framebuffer());
   // Like the real one, a flush drops the mirror of the app framebuffer
   compositor_app_framebuffer_mirror_invalidate();
   // The update completes at once, as it does in QEMU
@@ -287,6 +306,8 @@ PBL_TEST_SETUP(compositor) {
 
   s_count_display_update = 0;
   s_display_update_success = true;
+  s_ring = 0;
+  s_next_ring = 0;
   s_count_compositor_init_func_a = 0;
   s_count_compositor_init_func_b = 0;
 
@@ -574,7 +595,7 @@ PBL_TEST(compositor, app_frame_under_transparent_modal) {
   pbl_test_assert_eq(modal_manager_render_fake.call_count, 2);
   const GRect expected_copy = grect_union(&dirty_rect, &s_modal_strip);
   pbl_test_assert(grect_equal(&s_last_bitblt_rect, &expected_copy));
-  pbl_test_assert(grect_equal(&compositor_get_framebuffer()->dirty_rect, &expected_copy));
+  pbl_test_assert(grect_equal(&s_flushed_rect, &expected_copy));
 
   // Once the modal draws nothing (hidden offscreen), only the app's rect is copied, after one
   // more frame that restores the app's pixels where the modal was
@@ -903,4 +924,55 @@ PBL_TEST(compositor, scaled_app_frame_keeps_the_aspect_ratio) {
 
   // Nothing to scale
   prv_assert_scaled_app_frame(GSizeZero, GRect(0, 0, w, h));
+}
+
+PBL_TEST(compositor, ring_change_is_sent_at_once) {
+  compositor_app_render_ready();
+  pbl_test_assert_eq(s_count_display_update, 1);
+  compositor_set_ring((CompositorRing){.argb = GColorRedARGB8});
+  pbl_test_assert_eq(s_count_display_update, 2);
+  compositor_set_ring((CompositorRing){.argb = GColorRedARGB8});
+  pbl_test_assert_eq(s_count_display_update, 2);
+
+  // The app did not draw, and its next frame still copies only what changed
+  const int bitblts = s_count_bitblt;
+  compositor_app_render_ready();
+  pbl_test_assert_eq(s_count_bitblt, bitblts);
+}
+
+PBL_TEST(compositor, ring_change_waits_for_the_display) {
+  s_display_update_in_progress = true;
+  compositor_set_ring((CompositorRing){.argb = GColorRedARGB8});
+  pbl_test_assert_eq(s_count_display_update, 0);
+  s_display_update_in_progress = false;
+  prv_handle_display_update_complete(true /* success */);
+  pbl_test_assert_eq(s_count_display_update, 1);
+}
+
+PBL_TEST(compositor, ring_change_leaves_an_unsent_frame) {
+  // Something was drawn that is not for the display yet
+  framebuffer_mark_dirty_rect(compositor_get_framebuffer(), GRect(0, 0, 10, 10));
+  compositor_set_ring((CompositorRing){.argb = GColorRedARGB8});
+  pbl_test_assert_eq(s_count_display_update, 0);
+
+  // The next frame has it
+  compositor_app_render_ready();
+  pbl_test_assert_eq(s_count_display_update, 1);
+  pbl_test_assert(!compositor_ring_is_pending());
+}
+
+PBL_TEST(compositor, ring_change_before_a_deferred_transition) {
+  const GRect full_rect = GRect(0, 0, PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT);
+  compositor_app_render_ready();
+
+  // The transition waits for the display, and starts once the flush of the ring ends
+  s_display_update_in_progress = true;
+  compositor_transition(nullptr);
+  s_display_update_in_progress = false;
+  compositor_set_ring((CompositorRing){.argb = GColorRedARGB8});
+
+  // The first frame of the new app is still composited in full
+  prv_mark_app_framebuffer_dirty(GRect(10, 20, 30, 40));
+  compositor_app_render_ready();
+  pbl_test_assert(grect_equal(&s_last_bitblt_rect, &full_rect));
 }

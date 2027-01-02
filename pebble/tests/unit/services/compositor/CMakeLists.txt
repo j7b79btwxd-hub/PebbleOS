@@ -5,6 +5,8 @@ pebble_unit_test(test_compositor
   SOURCES
     pebble/subsys/graphics/draw/gtypes.c
     pebble/apps/common/services/compositor/compositor.c
+  DEFINES
+    CONFIG_SERVICE_COMPOSITOR_RING
   FUZZ
 )
 
@@ -13,11 +15,21 @@ pebble_unit_test(test_compositor_display
     drivers/base/device.c
     drivers/display/display.c
     pebble/apps/common/services/compositor/compositor_display.c
+    pebble/apps/common/services/compositor/compositor_ring.c
   DEFINES
+    CONFIG_SERVICE_COMPOSITOR_RING
     CONFIG_DEVICE_LOG_LEVEL=0
     CONFIG_DRIVER_DISPLAY_LOG_LEVEL=0
     CONFIG_DISPLAY_UPDATE_TIMEOUT_MS=200
     COMPOSITOR_DISPLAY_CORNERS=3,1
+)
+
+pebble_unit_test(test_compositor_ring
+  SOURCES
+    drivers/display/round_mask.c
+    lib/util/trig.c
+    pebble/apps/common/services/compositor/compositor_ring.c
+  PLATFORMS emery gabbro
 )
 
 pebble_unit_test(test_compositor_round_transitions

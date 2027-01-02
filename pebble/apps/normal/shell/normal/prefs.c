@@ -3,6 +3,7 @@
 
 #include "dark_mode_updater.h"
 #include "prefs_sync.h"
+#include "status_ring.h"
 
 #include <errno.h>
 
@@ -461,6 +462,15 @@ static uint8_t s_auto_lock_mins = AUTO_LOCK_MINS_DEFAULT;
 
 #define PREF_KEY_WRIST_FLICK "wristFlick"
 static bool s_wrist_flick = true;
+
+#define PREF_KEY_STATUS_RING "statusRing"
+static bool s_status_ring = true;
+
+#define PREF_KEY_RING_GLOW_ASLEEP "ringGlowAsleep"
+static bool s_ring_glow_asleep = true;
+
+#define PREF_KEY_RING_GLOW_FULL "ringGlowFull"
+static bool s_ring_glow_full = true;
 
 #define PREF_KEY_IDLE_WATCHFACE_S "idleFaceSecs"
 static uint8_t s_idle_watchface_s = IDLE_WATCHFACE_S_DEFAULT;
@@ -1324,6 +1334,30 @@ static bool prv_set_s_auto_lock_mins(uint8_t *mins) {
 
 static bool prv_set_s_wrist_flick(bool *enabled) {
   s_wrist_flick = *enabled;
+  return true;
+}
+
+static bool prv_set_s_status_ring(bool *enabled) {
+  s_status_ring = *enabled;
+#ifdef CONFIG_SERVICE_COMPOSITOR_RING
+  status_ring_prefs_changed();
+#endif
+  return true;
+}
+
+static bool prv_set_s_ring_glow_asleep(bool *enabled) {
+  s_ring_glow_asleep = *enabled;
+#ifdef CONFIG_SERVICE_COMPOSITOR_RING
+  status_ring_prefs_changed();
+#endif
+  return true;
+}
+
+static bool prv_set_s_ring_glow_full(bool *enabled) {
+  s_ring_glow_full = *enabled;
+#ifdef CONFIG_SERVICE_COMPOSITOR_RING
+  status_ring_prefs_changed();
+#endif
   return true;
 }
 
@@ -3134,6 +3168,30 @@ bool shell_prefs_get_wrist_flick(void) {
 
 void shell_prefs_set_wrist_flick(bool enabled) {
   prv_pref_set(PREF_KEY_WRIST_FLICK, &enabled, sizeof(enabled));
+}
+
+bool shell_prefs_get_status_ring(void) {
+  return s_status_ring;
+}
+
+void shell_prefs_set_status_ring(bool enabled) {
+  prv_pref_set(PREF_KEY_STATUS_RING, &enabled, sizeof(enabled));
+}
+
+bool shell_prefs_get_ring_glow_asleep(void) {
+  return s_ring_glow_asleep;
+}
+
+void shell_prefs_set_ring_glow_asleep(bool enabled) {
+  prv_pref_set(PREF_KEY_RING_GLOW_ASLEEP, &enabled, sizeof(enabled));
+}
+
+bool shell_prefs_get_ring_glow_full(void) {
+  return s_ring_glow_full;
+}
+
+void shell_prefs_set_ring_glow_full(bool enabled) {
+  prv_pref_set(PREF_KEY_RING_GLOW_FULL, &enabled, sizeof(enabled));
 }
 
 uint8_t shell_prefs_get_idle_watchface_s(void) {

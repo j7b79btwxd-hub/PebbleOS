@@ -12,6 +12,7 @@
 #include <pbl/drivers/rng.h>
 #include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
+#include <pbl/wire/wire.h>
 
 #include <pebble/core/event_loop.h>
 #include <pebble/core/input_buttons.h>
@@ -30,6 +31,8 @@
 #include <pebble/syscalls.h>
 
 PBL_LOG_MODULE_DEFINE(service_lock, CONFIG_SERVICE_LOCK_LOG_LEVEL);
+
+PBL_WIRE_CHANNEL_DEFINE(lock_chan);
 
 //! Persist store holding the PIN record. Fixed UUID, not synced with the phone.
 static const Uuid s_lock_store_uuid = {
@@ -217,6 +220,7 @@ bool lock_service_is_locked(void) {
 
 void lock_service_lock(void) {
   lock_model_lock(&s_model);
+  pbl_wire_publish(&lock_chan, nullptr);
   morning_ui_handle_lock();
 }
 
@@ -247,6 +251,7 @@ LockAttemptResult lock_service_try_unlock(const char pin[4]) {
     case LockResultOk:
       auto_lock_note_use(&s_auto_lock);
       s_model.state = LockStateUnlocked;
+      pbl_wire_publish(&lock_chan, nullptr);
       return LockAttemptOk;
     case LockResultWrong:
       return LockAttemptWrong;

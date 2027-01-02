@@ -223,6 +223,29 @@ Tap the battery in the control center to make the battery last longer. Your sett
 
 $\color{red}{\textsf{Stops counting your steps and sleep.}}$ It also turns off raise to wake, and touch outside the control center.
 
+### Status ring
+
+A thin line around the screen shows the state of the watch. To turn it off: Settings > Experimental > Status Ring.
+
+<p>
+  <img src="docs/_static/images/fork/ring-asleep.png" width="170" alt="Blue ring around the launcher while the watch is asleep">
+  <img src="docs/_static/images/fork/ring-locked.png" width="170" alt="Dashed white and gray ring around a watchface while the watch is locked">
+  <img src="docs/_static/images/fork/ring-full.png" width="170" alt="Glowing green ring around a watchface while the watch is full on the charger">
+</p>
+
+| Ring | Meaning |
+| --- | --- |
+| Green | Charging |
+| Green that glows | On the charger, and full |
+| Blue that glows | Asleep |
+| Red | Battery below 10% |
+| Yellow | Low power mode |
+| None | Awake, nothing to report |
+
+If several apply, the first one in this list shows. While the watch is locked, gray dashes cover the ring, which is white if nothing else gives it a color.
+
+$\color{red}{\textsf{Covers the 3 outer pixels of every screen.}}$ The glow covers up to 7 more, with black under it to stand out on light screens. To turn it off: Ring Glow When Asleep and Ring Glow When Full, in the same menu. Most screens have nothing there, but a watchface that draws along the edge loses a bit of it.
+
 ### Ignore the first press or touch
 
 Lit the watch with a button or a touch, and opened something you had not seen yet? That first action can wake the watch and do nothing else, with a small double tick that you feel if you want. Off by default: Settings > Experimental > First Action When Asleep.

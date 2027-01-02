@@ -40,6 +40,11 @@ config SERVICE_COMPOSITOR_DISPLAY_CORNERS
       mirrored in the last rows, as comma-separated counts from the top
       row. The compositor blacks them out. Empty for none.
 
+config SERVICE_COMPOSITOR_RING
+    def_bool SHELL_NORMAL && (PLATFORM_EMERY || PLATFORM_GABBRO)
+    help
+      Draw a thin colored line around the display, over everything else.
+
 module = SERVICE_COMPOSITOR
 module-str = Compositor
 source "subsys/logging/Kconfig.template.log_level"

@@ -544,6 +544,22 @@ PBL_TEST(shell_prefs, smooth_brightness) {
   pbl_test_assert(!backlight_is_smooth());
 }
 
+PBL_TEST(shell_prefs, status_ring) {
+  pbl_test_assert(shell_prefs_get_status_ring());
+  shell_prefs_set_status_ring(false);
+  pbl_test_assert(!shell_prefs_get_status_ring());
+}
+
+PBL_TEST(shell_prefs, ring_glow) {
+  pbl_test_assert(shell_prefs_get_ring_glow_asleep());
+  pbl_test_assert(shell_prefs_get_ring_glow_full());
+  shell_prefs_set_ring_glow_asleep(false);
+  pbl_test_assert(!shell_prefs_get_ring_glow_asleep());
+  pbl_test_assert(shell_prefs_get_ring_glow_full());
+  shell_prefs_set_ring_glow_full(false);
+  pbl_test_assert(!shell_prefs_get_ring_glow_full());
+}
+
 PBL_TEST(shell_prefs, idle_watchface_s) {
   pbl_test_assert_eq(shell_prefs_get_idle_watchface_s(), IDLE_WATCHFACE_S_DEFAULT);
   static const uint8_t s_valid[] = {1, 2, 5, 10, 15, 20, 30};
