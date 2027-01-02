@@ -34,6 +34,10 @@ struct pbl_touch_ops {
   int (*disable)(const struct pbl_touch *touch);
   /** Return 0 if the controller is awake, -EAGAIN while it rests. Optional. */
   int (*check_awake)(const struct pbl_touch *touch);
+  /** Read controller registers, -EAGAIN while it rests. Optional. */
+  int (*read_regs)(const struct pbl_touch *touch, uint8_t reg, uint8_t *buf, uint32_t len);
+  /** Turn on the gestures that are off by default, until the next power up. Optional. */
+  int (*enable_all_gestures)(const struct pbl_touch *touch);
 };
 
 /** @brief Touchscreen runtime state. */

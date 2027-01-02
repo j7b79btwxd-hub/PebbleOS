@@ -40,6 +40,8 @@ PBL_LOG_MODULE_DECLARE(driver_touch, CONFIG_DRIVER_TOUCH_LOG_LEVEL);
 #define CST816_FW_VERSION_REG       0xA9
 #define CST816_POWER_MODE_REG       0xE5
 #define CST816_POWER_MODE_SLEEP     0x03
+#define CST816_MOTION_MASK_REG      0xEC
+#define CST816_MOTION_MASK_ALL      PBL_GENMASK(2, 0)
 
 #define CST816_BOOT_MODE_REG         0xA001
 #define CST816_BOOT_MODE_CMD         0xAB
@@ -524,11 +526,22 @@ static int prv_disable(const struct pbl_touch *touch) {
   return prv_sleep(prv_from_touch(touch), false);
 }
 
-static int prv_check_awake(const struct pbl_touch *touch) {
-  uint8_t chip_id;
-  const int ret = prv_read(prv_from_touch(touch), CST816_CHIP_ID_REG, &chip_id, sizeof(chip_id));
+static int prv_read_regs(const struct pbl_touch *touch, uint8_t reg, uint8_t *buf, uint32_t len) {
+  const int ret = prv_read(prv_from_touch(touch), reg, buf, len);
 
   // It does not acknowledge its address while it rests
+  return (ret == -ENXIO) ? -EAGAIN : ret;
+}
+
+static int prv_check_awake(const struct pbl_touch *touch) {
+  uint8_t chip_id;
+
+  return prv_read_regs(touch, CST816_CHIP_ID_REG, &chip_id, sizeof(chip_id));
+}
+
+static int prv_enable_all_gestures(const struct pbl_touch *touch) {
+  const int ret = prv_write(prv_from_touch(touch), CST816_MOTION_MASK_REG, CST816_MOTION_MASK_ALL);
+
   return (ret == -ENXIO) ? -EAGAIN : ret;
 }
 
@@ -537,6 +550,8 @@ const struct pbl_touch_ops pbl_touch_cst816_ops = {
   .enable = prv_enable,
   .disable = prv_disable,
   .check_awake = prv_check_awake,
+  .read_regs = prv_read_regs,
+  .enable_all_gestures = prv_enable_all_gestures,
 };
 
 #include PBL_DT_INSTANCES(hynitron_cst816s)
