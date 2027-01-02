@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include <pebble/applib/graphics/framebuffer.h>
+typedef struct FrameBuffer FrameBuffer;
 
 /**
  * @defgroup services_compositor_compositor_ring Ring around the display

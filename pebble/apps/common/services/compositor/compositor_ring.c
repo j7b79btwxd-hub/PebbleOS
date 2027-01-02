@@ -8,6 +8,7 @@
 #include <pbl/util/math.h>
 #include <pbl/util/trig.h>
 
+#include <pebble/applib/graphics/framebuffer.h>
 #include <pebble/graphics/draw/gcolor_definitions.h>
 #include <pebble/services/compositor/compositor_ring.h>
 
