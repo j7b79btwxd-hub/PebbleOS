@@ -38,7 +38,7 @@ typedef struct PopupMenuConfig {
   //! with a yellow dot, and cannot be changed. The highlight is gray on it.
   bool (*is_overridden)(uint16_t index, void *context);
   //! Optional. @return True for an item that is not available. It is like an overridden one,
-  //! without the dot.
+  //! without the dot, and its value goes under its label.
   bool (*is_disabled)(uint16_t index, void *context);
   //! Optional. @return What the first item shows instead of a label and a value, or NULL if it is
   //! like the others. It is only to read. The answer must not change while the popup is open.

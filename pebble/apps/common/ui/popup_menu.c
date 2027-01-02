@@ -26,6 +26,10 @@
 #define TEXT_PAD   PBL_IF_ROUND_ELSE(12, 10)
 #define DOT_R      4
 #define DOT_GAP    6
+// Half the height of the letters of a row, and where the second line starts
+#define LINE_HALF_H      7
+#define TWO_LINES_HALF_H 15
+#define REASON_Y         19
 
 // A title and two lines. The box is narrower on rectangular displays.
 #define NOTICE_LINE_H     PBL_IF_ROUND_ELSE(22, 18)
@@ -98,8 +102,10 @@ static int16_t prv_row_height([[maybe_unused]] MenuLayer *menu_layer, MenuIndex 
   return prv_is_notice(context, prv_get_item(context, *cell_index)) ? NOTICE_H : ROW_H;
 }
 
+//! @param half_h Half the height of the letters
 //! @return Where the text of a row goes: from edge to edge of the box, which is a circle on round
-static GRect prv_text_box([[maybe_unused]] const PopupMenu *menu, const Layer *cell_layer) {
+static GRect prv_text_box([[maybe_unused]] const PopupMenu *menu, const Layer *cell_layer,
+                          [[maybe_unused]] int16_t half_h) {
   const GSize size = cell_layer->bounds.size;
   GRect text = GRect(TEXT_PAD, (size.h - 26) / 2, size.w - 2 * TEXT_PAD, 22);
 #if PBL_ROUND
@@ -108,7 +114,7 @@ static GRect prv_text_box([[maybe_unused]] const PopupMenu *menu, const Layer *c
   const GRect on_screen = layer_convert_rect_to_screen(cell_layer, text);
   // From the middle of the box to the end of the letters furthest from it
   const int16_t middle = on_screen.origin.y + 13 - (box.origin.y + radius);
-  const int16_t dy = PBL_MIN(abs(middle) + 7, radius);
+  const int16_t dy = PBL_MIN(abs(middle) + half_h, radius);
   const int16_t inset = radius - (int16_t)integer_sqrt(radius * radius - dy * dy);
   text = grect_inset(text, GEdgeInsets(0, PBL_MIN(inset, size.w / 2 - TEXT_PAD)));
 #endif
@@ -193,11 +199,15 @@ void popup_menu_draw_marks(GContext *ctx, const char *text, GFont font, GPoint o
 static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index,
                          void *context) {
   const PopupMenu *menu = context;
-  GRect text = prv_text_box(menu, cell_layer);
+  const uint16_t item = prv_get_item(menu, *cell_index);
+  // Why an item is disabled goes under its label, where both fit
+  const char *reason = (menu->config->get_value && prv_is_disabled(menu, item))
+                           ? menu->config->get_value(item, menu->context)
+                           : nullptr;
+  GRect text = prv_text_box(menu, cell_layer, reason ? TWO_LINES_HALF_H : LINE_HALF_H);
   if (text.size.w < MIN_TEXT_W) {
     return;
   }
-  const uint16_t item = prv_get_item(menu, *cell_index);
   if (prv_is_notice(menu, item)) {
     prv_draw_notice(ctx, menu, cell_layer);
     return;
@@ -210,7 +220,12 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
     graphics_context_set_text_color(
         ctx, menu_cell_layer_is_highlighted(cell_layer) ? system_theme_get_fg_color() : lighter);
   }
-  if (menu->config->get_value) {
+  if (reason) {
+    text.origin.y = 0;
+    graphics_draw_text(ctx, pbl_i18n_get(reason, menu), fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                       GRect(text.origin.x, REASON_Y, text.size.w, 16),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, nullptr);
+  } else if (menu->config->get_value) {
     const char *value = pbl_i18n_get(menu->config->get_value(item, menu->context), menu);
     const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
     const GSize size = graphics_text_layout_get_max_used_size(
@@ -244,7 +259,7 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
 static void prv_draw_header(GContext *ctx, const Layer *cell_layer, uint16_t section_index,
                             void *context) {
   const PopupMenu *menu = context;
-  GRect rect = prv_text_box(menu, cell_layer);
+  GRect rect = prv_text_box(menu, cell_layer, LINE_HALF_H);
   if (rect.size.w < MIN_TEXT_W) {
     return;
   }
