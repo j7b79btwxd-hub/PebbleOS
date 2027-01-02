@@ -14,6 +14,7 @@
 #include <pebble/applib/app_launch_reason.h>
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/app_timer.h>
+#include <pebble/applib/battery_state_service.h>
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/applib/tick_timer_service.h>
@@ -29,7 +30,6 @@
 #include <pebble/process_management/process_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/activity/activity.h>
-#include <pebble/services/battery/battery_state.h>
 #include <pebble/services/clock.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
@@ -58,6 +58,7 @@
 #define FOCUS_W   3
 
 #define LOW_POWER_COLOR PBL_IF_COLOR_ELSE(GColorYellow, GColorWhite)
+#define PLUGGED_COLOR   PBL_IF_COLOR_ELSE(GColorGreen, GColorWhite)
 
 typedef enum {
   TileLock,
@@ -282,7 +283,8 @@ static void prv_draw_time(GContext *ctx, const GRect *bounds) {
 }
 
 static void prv_draw_battery(GContext *ctx, const GRect *bounds) {
-  const uint8_t percent = battery_get_charge_state().charge_percent;
+  const BatteryChargeState state = battery_state_service_peek();
+  const uint8_t percent = state.charge_percent;
   char label[8];
   snprintf(label, sizeof(label), "%u%%", percent);
   const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
@@ -293,7 +295,10 @@ static void prv_draw_battery(GContext *ctx, const GRect *bounds) {
   const int16_t icon_w = 22;
   const int16_t x = (bounds->size.w - icon_w - 5 - text.w) / 2;
   const int16_t y = bounds->size.h - BATTERY_H - PBL_IF_ROUND_ELSE(7, 1);
-  prv_set_icon_color(ctx, device_mode_is_low_power() ? LOW_POWER_COLOR : GColorWhite);
+  const GColor color = state.is_plugged             ? PLUGGED_COLOR
+                       : device_mode_is_low_power() ? LOW_POWER_COLOR
+                                                    : GColorWhite;
+  prv_set_icon_color(ctx, color);
   graphics_context_set_stroke_width(ctx, 1);
   graphics_draw_rect(ctx, &GRect(x, y + 4, icon_w - 2, 11));
   graphics_fill_rect(ctx, &GRect(x + icon_w - 2, y + 7, 2, 5));
@@ -552,6 +557,11 @@ static void prv_minute_tick([[maybe_unused]] struct pbl_tm *tick_time,
   layer_mark_dirty(&data->layer);
 }
 
+static void prv_battery_changed([[maybe_unused]] BatteryChargeState charge) {
+  ControlCenterData *data = app_state_get_user_data();
+  layer_mark_dirty(&data->layer);
+}
+
 static bool prv_back_closes(void) {
   return app_launch_reason() == APP_LAUNCH_USER &&
          process_manager_get_current_process_args() == EDGE_SWIPE_LAUNCH_ARGS;
@@ -678,6 +688,7 @@ static void prv_init(void) {
   // Touch works here even with Touch Navigation turned off
   app_touch_navigation_enable(true);
   tick_timer_service_subscribe(MINUTE_UNIT, prv_minute_tick);
+  battery_state_service_subscribe(prv_battery_changed);
   app_window_stack_push(window, false);
 }
 
@@ -686,6 +697,7 @@ static void prv_deinit(void) {
   device_mode_set_touch_in_low_power(false);
   ControlCenterData *data = app_state_get_user_data();
   prv_end_pick(data);
+  battery_state_service_unsubscribe();
   tick_timer_service_unsubscribe();
   tap_area_deinit(&data->tap_area);
   title_box_deinit(&data->box);
