@@ -44,11 +44,24 @@ static int prv_check_awake(const struct pbl_touch *touch) {
   return s_resting ? -EAGAIN : 0;
 }
 
+static int prv_read_regs(const struct pbl_touch *touch, uint8_t reg, uint8_t *buf, uint32_t len) {
+  for (uint32_t i = 0; i < len; i++) {
+    buf[i] = reg + i;
+  }
+  return s_resting ? -EAGAIN : 0;
+}
+
+static int prv_enable_all_gestures(const struct pbl_touch *touch) {
+  return s_resting ? -EAGAIN : 0;
+}
+
 static const struct pbl_touch_ops s_rest_ops = {
   .init = prv_init,
   .enable = prv_enable,
   .disable = prv_disable,
   .check_awake = prv_check_awake,
+  .read_regs = prv_read_regs,
+  .enable_all_gestures = prv_enable_all_gestures,
 };
 
 PBL_TOUCH_STATE_DEFINE(s_rest);
@@ -145,6 +158,31 @@ PBL_TEST(touch_class, check_awake) {
 
 PBL_TEST(touch_class, check_awake_is_optional) {
   pbl_test_assert_eq(pbl_touch_check_awake(&s_plain), -ENOTSUP);
+}
+
+PBL_TEST(touch_class, diagnostics) {
+  uint8_t regs[2];
+
+  pbl_test_assert_eq(pbl_device_init(&s_rest.dev), 0);
+  pbl_test_assert_eq(pbl_touch_read_regs(&s_rest, 4, regs, sizeof(regs)), -ENODEV);
+  pbl_test_assert_eq(pbl_touch_enable_all_gestures(&s_rest), -ENODEV);
+
+  pbl_test_assert_eq(pbl_touch_enable(&s_rest), 0);
+  pbl_test_assert_eq(pbl_touch_read_regs(&s_rest, 4, regs, sizeof(regs)), 0);
+  pbl_test_assert_eq(regs[0], 4);
+  pbl_test_assert_eq(regs[1], 5);
+  pbl_test_assert_eq(pbl_touch_enable_all_gestures(&s_rest), 0);
+  s_resting = true;
+  pbl_test_assert_eq(pbl_touch_read_regs(&s_rest, 4, regs, sizeof(regs)), -EAGAIN);
+  s_resting = false;
+  pbl_test_assert_eq(pbl_touch_disable(&s_rest), 0);
+}
+
+PBL_TEST(touch_class, diagnostics_are_optional) {
+  uint8_t reg;
+
+  pbl_test_assert_eq(pbl_touch_read_regs(&s_plain, 0, &reg, sizeof(reg)), -ENOTSUP);
+  pbl_test_assert_eq(pbl_touch_enable_all_gestures(&s_plain), -ENOTSUP);
 }
 
 PBL_TEST(touch_class, report) {

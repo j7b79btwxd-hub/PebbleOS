@@ -117,4 +117,29 @@ void pbl_touch_get_last(const struct pbl_touch *touch, struct pbl_touch_sample *
  */
 int pbl_touch_check_awake(const struct pbl_touch *touch);
 
+/**
+ * @brief Read registers of the controller, for diagnostics.
+ *
+ * What they hold depends on the controller. Nothing is written to it.
+ *
+ * @param touch Touchscreen.
+ * @param reg First register.
+ * @param[out] buf Values.
+ * @param len Number of registers.
+ * @return 0, -EAGAIN while the controller rests, -ENODEV if the touchscreen is not ready or powered
+ *         down, -ENOTSUP, or another negative errno.
+ */
+int pbl_touch_read_regs(const struct pbl_touch *touch, uint8_t reg, uint8_t *buf, uint32_t len);
+
+/**
+ * @brief Turn on the controller gestures that are off by default, for diagnostics.
+ *
+ * The setting is lost when the touchscreen powers down or is reset.
+ *
+ * @param touch Touchscreen.
+ * @return 0, -EAGAIN while the controller rests, -ENODEV if the touchscreen is not ready or powered
+ *         down, -ENOTSUP, or another negative errno.
+ */
+int pbl_touch_enable_all_gestures(const struct pbl_touch *touch);
+
 /** @} */

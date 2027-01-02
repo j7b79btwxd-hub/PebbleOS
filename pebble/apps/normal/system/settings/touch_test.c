@@ -3,6 +3,8 @@
 
 #include "touch_test.h"
 
+#include "touch_chip.h"
+
 #ifdef CONFIG_TOUCH
 
 #include <errno.h>
@@ -25,6 +27,13 @@
 //! The sensor must be silent twice in a row
 #define SILENT_PROBES 2
 
+//! How often the pages about the controller read it
+#define CHIP_POLL_MS         30U
+#define CHIP_POLL_RESTING_MS 200U
+
+//! The first page shows the finger, the others the controller
+#define NUM_PAGES (1 + TouchChipPageCount)
+
 //! Wider than a finger
 #define RING_RADIUS 45
 
@@ -45,6 +54,9 @@ typedef struct {
   uint64_t lift_ticks; //!< 0 before the first touch
   uint64_t silent_ticks;
   uint32_t rest_ms; //!< Measured, 0 if it is not known
+  uint8_t page;
+  bool has_all_gestures;
+  TouchChip chip;
 } TouchTestData;
 
 static uint32_t prv_ms_since_lift(const TouchTestData *data, uint64_t ticks) {
@@ -103,8 +115,64 @@ static void prv_restart_probe(TouchTestData *data) {
   prv_schedule_probe(data);
 }
 
+static void prv_poll_chip(void *context) {
+  TouchTestData *data = context;
+
+  if (touch_chip_poll(&data->chip)) {
+    layer_mark_dirty(&data->window.layer);
+  }
+  if (data->chip.error == 0) {
+    if (!data->has_all_gestures) {
+      data->has_all_gestures = pbl_touch_enable_all_gestures(TOUCH) == 0;
+    }
+  } else if (data->chip.error == -ENOTSUP) {
+    data->timer = nullptr;
+    return;
+  } else {
+    // It may have been reset
+    data->has_all_gestures = false;
+  }
+  data->timer = app_timer_register(data->chip.error == 0 ? CHIP_POLL_MS : CHIP_POLL_RESTING_MS,
+                                   prv_poll_chip, data);
+}
+
+static void prv_start_page(TouchTestData *data) {
+  if (data->page == 0) {
+    data->state = SensorUnknown;
+    data->lift_ticks = 0;
+    data->rest_ms = 0;
+    data->has_finger = false;
+    prv_restart_probe(data);
+  } else {
+    prv_stop_probe(data);
+    touch_chip_clear(&data->chip);
+    prv_poll_chip(data);
+  }
+  layer_mark_dirty(&data->window.layer);
+}
+
+static void prv_select_click(ClickRecognizerRef recognizer, void *context) {
+  TouchTestData *data = context;
+  data->page = (data->page + 1) % NUM_PAGES;
+  prv_start_page(data);
+}
+
+static void prv_down_click(ClickRecognizerRef recognizer, void *context) {
+  TouchTestData *data = context;
+  touch_chip_clear(&data->chip);
+  layer_mark_dirty(&data->window.layer);
+}
+
+static void prv_click_config(void *context) {
+  window_single_click_subscribe(BUTTON_ID_SELECT, prv_select_click);
+  window_single_click_subscribe(BUTTON_ID_DOWN, prv_down_click);
+}
+
 static void prv_touch_handler(const TouchEvent *event, void *context) {
   TouchTestData *data = context;
+  if (data->page != 0) {
+    return;
+  }
   if (event->type == TouchEvent_Liftoff) {
     // Its coordinates mean nothing
     data->state = SensorAwake;
@@ -151,12 +219,31 @@ static void prv_draw_line(GContext *ctx, const GRect *bounds, int16_t y, const c
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);
 }
 
+static void prv_draw_hints(GContext *ctx, const GRect *bounds, TouchTestData *data) {
+  char text[32];
+  if (data->page != 0 && data->page != 1 + TouchChipPageInfo) {
+    /// Button hint: Down forgets what the touch test has seen
+    prv_draw_line(ctx, bounds, bounds->size.h - 50, FONT_KEY_GOTHIC_14,
+                  pbl_i18n_get("Down: clear", data));
+  }
+  /// Button hint: Select shows the next page, followed by the number of this page
+  snprintf(text, sizeof(text), pbl_i18n_get("Select: next (%u/%u)", data),
+           (unsigned int)(data->page + 1), (unsigned int)NUM_PAGES);
+  prv_draw_line(ctx, bounds, bounds->size.h - 36, FONT_KEY_GOTHIC_14, text);
+}
+
 static void prv_update_proc(Layer *layer, GContext *ctx) {
   static_assert(offsetof(Window, layer) == 0, "");
   static_assert(offsetof(TouchTestData, window) == 0, "");
   TouchTestData *data = (TouchTestData *)layer;
   const GRect *bounds = &layer->bounds;
   char text[40];
+
+  if (data->page != 0) {
+    touch_chip_draw(&data->chip, data->page - 1, ctx, bounds, data);
+    prv_draw_hints(ctx, bounds, data);
+    return;
+  }
 
   GColor color;
   const char *label = pbl_i18n_get(prv_get_label(data->state, &color), data);
@@ -173,16 +260,15 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
              (unsigned int)(data->rest_ms / 1000), (unsigned int)(data->rest_ms % 1000 / 100));
     prv_draw_line(ctx, bounds, 54, FONT_KEY_GOTHIC_24_BOLD, text);
   }
+  prv_draw_hints(ctx, bounds, data);
 }
 
 static void prv_appear(Window *window) {
   TouchTestData *data = window_get_user_data(window);
-  data->state = SensorUnknown;
-  data->lift_ticks = 0;
-  data->rest_ms = 0;
   // Also keeps touch navigation out of this window
   touch_service_subscribe(prv_touch_handler, data);
-  prv_restart_probe(data);
+  data->has_all_gestures = false;
+  prv_start_page(data);
 }
 
 static void prv_disappear(Window *window) {
@@ -203,6 +289,7 @@ void settings_touch_test_push(void) {
   window_init(window, WINDOW_NAME("Touch Test"));
   window_set_user_data(window, data);
   layer_set_update_proc(&window->layer, prv_update_proc);
+  window_set_click_config_provider_with_context(window, prv_click_config, data);
   window_set_window_handlers(window, &(WindowHandlers){
                                        .appear = prv_appear,
                                        .disappear = prv_disappear,

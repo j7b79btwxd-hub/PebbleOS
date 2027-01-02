@@ -712,6 +712,74 @@ msgstr "In rust"
 msgid "after %u.%u s"
 msgstr "na %u,%u s"
 
+msgid "Swipe Up"
+msgstr "Veeg omhoog"
+
+msgid "Swipe Down"
+msgstr "Veeg omlaag"
+
+msgid "Swipe Left"
+msgstr "Veeg naar links"
+
+msgid "Swipe Right"
+msgstr "Veeg naar rechts"
+
+msgid "Tap"
+msgstr "Tik"
+
+msgid "Double Tap"
+msgstr "Dubbeltik"
+
+msgid "Long Press"
+msgstr "Lang indrukken"
+
+msgid "Palm"
+msgstr "Handpalm"
+
+msgid "No gesture"
+msgstr "Geen gebaar"
+
+#, c-format
+msgid "Fingers: %u"
+msgstr "Vingers: %u"
+
+#, c-format
+msgid "Most seen: %u"
+msgstr "Meest gezien: %u"
+
+msgid "Chip"
+msgstr "Chip"
+
+msgid "Firmware"
+msgstr "Firmware"
+
+#. Number of the project that the maker of the touch chip gave to this watch
+msgid "Project"
+msgstr "Project"
+
+#. Which gestures the touch chip looks for
+msgid "Gestures"
+msgstr "Gebaren"
+
+#. When the touch chip calls the watch
+msgid "Interrupts"
+msgstr "Interrupts"
+
+msgid "Not available"
+msgstr "Niet beschikbaar"
+
+msgid "Touch the screen"
+msgstr "Raak het scherm aan"
+
+#. Button hint: Down forgets what the touch test has seen
+msgid "Down: clear"
+msgstr "Omlaag: wissen"
+
+#. Button hint: Select shows the next page, followed by the number of this page
+#, c-format
+msgid "Select: next (%u/%u)"
+msgstr "Select: verder (%u/%u)"
+
 #. In place of the picture of a watchface
 msgid "No preview"
 msgstr "Geen voorbeeld"
