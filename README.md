@@ -161,7 +161,7 @@ With a word pack, every layout completes your words and adds the accents:
 On the alphabetical, QWERTY and AZERTY keyboards, a word pack also gives you:
 
 - **Autocorrection**: missed a key? The word you probably meant takes the place of what you typed, with the corrected letters in yellow. Touch the word to get back what you typed.
-- **Swipe**: slide from letter to letter without lifting your finger to write a whole word. Touch the word to choose another one. A space is added between words.
+- **Swipe**: slide from letter to letter without lifting your finger to write a whole word. The best guess shows while you slide, with the letters still to come in gray. Touch the word to choose another one. A space is added between words.
 
 Turn suggestions, autocorrection and swipe on or off from the globe key.
 
