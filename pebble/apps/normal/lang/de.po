@@ -291,6 +291,12 @@ msgstr "In Ordner legen"
 msgid "Remove from folder"
 msgstr "Aus Ordner nehmen"
 
+msgid "Keep app installed"
+msgstr "App behalten"
+
+msgid "Native app"
+msgstr "Integriert"
+
 msgid "New folder"
 msgstr "Neuer Ordner"
 
@@ -734,3 +740,6 @@ msgstr "Apps"
 
 msgid "Volume"
 msgstr "Lautstärke"
+
+msgid "Not enough space"
+msgstr "Zu wenig Speicher"

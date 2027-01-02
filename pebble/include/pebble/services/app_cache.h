@@ -19,7 +19,8 @@
  * Each entry records an app's size, install date, last launch and launch count, persisted in a
  * settings file. When storage runs low, the entries with the lowest priority (least recently
  * installed or launched) are evicted and their binaries deleted; the default watchface and worker
- * and the quick launch apps are only evicted as a last resort. Removing an entry deletes the app's
+ * and the quick launch apps are only evicted as a last resort, and the apps that the owner keeps
+ * (see kept_apps.h) never are. Removing an entry deletes the app's
  * binaries and publishes on @ref app_cache_chan.
  * @{
  */
@@ -99,6 +100,16 @@ void app_cache_get_last_used(const AppInstallId *app_ids, uint32_t *times, size_
  * @return Other negative errno values come from the settings file.
  */
 int app_cache_free_up_space(uint32_t bytes_needed);
+
+/**
+ * @brief Make room for an app before it is fetched.
+ *
+ * Evicts apps if there may be too little space. Must be called from SysWorkq.
+ *
+ * @param app_id App about to be fetched, which is not evicted.
+ * @return false if an app of the maximum size may still not fit, as the other apps cannot go.
+ */
+bool app_cache_make_room(AppInstallId app_id);
 
 /**
  * @brief Clear the whole cache and delete all cached app binaries.

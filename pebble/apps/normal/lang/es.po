@@ -291,6 +291,12 @@ msgstr "Mover a carpeta"
 msgid "Remove from folder"
 msgstr "Sacar de carpeta"
 
+msgid "Keep app installed"
+msgstr "Conservar app"
+
+msgid "Native app"
+msgstr "Nativa"
+
 msgid "New folder"
 msgstr "Carpeta nueva"
 
@@ -734,3 +740,6 @@ msgstr "Apps"
 
 msgid "Volume"
 msgstr "Volumen"
+
+msgid "Not enough space"
+msgstr "Espacio insuficiente"

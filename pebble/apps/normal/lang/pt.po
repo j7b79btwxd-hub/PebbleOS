@@ -291,6 +291,12 @@ msgstr "Mover p/ pasta"
 msgid "Remove from folder"
 msgstr "Tirar da pasta"
 
+msgid "Keep app installed"
+msgstr "Manter app"
+
+msgid "Native app"
+msgstr "Nativo"
+
 msgid "New folder"
 msgstr "Nova pasta"
 
@@ -734,3 +740,6 @@ msgstr "Apps"
 
 msgid "Volume"
 msgstr "Volume"
+
+msgid "Not enough space"
+msgstr "Espaço insuficiente"

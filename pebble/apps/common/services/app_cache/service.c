@@ -20,9 +20,11 @@
 
 #include <pebble/core/pebble_tasks.h>
 #include <pebble/process_management/app_manager.h>
+#include <pebble/process_management/kept_apps.h>
 #include <pebble/process_management/watchface_previews.h>
 #include <pebble/process_management/worker_manager.h>
 #include <pebble/services/app_cache.h>
+#include <pebble/services/blob_db/app_db.h>
 #include <pebble/services/process_management/app_file.h>
 #include <pebble/services/process_management/app_storage.h>
 #include <pebble/shell/normal/quick_launch.h>
@@ -89,6 +91,12 @@ typedef struct {
   uint32_t priority;
 } EvictListNode;
 
+//! The installed apps that the owner keeps on the watch
+typedef struct {
+  AppInstallId ids[KEPT_APPS_MAX];
+  uint8_t count;
+} KeptList;
+
 typedef struct {
   EvictListNode *list;
   uint32_t bytes_needed;
@@ -97,6 +105,8 @@ typedef struct {
   const AppInstallId do_not_evict[DO_NOT_EVICT_LIST_SIZE];
   //! Never evicted: their binaries are open, and PFS croaks on removing an open file.
   const AppInstallId never_evict[NEVER_EVICT_LIST_SIZE];
+  //! Never evicted either, NULL if there are none
+  const KeptList *kept;
 } EachEvictData;
 
 static uint32_t prv_last_used(const AppCacheEntry *entry) {
@@ -155,15 +165,16 @@ static void prv_trim_top_priorities(EvictListNode **list_node, uint32_t *bytes_i
 
 static int prv_free_up_space(uint32_t bytes_needed, AppInstallId protect_id);
 
+//! @return The free space on the filesystem, or UINT32_MAX if it is not known
+static uint32_t prv_get_free_space(void) {
+  struct pbl_fs_statvfs stat;
+  return (pbl_fs_statvfs("/", &stat) < 0) ? UINT32_MAX : stat.f_bfree * stat.f_frsize;
+}
+
 //! Check if we need to free up some space in the cache. If so, do it.
 static void prv_cleanup_app_cache_if_needed(void *data) {
   const AppInstallId protect_id = (AppInstallId)(intptr_t)data;
-  struct pbl_fs_statvfs stat;
-  if (pbl_fs_statvfs("/", &stat) < 0) {
-    return;
-  }
-
-  uint32_t pfs_space = stat.f_bfree * stat.f_frsize;
+  const uint32_t pfs_space = prv_get_free_space();
 
   if (pfs_space < APP_SPACE_BUFFER) {
     const uint32_t to_free = (APP_SPACE_BUFFER - pfs_space);
@@ -171,6 +182,12 @@ static void prv_cleanup_app_cache_if_needed(void *data) {
                 pfs_space);
     prv_free_up_space(to_free, protect_id);
   }
+}
+
+bool app_cache_make_room(AppInstallId app_id) {
+  PBL_ASSERT_TASK(PebbleTask_SysWorkq);
+  prv_cleanup_app_cache_if_needed((void *)(intptr_t)app_id);
+  return prv_get_free_space() >= APP_SPACE_BUFFER;
 }
 
 static void prv_delete_cache_callback(void *data) {
@@ -264,7 +281,8 @@ static bool prv_each_free_up_space(struct pbl_settings_file *file, struct pbl_se
   pbl_settings_read_key(file, (uint8_t *)&id, info->key_len);
   pbl_settings_read_val(file, (uint8_t *)&entry, info->val_len);
 
-  if (prv_is_in_list(id, data->never_evict, NEVER_EVICT_LIST_SIZE)) {
+  if (prv_is_in_list(id, data->never_evict, NEVER_EVICT_LIST_SIZE) ||
+      (data->kept && prv_is_in_list(id, data->kept->ids, data->kept->count))) {
     return true; // continue iterating
   }
 
@@ -351,6 +369,24 @@ void app_cache_get_last_used(const AppInstallId *app_ids, uint32_t *times, size_
   pbl_mutex_unlock(&s_app_cache_mutex);
 }
 
+static void prv_add_kept(AppInstallId id, AppDBEntry *entry, void *data) {
+  KeptList *kept = data;
+  if (kept->count < KEPT_APPS_MAX && kept_apps_contains(&entry->uuid)) {
+    kept->ids[kept->count++] = id;
+  }
+}
+
+//! @return The kept apps, to free after, or NULL if there are none
+static KeptList *prv_load_kept(void) {
+  if (!kept_apps_any()) {
+    return nullptr;
+  }
+  KeptList *kept = pbl_malloc_check(sizeof(*kept));
+  kept->count = 0;
+  app_db_enumerate_entries(prv_add_kept, kept);
+  return kept;
+}
+
 //! Asks the app cache to remove 'bytes_needed' bytes of application binaries to free up space
 //! for other things, while protecting @p protect_id from eviction.
 static int prv_free_up_space(uint32_t bytes_needed, AppInstallId protect_id) {
@@ -364,6 +400,9 @@ static int prv_free_up_space(uint32_t bytes_needed, AppInstallId protect_id) {
     return 0;
   }
   bytes_needed -= freed;
+
+  // Before the lock, as it takes the one of the app database
+  KeptList *kept = prv_load_kept();
 
   int rv;
   pbl_mutex_lock(&s_app_cache_mutex, PBL_FOREVER);
@@ -400,11 +439,13 @@ static int prv_free_up_space(uint32_t bytes_needed, AppInstallId protect_id) {
             watchface_get_default_install_id(),
             worker_preferences_get_default_worker(),
           },
-      .never_evict = {
-        app_manager_get_current_app_id(),
-        worker_manager_get_current_worker_id(),
-        protect_id,
-      },
+      .never_evict =
+          {
+            app_manager_get_current_app_id(),
+            worker_manager_get_current_worker_id(),
+            protect_id,
+          },
+      .kept = kept,
     };
 
     pbl_settings_each(&file, prv_each_free_up_space, &evict_data);
@@ -423,6 +464,7 @@ static int prv_free_up_space(uint32_t bytes_needed, AppInstallId protect_id) {
   }
 unlock:
   pbl_mutex_unlock(&s_app_cache_mutex);
+  pbl_free(kept);
   return rv;
 }
 

@@ -291,6 +291,12 @@ msgstr "Metti in cartella"
 msgid "Remove from folder"
 msgstr "Togli da cartella"
 
+msgid "Keep app installed"
+msgstr "Mantieni app"
+
+msgid "Native app"
+msgstr "Nativa"
+
 msgid "New folder"
 msgstr "Nuova cartella"
 
@@ -734,3 +740,6 @@ msgstr "App"
 
 msgid "Volume"
 msgstr "Volume"
+
+msgid "Not enough space"
+msgstr "Spazio insufficiente"

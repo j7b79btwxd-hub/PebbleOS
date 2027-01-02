@@ -34,6 +34,8 @@ struct LauncherAppGlance {
   GColor text_color;
   //! How far the round edge is from the side of the frame
   int16_t round_inset;
+  //! Color of the pin of an app that is kept on the watch, or GColorClear for no pin
+  GColor pin_color;
   //! Whether or not the launcher app glance should consider slices
   bool should_consider_slices;
   //! The current slice that should be drawn in the launcher app glance

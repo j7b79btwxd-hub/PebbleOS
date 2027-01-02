@@ -127,6 +127,8 @@ $\color{red}{\textsf{Saves pictures of all your watchfaces.}}$ To make them, the
 
 Put apps in folders, move them, or sort them by name or by last use. Hold an app or a folder to see its options.
 
+When storage is full, the watch removes the apps you use least, and downloads them again when you open them. To stop that for an app, hold it and turn on Keep app installed. A small pin shows which apps are kept. Apps that come with the watch always stay, so the option is gray for them.
+
 <p>
   <img src="docs/_static/images/fork/folder.png" width="170" alt="Launcher with a folder named Travel">
   <img src="docs/_static/images/fork/folder-open.png" width="170" alt="Folder opened in a popup">
