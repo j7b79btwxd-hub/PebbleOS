@@ -103,8 +103,8 @@ msgstr "Vorschläge"
 msgid "Missing words"
 msgstr "Wörter fehlen"
 
-msgid "T9 (missing words)"
-msgstr "T9 (Wörter fehlen)"
+msgid "Grid 9 (missing words)"
+msgstr "Grid 9 (Wörter fehlen)"
 
 msgid "Phone needed"
 msgstr "Telefon nötig"

@@ -109,7 +109,7 @@ static const char *const s_layout_names[KeyboardLayoutCount] = {
   [KeyboardLayoutAlphabetical] = pbl_i18n_noop("Alphabetical"),
   [KeyboardLayoutQwerty] = "QWERTY",
   [KeyboardLayoutAzerty] = "AZERTY",
-  [KeyboardLayoutT9] = "T9",
+  [KeyboardLayoutT9] = "Grid 9",
 };
 
 //! What a key does, or the character it types
@@ -900,7 +900,7 @@ static void prv_draw_choices(const TextEntryData *data, GContext *ctx) {
     if (!prv_is_available(data, layout)) {
       graphics_context_set_text_color(
           ctx, system_theme_is_dark_mode() ? GColorLightGray : GColorDarkGray);
-      graphics_draw_text(ctx, pbl_i18n_get("T9 (missing words)", data),
+      graphics_draw_text(ctx, pbl_i18n_get("Grid 9 (missing words)", data),
                          fonts_get_system_font(FONT_KEY_GOTHIC_18),
                          GRect(rect.origin.x - 20, rect.origin.y + 5, rect.size.w + 40, 24),
                          GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, nullptr);

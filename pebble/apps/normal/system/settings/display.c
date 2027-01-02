@@ -590,7 +590,7 @@ static void prv_backlight_submenu_push(void) {
 /////////////////////////////
 //! In the order of keyboard_layout_from_row()
 static const char *s_keyboard_labels[KeyboardLayoutCount] = {
-  "T9",
+  "Grid 9",
   pbl_i18n_noop("Alphabetical"),
   "QWERTY",
   "AZERTY",
@@ -610,7 +610,7 @@ static void prv_keyboard_menu_push(SettingsDisplayData *data) {
   const int t9 = keyboard_layout_to_row(KeyboardLayoutT9);
   const bool has_words = words_are_installed();
   if (!has_words) {
-    s_labels[t9] = pbl_i18n_noop("T9 (missing words)");
+    s_labels[t9] = pbl_i18n_noop("Grid 9 (missing words)");
   }
   const char *title = PBL_IF_RECT_ELSE(pbl_i18n_noop("KEYBOARD"), pbl_i18n_noop("Keyboard"));
   OptionMenu *option_menu = settings_option_menu_push(
