@@ -546,6 +546,22 @@ PBL_TEST(light, lowering_shortens_the_light_of_a_button) {
   pbl_test_assert_eq(prv_time_left_ms(), 15000);
 }
 
+PBL_TEST(light, raise_time_ends_the_light_of_a_raise) {
+  light_set_raised(true);
+  check_on_timed();
+  light_end_raise();
+  pbl_test_assert(s_backlight_brightness < get_expected_brightness());
+}
+
+PBL_TEST(light, raise_time_keeps_the_light_of_a_button) {
+  light_set_raised(true);
+  light_button_pressed();
+  light_button_released();
+  light_end_raise();
+  pbl_test_assert_eq(prv_time_left_ms(), 15000);
+  check_on_timed_and_consume();
+}
+
 PBL_TEST(light, lowering_keeps_the_light_of_a_held_button) {
   light_set_raised(true);
   light_button_pressed();

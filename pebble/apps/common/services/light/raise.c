@@ -57,6 +57,8 @@ static void prv_watch(struct pbl_work *work) {
   s_limits = (RaiseLimits){
     .tilt_min = prv_sin_mg(tuning.tilt_min),
     .side_max = prv_sin_mg(tuning.side_max),
+    .max_hold_reads =
+        (uint16_t)(device_mode_get_raise_time_ms(device_mode_get()) / RAISE_HOLD_INTERVAL_MS),
   };
   accel_manager_set_movement_threshold(tuning.trigger * RAISE_TRIGGER_STEP_MM_S2);
   if (!s_holding && !pbl_delayed_work_is_pending(&s_read_work)) {
@@ -66,8 +68,10 @@ static void prv_watch(struct pbl_work *work) {
 
 static void prv_release(void) {
   s_holding = false;
-  light_set_raised(false);
-  if (!s_state.in_view) {
+  if (s_state.in_view) {
+    light_end_raise();
+  } else {
+    light_set_raised(false);
     tick_timer_set_out_of_view();
   }
   prv_watch_soon();

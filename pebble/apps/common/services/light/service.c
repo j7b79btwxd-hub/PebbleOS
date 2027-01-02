@@ -1401,6 +1401,15 @@ bool light_set_raised(bool raised) {
   return lit;
 }
 
+void light_end_raise(void) {
+  pbl_mutex_lock(&s_mutex, PBL_FOREVER);
+  s_raised = false;
+  if (s_light_state == LIGHT_STATE_ON_TIMED && !s_user_lit) {
+    prv_change_state(LIGHT_STATE_ON_FADING);
+  }
+  pbl_mutex_unlock(&s_mutex);
+}
+
 //! @param allowed False to only keep a display that is already lit
 static void prv_enable(bool enable, bool allowed) {
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);

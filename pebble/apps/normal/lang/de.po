@@ -355,8 +355,14 @@ msgstr "Arm heben"
 msgid "Shake"
 msgstr "Schütteln"
 
-msgid "Light timeout"
-msgstr "Lichtdauer"
+msgid "Light stays on"
+msgstr "Licht bleibt an"
+
+msgid "After a press"
+msgstr "Nach Eingabe"
+
+msgid "Wrist up"
+msgstr "Arm gehoben"
 
 msgid "Dark mode"
 msgstr "Dunkelmodus"

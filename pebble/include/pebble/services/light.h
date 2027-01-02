@@ -249,6 +249,11 @@ uint32_t light_get_on_time_ms(bool user_initiated);
 //! @return True if the light is on
 bool light_set_raised(bool raised);
 
+//! @internal
+//! The watch is still held up, but no longer keeps the light on. A button or touch that lit the
+//! screen keeps all of its time.
+void light_end_raise(void);
+
 /**
  * @ingroup services_light
  * @brief Return to the normal state machine if @p task forced the light with light_enable().
