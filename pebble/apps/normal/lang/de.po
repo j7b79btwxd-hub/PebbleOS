@@ -493,6 +493,21 @@ msgstr "Geringe Helligkeit"
 msgid "Smooth Brightness"
 msgstr "Sanfte Helligkeit"
 
+msgid "First Action When Asleep"
+msgstr "Erste Aktion im Ruhezustand"
+
+msgid "First Action"
+msgstr "Erste Aktion"
+
+msgid "Wake and Interact"
+msgstr "Aufwecken und ausführen"
+
+msgid "Wake Only"
+msgstr "Nur aufwecken"
+
+msgid "Wake and Vibrate"
+msgstr "Wecken und vibrieren"
+
 msgid "Keyboard Vertical Offset"
 msgstr "Tastatur-Versatz"
 

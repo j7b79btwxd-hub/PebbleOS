@@ -13,7 +13,7 @@ PBL_WIRE_CHANNEL_DEFINE(awake_chan);
 
 //! The user can't have reacted to the display this soon after it woke
 #define UNSEEN_MS 200
-//! The longest time that a raise counts for, as for the light
+//! The longest time that a raise counts for when the light stays off. Otherwise the light decides.
 #define RAISED_MAX_MS (2 * 60 * 1000)
 
 static void prv_timeout(struct pbl_work *work);
@@ -25,7 +25,7 @@ static PBL_MUTEX_DEFINE(s_mutex);
 static uint64_t s_until;
 static uint64_t s_unseen_until;
 static bool s_raised;
-//! Used since it last fell asleep or was raised
+//! Used since it last fell asleep
 static bool s_used;
 //! Last state published
 static bool s_awake = true;
@@ -104,16 +104,14 @@ void awake_note_attention(void) {
 }
 
 void awake_set_raised(bool raised) {
-  const uint32_t time_ms =
-      raised ? RAISED_MAX_MS : light_get_on_time_ms(false /* user_initiated */);
+  const uint32_t auto_ms = light_get_on_time_ms(false /* user_initiated */);
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
   if (raised) {
-    prv_extend(time_ms, false);
-    s_used = false;
+    prv_extend(light_is_on() ? auto_ms : RAISED_MAX_MS, false);
   } else if (s_raised) {
     // As for the light: a use only gets the automatic time from here on
-    const uint64_t now = pbl_uptime_ticks();
-    s_until = s_used ? PBL_MIN(s_until, now + pbl_ms_to_ticks(time_ms)) : 0;
+    const uint64_t end = pbl_uptime_ticks() + pbl_ms_to_ticks(auto_ms);
+    s_until = s_used ? PBL_MIN(s_until, end) : 0;
     prv_update();
   }
   s_raised = raised;

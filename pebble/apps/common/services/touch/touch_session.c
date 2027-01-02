@@ -5,6 +5,7 @@
 #include <pbl/logging/logging.h>
 
 #include <pebble/process_management/app_manager.h>
+#include <pebble/services/awake.h>
 #include <pebble/services/light.h>
 #include <pebble/services/touch/touch_session.h>
 #include <pebble/shell/prefs.h>
@@ -54,7 +55,11 @@ bool touch_session_is_active(void) {
   // A lit backlight means something (button, shake, wake gesture) already
   // signalled engagement. One kept on by touch alone doesn't, or a stream of
   // false contacts would keep itself alive.
-  return light_is_on() && !light_is_lit_by_touch();
+  if (light_is_on()) {
+    return !light_is_lit_by_touch();
+  }
+  // Without a first action to ignore, touch stays guarded in a bright room
+  return shell_prefs_get_first_action() != FirstActionInteract && awake_is_awake();
 #endif
 }
 

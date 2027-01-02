@@ -493,6 +493,21 @@ msgstr "Brillo bajo"
 msgid "Smooth Brightness"
 msgstr "Brillo gradual"
 
+msgid "First Action When Asleep"
+msgstr "Primera acción en reposo"
+
+msgid "First Action"
+msgstr "Primera acción"
+
+msgid "Wake and Interact"
+msgstr "Activar y actuar"
+
+msgid "Wake Only"
+msgstr "Solo activar"
+
+msgid "Wake and Vibrate"
+msgstr "Activar y vibrar"
+
 msgid "Keyboard Vertical Offset"
 msgstr "Ajuste vertical teclado"
 

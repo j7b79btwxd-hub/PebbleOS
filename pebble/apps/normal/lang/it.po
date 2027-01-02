@@ -493,6 +493,21 @@ msgstr "Luminosità bassa"
 msgid "Smooth Brightness"
 msgstr "Luminosità graduale"
 
+msgid "First Action When Asleep"
+msgstr "Prima azione a riposo"
+
+msgid "First Action"
+msgstr "Prima azione"
+
+msgid "Wake and Interact"
+msgstr "Riattiva e agisci"
+
+msgid "Wake Only"
+msgstr "Solo riattiva"
+
+msgid "Wake and Vibrate"
+msgstr "Riattiva e vibra"
+
 msgid "Keyboard Vertical Offset"
 msgstr "Spostamento tastiera"
 

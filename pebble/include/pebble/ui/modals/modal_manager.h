@@ -127,6 +127,9 @@ WindowStack *modal_manager_get_window_stack(ModalPriority priority);
 //! @returns Pointer to a \ref Window
 Window *modal_manager_get_top_window(void);
 
+//! @return The priority of the focused modal window, ModalPriorityInvalid if there is none.
+ModalPriority modal_manager_get_focused_priority(void);
+
 //! Redraws the top window of every modal stack, e.g. after the system theme changed.
 void modal_manager_mark_dirty(void);
 

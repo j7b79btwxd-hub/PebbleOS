@@ -625,6 +625,10 @@ PBL_TEST(shell_prefs, simple_flags) {
   shell_prefs_set_keyboard_offset(KeyboardOffsetLotLower);
   pbl_test_assert_eq(shell_prefs_get_keyboard_offset(), KeyboardOffsetLotLower);
 
+  pbl_test_assert_eq(shell_prefs_get_first_action(), FirstActionInteract);
+  shell_prefs_set_first_action(FirstActionVibrate);
+  pbl_test_assert_eq(shell_prefs_get_first_action(), FirstActionVibrate);
+
   pbl_test_assert(shell_prefs_get_keyboard_in_apps());
   shell_prefs_set_keyboard_in_apps(false);
   pbl_test_assert(!shell_prefs_get_keyboard_in_apps());

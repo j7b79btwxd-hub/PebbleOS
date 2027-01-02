@@ -240,7 +240,14 @@ A thin line around the screen shows the state of the watch. To turn it off: Sett
 | None | Awake, nothing to report |
 
 If several apply, the first one in this list shows. 
+
 $\color{red}{\textsf{Covers the 3 outer pixels of every screen.}}$ Most screens have nothing there, but a watchface that draws along the edge loses a bit of it.
+
+### Ignore the first press or touch
+
+Lit the watch with a button or a touch, and opened something you had not seen yet? That first action can wake the watch and do nothing else, with a small double tick that you feel if you want. Off by default: Settings > Experimental > First Action When Asleep.
+
+The watch counts as asleep once its light went off, or would have in a bright room. Calls and alarms always answer at once.
 
 ### Slower watchfaces when you don't look
 

@@ -164,6 +164,18 @@ typedef enum KeyboardOffset {
 KeyboardOffset shell_prefs_get_keyboard_offset(void);
 void shell_prefs_set_keyboard_offset(KeyboardOffset offset);
 
+//! What a button or touch does while the watch is asleep. The values are saved, so they can't
+//! change.
+typedef enum FirstAction {
+  FirstActionInteract = 0, //!< wakes the watch and does what it always does
+  FirstActionWake,         //!< only wakes the watch
+  FirstActionVibrate,      //!< the same, with a vibration
+  FirstActionCount,
+} FirstAction;
+
+FirstAction shell_prefs_get_first_action(void);
+void shell_prefs_set_first_action(FirstAction action);
+
 //! Offer the keyboard when an app asks for dictation
 bool shell_prefs_get_keyboard_in_apps(void);
 void shell_prefs_set_keyboard_in_apps(bool enabled);

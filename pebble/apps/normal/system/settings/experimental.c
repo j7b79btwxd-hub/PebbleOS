@@ -110,7 +110,38 @@ static void prv_offset_menu_push(void) {
 }
 #endif
 
+static const char *s_first_action_labels[FirstActionCount] = {
+  [FirstActionInteract] = pbl_i18n_noop("Wake and Interact"),
+  [FirstActionWake] = pbl_i18n_noop("Wake Only"),
+  [FirstActionVibrate] = pbl_i18n_noop("Wake and Vibrate"),
+};
+
+static const char *prv_first_action_get_choice(void) {
+  return s_first_action_labels[shell_prefs_get_first_action()];
+}
+
+static void prv_first_action_select(OptionMenu *option_menu, int selection, void *context) {
+  shell_prefs_set_first_action((FirstAction)selection);
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_first_action_menu_push(void) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_first_action_select,
+  };
+  /// Title of the list for the first action when asleep, short to fit a round screen
+  settings_option_menu_push(pbl_i18n_noop("First Action"), OptionMenuContentType_SingleLine,
+                            shell_prefs_get_first_action(), &callbacks, FirstActionCount,
+                            true /* icons_enabled */, s_first_action_labels, nullptr);
+}
+
 static const Feature s_features[] = {
+  {
+    /// Settings item: what the first button or touch does while the light is off
+    .title = pbl_i18n_noop("First Action When Asleep"),
+    .open = prv_first_action_menu_push,
+    .get_choice = prv_first_action_get_choice,
+  },
 #ifdef CONFIG_SERVICE_TICK_TIMER_IDLE
   {
     /// Settings item: how often a watchface with seconds refreshes while nobody looks at it

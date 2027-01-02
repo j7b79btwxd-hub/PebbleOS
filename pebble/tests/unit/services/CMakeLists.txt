@@ -619,6 +619,7 @@ pebble_unit_test(test_touch_session
     pebble/apps/common/services/touch/touch_session.c
     tests/unit/support/fakes/fake_rtc.c
     pebble/tests/unit/support/fakes/fake_tz_storage.c
+  DEFINES CONFIG_SERVICE_AWAKE
 )
 
 pebble_unit_test(test_hrm_manager
