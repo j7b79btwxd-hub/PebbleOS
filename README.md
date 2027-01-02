@@ -221,6 +221,12 @@ Tap the battery in the control center to make the battery last longer. Your sett
 
 $\color{red}{\textsf{Stops counting your steps and sleep.}}$ It also turns off raise to wake, and touch outside the control center.
 
+### Ignore the first press or touch
+
+Lit the watch with a button or a touch, and opened something you had not seen yet? That first action can wake the watch and do nothing else, with a small double tick that you feel if you want. Off by default: Settings > Experimental > First Action When Asleep.
+
+The watch counts as asleep once its light went off, or would have in a bright room. Calls and alarms always answer at once.
+
 ### Slower watchfaces when you don't look
 
 A watchface with seconds only refreshes every 15 seconds while you are not using or looking at the watch. This saves battery.
