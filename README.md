@@ -88,7 +88,7 @@ $\color{red}{\textsf{More light, so more battery used.}}$ The screen lights up m
 
 ### Backlight
 
-A real brightness slider, a different level and light time for each mode, and auto brightness curves, including one that you make yourself from the light around you. The light fades in and out. Covering the screen with your hand turns it off.
+A real brightness slider, a different level and light time for each mode, and auto brightness curves, including one that you make yourself from the light around you. The light fades in and out. Covering the screen with your hand turns it off and goes back to the watchface, except in Music. To stay in the app: Settings > Display > Hand Cover.
 
 <p>
   <img src="docs/_static/images/fork/brightness-slider.png" width="170" alt="Brightness slider with Auto on">
@@ -135,8 +135,9 @@ Put apps in folders, move them, or sort them by name or by last use. Hold an app
 ### Slides and double presses
 
 - On the watchface, slide down for notifications, up for the launcher, and right for the control center.
-- Press Back twice to return to the last app. The other buttons can have a double press too, in Settings > Quick Launch.
+- Press Back twice, in any app, to return to the last app. To keep quick presses for the app: Settings > Quick Launch > Double Back in Apps. The other buttons can have a double press too, in Settings > Quick Launch.
 - Back on the watchface opens the launcher.
+- Hold Back for 1.5 seconds in an app to go back to the launcher.
 
 <p>
   <img src="docs/_static/images/fork/double-tap.png" width="170" alt="Quick Launch settings with Double Tap Back set to Last App">
