@@ -7,14 +7,13 @@
 #include <pbl/util/math.h>
 
 #include <pebble/services/awake.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 
 PBL_WIRE_CHANNEL_DEFINE(awake_chan);
 
 //! The user can't have reacted to the display this soon after it woke
 #define UNSEEN_MS 200
-//! The longest time that a raise counts for when the light stays off. Otherwise the light decides.
-#define RAISED_MAX_MS (2 * 60 * 1000)
 
 static void prv_timeout(struct pbl_work *work);
 static PBL_DELAYED_WORK_DEFINE(s_work, prv_timeout);
@@ -105,9 +104,11 @@ void awake_note_attention(void) {
 
 void awake_set_raised(bool raised) {
   const uint32_t auto_ms = light_get_on_time_ms(false /* user_initiated */);
+  const uint32_t raise_ms = device_mode_get_raise_time_ms(device_mode_get());
   pbl_mutex_lock(&s_mutex, PBL_FOREVER);
   if (raised) {
-    prv_extend(light_is_on() ? auto_ms : RAISED_MAX_MS, false);
+    // While the light is on, it decides when the raise ends
+    prv_extend(light_is_on() ? auto_ms : raise_ms, false);
   } else if (s_raised) {
     // As for the light: a use only gets the automatic time from here on
     const uint64_t end = pbl_uptime_ticks() + pbl_ms_to_ticks(auto_ms);

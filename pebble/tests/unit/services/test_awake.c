@@ -7,6 +7,7 @@
 #include <fake_work.h>
 #include <pbl_test.h>
 #include <pebble/services/awake.h>
+#include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 
 #define USED_MS      15000
@@ -15,6 +16,7 @@
 struct pbl_wire_channel backlight_chan;
 
 static bool s_light_on;
+static uint32_t s_raise_ms;
 //! Last state published, and how many were
 static bool s_published;
 static int s_num_published;
@@ -25,6 +27,14 @@ bool light_is_on(void) {
 
 uint32_t light_get_on_time_ms(bool user_initiated) {
   return user_initiated ? USED_MS : ATTENTION_MS;
+}
+
+DeviceMode device_mode_get(void) {
+  return DeviceModeNormal;
+}
+
+uint32_t device_mode_get_raise_time_ms(DeviceMode mode) {
+  return s_raise_ms;
 }
 
 static void prv_awake_changed(void *data, void *context) {
@@ -51,6 +61,7 @@ static void prv_wait(uint32_t ms) {
 PBL_TEST_SETUP(awake) {
   fake_rtc_init(100000, 1000000);
   s_light_on = false;
+  s_raise_ms = 120 * 1000;
   pbl_wire_subscribe(&s_subscriber);
   awake_note_use();
   awake_end();
@@ -128,9 +139,12 @@ PBL_TEST(awake, raise_lasts_until_lowered) {
   pbl_test_assert(!s_published);
 }
 
-PBL_TEST(awake, raise_times_out) {
+PBL_TEST(awake, raise_times_out_as_set) {
+  s_raise_ms = 30 * 1000;
   awake_set_raised(true);
-  prv_wait(2 * 60 * 1000 + 100);
+  prv_wait(29 * 1000);
+  pbl_test_assert(awake_is_awake());
+  prv_wait(1100);
   pbl_test_assert(!awake_is_awake());
 }
 
