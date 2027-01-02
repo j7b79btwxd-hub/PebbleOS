@@ -223,22 +223,24 @@ $\color{red}{\textsf{Stops counting your steps and sleep.}}$ It also turns off r
 
 ### Status ring
 
-A thin line around the screen shows the state of the watch. It is off by default: Settings > Experimental > Status Ring.
+A thin line around the screen shows the state of the watch. To turn it off: Settings > Experimental > Status Ring.
 
 <p>
   <img src="docs/_static/images/fork/ring-asleep.png" width="170" alt="Blue ring around a watchface while the watch is asleep">
-  <img src="docs/_static/images/fork/ring-charging.png" width="170" alt="Green ring around a watchface while the watch charges">
+  <img src="docs/_static/images/fork/ring-charging.png" width="170" alt="Dark green ring around a watchface while the watch charges">
 </p>
 
 | Ring | Meaning |
 | --- | --- |
-| Green | On the charger |
+| Dark green | Charging |
+| Bright green | On the charger, and full |
 | Blue | Asleep |
 | Red | Battery below 10% |
 | Yellow | Low power mode |
 | None | Awake, nothing to report |
 
-If several apply, the first one in this list shows. The ring covers the 3 outer pixels of every screen.
+If several apply, the first one in this list shows. 
+$\color{red}{\textsf{Covers the 3 outer pixels of every screen.}}$ Most screens have nothing there, but a watchface that draws along the edge loses a bit of it.
 
 ### Slower watchfaces when you don't look
 
