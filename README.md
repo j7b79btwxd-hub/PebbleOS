@@ -244,7 +244,7 @@ A thin line around the screen shows the state of the watch. To turn it off: Sett
 
 If several apply, the first one in this list shows. While the watch is locked, gray dashes cover the ring, which is white if nothing else gives it a color.
 
-$\color{red}{\textsf{Covers the 3 outer pixels of every screen.}}$ The glow covers up to 7 more, with black under it to stand out on light screens. Most screens have nothing there, but a watchface that draws along the edge loses a bit of it.
+$\color{red}{\textsf{Covers the 3 outer pixels of every screen.}}$ The glow covers up to 7 more, with black under it to stand out on light screens. To turn it off: Ring Glow When Asleep and Ring Glow When Full, in the same menu. Most screens have nothing there, but a watchface that draws along the edge loses a bit of it.
 
 ### Ignore the first press or touch
 
