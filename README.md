@@ -221,6 +221,25 @@ Tap the battery in the control center to make the battery last longer. Your sett
 
 $\color{red}{\textsf{Stops counting your steps and sleep.}}$ It also turns off raise to wake, and touch outside the control center.
 
+### Status ring
+
+A thin line around the screen shows the state of the watch. It is off by default: Settings > Experimental > Status Ring.
+
+<p>
+  <img src="docs/_static/images/fork/ring-asleep.png" width="170" alt="Blue ring around a watchface while the watch is asleep">
+  <img src="docs/_static/images/fork/ring-charging.png" width="170" alt="Green ring around a watchface while the watch charges">
+</p>
+
+| Ring | Meaning |
+| --- | --- |
+| Green | On the charger |
+| Blue | Asleep |
+| Red | Battery below 10% |
+| Yellow | Low power mode |
+| None | Awake, nothing to report |
+
+If several apply, the first one in this list shows. The ring covers the 3 outer pixels of every screen.
+
 ### Slower watchfaces when you don't look
 
 A watchface with seconds only refreshes every 15 seconds while you are not using or looking at the watch. This saves battery.
