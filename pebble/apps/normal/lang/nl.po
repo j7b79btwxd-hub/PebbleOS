@@ -473,6 +473,10 @@ msgstr "Ochtendscherm"
 msgid "Finer Brightness"
 msgstr "Fijnere helderheid"
 
+#. Settings item: a page with all the colors that the screen can show
+msgid "Color Grid"
+msgstr "Kleurenraster"
+
 msgid "Low Brightness"
 msgstr "Lage helderheid"
 
