@@ -489,6 +489,18 @@ msgstr "Vloeiende helderheid"
 msgid "Keyboard Vertical Offset"
 msgstr "Toetsenbordverschuiving"
 
+msgid "Keyboard Info Box"
+msgstr "Toetsenbordtips"
+
+msgid "Review message"
+msgstr "Bericht nalezen"
+
+msgid "Back to first option"
+msgstr "Weer eerste optie"
+
+msgid "No correction available"
+msgstr "Geen correctie"
+
 msgid "Vertical Offset"
 msgstr "Verschuiving"
 

@@ -21,15 +21,18 @@
 #include <pebble/graphics/ui/window_stack.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
+#include <pebble/services/vibe_pattern.h>
 #include <pebble/services/words.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
+#include <pebble/syscalls.h>
 #include <pebble/ui/app_window_stack.h>
 #include <pebble/ui/popup_frame.h>
 #include <pebble/ui/popup_menu.h>
 #include <pebble/ui/popup_text.h>
 #include <pebble/ui/tap_area.h>
 #include <pebble/ui/text_entry.h>
+#include <pebble/ui/title_box.h>
 
 // Rows of keys, then the same last row for all layouts. OK is below it on a round display.
 #define HEADER_H    PBL_IF_ROUND_ELSE(64, 55)
@@ -67,6 +70,7 @@
 
 //! Without words, a T9 key pressed again this soon gives its next letter
 #define MULTI_TAP_MS 1000
+#define NO_PAUSE_MS  70
 
 //! The layouts to choose from
 #define CHOICE_TOP 8
@@ -181,7 +185,8 @@ typedef enum {
 typedef struct TextEntryData {
   Window window;
   PopupFrame frame;
-  Layer layer; //!< the text and the keys, over the whole window
+  Layer layer;   //!< the text and the keys, over the whole window
+  TitleBox info; //!< over the keys
   TapArea tap_area;
   DictationSession *dictation; //!< NULL until the first use
   TextEntryDone done;
@@ -1781,21 +1786,40 @@ static void prv_type_t9(TextEntryData *data, char key) {
   data->keep_word = false;
 }
 
-//! Show the next word that matches. What was typed comes after its correction.
-static void prv_next_word(TextEntryData *data) {
-  const WordMatches *matches = prv_words(data);
-  if (!matches || data->page != 0) {
-    if (!prv_has_next_word(data)) {
-      graphics_input_haptic(GraphicsHaptic_Thud);
-    }
-    return;
+//! Two clicks, for a key that has nothing to do
+static void prv_vibrate_no(void) {
+  sys_vibe_pattern_enqueue_effect(VibeEffect_Click, 100);
+  sys_vibe_pattern_enqueue_step_raw(NO_PAUSE_MS, VIBE_STRENGTH_OFF);
+  sys_vibe_pattern_enqueue_effect(VibeEffect_Click, 100);
+  sys_vibe_pattern_trigger_start();
+}
+
+static void prv_show_info(TextEntryData *data, const char *text) {
+  if (shell_prefs_get_keyboard_info()) {
+    title_box_show(&data->info, text, nullptr);
   }
-  if (matches->total > 0 && matches->partial) {
+}
+
+typedef enum NextResult {
+  NextChanged,
+  NextFirst, //!< back to the first word
+  NextNone,
+} NextResult;
+
+//! Show the next word that matches. What was typed comes after its correction.
+static NextResult prv_show_next(TextEntryData *data) {
+  const WordMatches *matches = prv_words(data);
+  if (!prv_has_next_word(data)) {
+    return NextNone;
+  }
+  if (!matches) {
+    return NextChanged;
+  }
+  if (matches->partial) {
     prv_find_words(data, true);
   }
   if (matches->count == 0) {
-    graphics_input_haptic(GraphicsHaptic_Thud);
-    return;
+    return NextNone;
   }
   const WordMatch *match = &matches->list[data->shown];
   const bool is_correction = match->corrected && prv_is_likely(matches, match);
@@ -1806,17 +1830,37 @@ static void prv_next_word(TextEntryData *data) {
     prv_get_typed(data, typed);
     prv_get_match(data, match->text, word);
     if (strcmp(word, typed) != 0 && !is_correction) {
-      return;
+      return NextChanged;
     }
   } else if (is_correction && data->shown == 0) {
     data->keep_word = true;
-    return;
+    return NextChanged;
   }
   if (matches->count < 2 && !is_correction) {
-    graphics_input_haptic(GraphicsHaptic_Thud);
-    return;
+    return NextNone;
   }
   data->shown = (uint8_t)((data->shown + 1) % matches->count);
+  return data->shown == 0 ? NextFirst : NextChanged;
+}
+
+static void prv_next_word(TextEntryData *data) {
+  switch (prv_show_next(data)) {
+    case NextChanged:
+      if (data->touch.x != TOUCH_NONE.x) {
+        graphics_input_haptic(GraphicsHaptic_TouchTick);
+      }
+      break;
+    case NextFirst:
+      graphics_input_haptic(GraphicsHaptic_Thud);
+      /// Shown for a moment when the key that changes the word is back at the first one. Short.
+      prv_show_info(data, pbl_i18n_noop("Back to first option"));
+      break;
+    case NextNone:
+      prv_vibrate_no();
+      /// Shown for a moment when there is no other word to choose. Short.
+      prv_show_info(data, pbl_i18n_noop("No correction available"));
+      break;
+  }
 }
 
 //! Type what a key or a variant stands for
@@ -1852,6 +1896,7 @@ static int prv_num_items(const TextEntryData *data) {
 }
 
 static void prv_press(TextEntryData *data) {
+  title_box_dismiss(&data->info);
   if (data->choosing) {
     prv_choose(data);
     return;
@@ -1990,7 +2035,9 @@ static void prv_read_text(TextEntryData *data) {
   Tail tail;
   prv_get_tail(data, &tail);
   const size_t len = tail.count[0] ? tail.text_len : strlen(data->text);
-  if (!popup_text_push(data->window.parent_window_stack, data->title, data->text, len, tail.word)) {
+  /// Title of the popup with the whole message that is being typed
+  const char *title = data->message ? pbl_i18n_get("Review message", data) : data->title;
+  if (!popup_text_push(data->window.parent_window_stack, title, data->text, len, tail.word)) {
     graphics_input_haptic(GraphicsHaptic_Thud);
   }
 }
@@ -2001,6 +2048,7 @@ static bool prv_has_text(const TextEntryData *data) {
 
 //! Offer the variants of the selected key, or the words. A key without any is pressed.
 static void prv_hold(TextEntryData *data) {
+  title_box_dismiss(&data->info);
   if (!data->choosing && !data->variants) {
     const Key key = prv_get_key(data, data->selected);
     if ((key.action == KeyActionSpace || key.action == KeyActionNext) && prv_list_words(data)) {
@@ -2040,6 +2088,7 @@ static void prv_select_hold([[maybe_unused]] ClickRecognizerRef recognizer, void
 }
 
 static void prv_back(TextEntryData *data) {
+  title_box_dismiss(&data->info);
   if (data->variants) {
     data->variants = nullptr;
     prv_changed(data);
@@ -2147,7 +2196,10 @@ static bool prv_touch(TextEntryData *data, GPoint point, bool held) {
         prv_hold(data);
         return true;
       }
-      graphics_input_haptic(GraphicsHaptic_TouchTick);
+      if (prv_get_key(data, key).action != KeyActionNext) {
+        // That one tells what it did, and a vibration can't replace another
+        graphics_input_haptic(GraphicsHaptic_TouchTick);
+      }
       data->touch = point;
       prv_press(data);
       data->touch = TOUCH_NONE;
@@ -2267,6 +2319,7 @@ static void prv_trace(GPoint point, bool lifted, void *context) {
   const WordPoint first = data->path[0];
   if (PBL_ABS(meant.x - first.x) > TRACE_MIN_PX || PBL_ABS(meant.y - first.y) > TRACE_MIN_PX) {
     data->tracing = true;
+    title_box_dismiss(&data->info);
   }
   if (lifted) {
     if (data->tracing) {
@@ -2318,6 +2371,7 @@ static void prv_load(Window *window) {
     .context = data,
   };
   tap_area_init(&data->tap_area, &data->layer);
+  title_box_init(&data->info, root);
   prv_set_back_deletes(true);
 }
 
@@ -2325,6 +2379,7 @@ static void prv_unload(Window *window) {
   TextEntryData *data = window_get_user_data(window);
   prv_set_back_deletes(false);
   tap_area_deinit(&data->tap_area);
+  title_box_deinit(&data->info);
   words_unload(data->packs);
   data->packs = nullptr;
   if (data->dictation) {

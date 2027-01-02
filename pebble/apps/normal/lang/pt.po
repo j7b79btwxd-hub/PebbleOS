@@ -489,6 +489,18 @@ msgstr "Brilho gradual"
 msgid "Keyboard Vertical Offset"
 msgstr "Ajuste vertical teclado"
 
+msgid "Keyboard Info Box"
+msgstr "Avisos do teclado"
+
+msgid "Review message"
+msgstr "Rever mensagem"
+
+msgid "Back to first option"
+msgstr "Primeira opção"
+
+msgid "No correction available"
+msgstr "Sem correção"
+
 msgid "Vertical Offset"
 msgstr "Ajuste vertical"
 
