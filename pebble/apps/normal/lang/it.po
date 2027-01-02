@@ -836,3 +836,11 @@ msgstr "Volume"
 
 msgid "Not enough space"
 msgstr "Spazio insufficiente"
+
+#. Title above the settings on how the watch wakes up and reacts to the wrist
+msgid "Wake and Gestures"
+msgstr "Risveglio e gesti"
+
+#. Title above the screens that test the hardware
+msgid "Tests"
+msgstr "Test"

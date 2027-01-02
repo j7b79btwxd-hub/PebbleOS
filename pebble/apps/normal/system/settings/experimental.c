@@ -20,8 +20,25 @@
 #include <pebble/shell/prefs.h>
 #include <pebble/ui/ui.h>
 
+typedef enum {
+  GroupWake,
+  GroupScreen,
+  GroupKeyboard,
+  GroupTests,
+} Group;
+
+static const char *const s_group_titles[] = {
+  /// Title above the settings on how the watch wakes up and reacts to the wrist
+  [GroupWake] = pbl_i18n_noop("Wake and Gestures"),
+  [GroupScreen] = pbl_i18n_noop("Screen"),
+  [GroupKeyboard] = pbl_i18n_noop("Keyboard"),
+  /// Title above the screens that test the hardware
+  [GroupTests] = pbl_i18n_noop("Tests"),
+};
+
 //! A feature that can be turned on or off, or a screen or list. To add one, add it to s_features.
 typedef struct {
+  Group group;
   const char *title;
   void (*open)(void);              //!< Opens a screen or a list of choices. NULL for the others.
   const char *(*get_choice)(void); //!< The current choice of a list. NULL for the others.
@@ -135,31 +152,18 @@ static void prv_first_action_menu_push(void) {
                             true /* icons_enabled */, s_first_action_labels, nullptr);
 }
 
+//! Keep the features of a group together
 static const Feature s_features[] = {
   {
+    .group = GroupWake,
     /// Settings item: what the first button or touch does while the light is off
     .title = pbl_i18n_noop("First Action When Asleep"),
     .open = prv_first_action_menu_push,
     .get_choice = prv_first_action_get_choice,
   },
-#ifdef CONFIG_SERVICE_TICK_TIMER_IDLE
-  {
-    /// Settings item: how often a watchface with seconds refreshes while nobody looks at it
-    .title = pbl_i18n_noop("Idle Watchface Refresh"),
-    .open = prv_idle_menu_push,
-    .get_choice = prv_idle_get_choice,
-  },
-#endif
-#ifdef CONFIG_SERVICE_COMPOSITOR_RING
-  {
-    /// Settings item: a colored line around the screen shows if the watch charges, is asleep, etc.
-    .title = pbl_i18n_noop("Status Ring"),
-    .get = shell_prefs_get_status_ring,
-    .set = shell_prefs_set_status_ring,
-  },
-#endif
 #ifdef CONFIG_SERVICE_WRIST_FLICK
   {
+    .group = GroupWake,
     /// Settings item: a quick turn of the wrist closes a notification or silences a call
     .title = pbl_i18n_noop("Flick to Dismiss"),
     .get = shell_prefs_get_wrist_flick,
@@ -169,6 +173,7 @@ static const Feature s_features[] = {
 #endif
 #ifdef CONFIG_SERVICE_ACTIVITY
   {
+    .group = GroupWake,
     /// Settings item: a screen shows how the user slept once they wake up
     .title = pbl_i18n_noop("Morning Screen"),
     .get = activity_prefs_morning_screen_is_enabled,
@@ -176,20 +181,41 @@ static const Feature s_features[] = {
     .is_paused = device_mode_is_low_power,
   },
 #endif
+#ifdef CONFIG_SERVICE_COMPOSITOR_RING
+  {
+    .group = GroupScreen,
+    /// Settings item: a colored line around the screen shows if the watch charges, is asleep, etc.
+    .title = pbl_i18n_noop("Status Ring"),
+    .get = shell_prefs_get_status_ring,
+    .set = shell_prefs_set_status_ring,
+  },
+#endif
+#ifdef CONFIG_SERVICE_TICK_TIMER_IDLE
+  {
+    .group = GroupScreen,
+    /// Settings item: how often a watchface with seconds refreshes while nobody looks at it
+    .title = pbl_i18n_noop("Idle Watchface Refresh"),
+    .open = prv_idle_menu_push,
+    .get_choice = prv_idle_get_choice,
+  },
+#endif
 #ifdef CONFIG_BACKLIGHT
   {
+    .group = GroupScreen,
     .title = pbl_i18n_noop("Finer Brightness"),
     .get = backlight_has_fine_levels,
     .set = backlight_set_fine_levels,
     .is_visible = prv_can_set_fine_levels,
   },
   {
+    .group = GroupScreen,
     .title = pbl_i18n_noop("Low Brightness"),
     .get = backlight_has_low_levels,
     .set = backlight_set_low_levels,
     .is_visible = prv_can_set_low_levels,
   },
   {
+    .group = GroupScreen,
     /// Settings item: the backlight fades between two levels, instead of changing at once
     .title = pbl_i18n_noop("Smooth Brightness"),
     .get = backlight_is_smooth,
@@ -200,6 +226,7 @@ static const Feature s_features[] = {
 #endif
 #ifdef CONFIG_TOUCH
   {
+    .group = GroupKeyboard,
     /// Settings item: how far above or below the finger the keyboard takes a touch
     .title = pbl_i18n_noop("Keyboard Vertical Offset"),
     .open = prv_offset_menu_push,
@@ -207,12 +234,14 @@ static const Feature s_features[] = {
     .is_visible = touch_is_globally_enabled,
   },
   {
+    .group = GroupKeyboard,
     /// Settings item: a box tells what a key of the keyboard did, or why it did nothing
     .title = pbl_i18n_noop("Keyboard Info Box"),
     .get = shell_prefs_get_keyboard_info,
     .set = shell_prefs_set_keyboard_info,
   },
   {
+    .group = GroupTests,
     .title = pbl_i18n_noop("Touch Test"),
     .open = settings_touch_test_push,
     .is_visible = touch_is_globally_enabled,
@@ -241,6 +270,12 @@ static uint16_t prv_num_rows_cb(SettingsCallbacks *context) {
     }
   }
   return rows;
+}
+
+//! The title of a group, above its first visible row
+static const char *prv_get_header_cb(SettingsCallbacks *context, uint16_t row) {
+  const Group group = prv_get_feature(row)->group;
+  return (row == 0 || prv_get_feature(row - 1)->group != group) ? s_group_titles[group] : nullptr;
 }
 
 static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Layer *cell_layer,
@@ -286,6 +321,7 @@ static Window *prv_init(void) {
     .draw_row = prv_draw_row_cb,
     .select_click = prv_select_click_cb,
     .num_rows = prv_num_rows_cb,
+    .get_header = prv_get_header_cb,
   };
   return settings_window_create(SettingsMenuItemExperimental, callbacks);
 }
