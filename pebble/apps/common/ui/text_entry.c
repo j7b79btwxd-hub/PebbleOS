@@ -21,15 +21,18 @@
 #include <pebble/graphics/ui/window_stack.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/process_state/app_state/app_state.h>
+#include <pebble/services/vibe_pattern.h>
 #include <pebble/services/words.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
+#include <pebble/syscalls.h>
 #include <pebble/ui/app_window_stack.h>
-#include <pebble/ui/dialogs/expandable_dialog.h>
 #include <pebble/ui/popup_frame.h>
 #include <pebble/ui/popup_menu.h>
+#include <pebble/ui/popup_text.h>
 #include <pebble/ui/tap_area.h>
 #include <pebble/ui/text_entry.h>
+#include <pebble/ui/title_box.h>
 
 // Rows of keys, then the same last row for all layouts. OK is below it on a round display.
 #define HEADER_H    PBL_IF_ROUND_ELSE(64, 55)
@@ -49,6 +52,9 @@
 #define OK_TOUCH_W   44
 #define OK_TOUCH_TOP 228
 
+//! Shift and Delete are as narrow as the letters, but touching next to them is fine too
+#define SIDE_KEY_TOUCH 10
+
 //! Header of the window without keys
 #define NO_INPUT_HEADER_H 60
 
@@ -63,7 +69,10 @@
 #define ELLIPSIS "…"
 
 //! Without words, a T9 key pressed again this soon gives its next letter
-#define MULTI_TAP_MS 1000
+//! The box over the line below the text is a bit lower, to fit between the word and the keys
+#define INFO_BELOW_LINE 5
+#define MULTI_TAP_MS    1000
+#define NO_PAUSE_MS     70
 
 //! The layouts to choose from
 #define CHOICE_TOP 8
@@ -103,9 +112,9 @@
 #define TOUCH_NONE         GPoint(-1, -1)
 
 static const char *const s_letter_rows[KeyboardLayoutCount][MAX_ROWS] = {
-  [KeyboardLayoutAlphabetical] = {"abcdefg", "hijklmn", "opqrstu", "vwxyz\b"},
-  [KeyboardLayoutQwerty] = {"qwertyuiop", "asdfghjkl", "zxcvbnm\b"},
-  [KeyboardLayoutAzerty] = {"azertyuiop", "qsdfghjklm", "wxcvbn\b"},
+  [KeyboardLayoutAlphabetical] = {"abcdefg", "hijklmn", "opqrstu", "\tvwxyz\b"},
+  [KeyboardLayoutQwerty] = {"qwertyuiop", "asdfghjkl", "\tzxcvbnm\b"},
+  [KeyboardLayoutAzerty] = {"azertyuiop", "qsdfghjklm", "\twxcvbn\b"},
   [KeyboardLayoutT9] = {"\b23", "456", "789"},
 };
 
@@ -128,9 +137,9 @@ typedef enum {
   KeyActionType,
   KeyActionGlobe,
   KeyActionPage,
-  KeyActionDictate,
   KeyActionSpace,
-  KeyActionCaps, //!< or the next word on T9
+  KeyActionDictate,
+  KeyActionNext, //!< the next of the words that match
   KeyActionOk,
 } KeyAction;
 
@@ -178,7 +187,8 @@ typedef enum {
 typedef struct TextEntryData {
   Window window;
   PopupFrame frame;
-  Layer layer; //!< the text and the keys, over the whole window
+  Layer layer;   //!< the text and the keys, over the whole window
+  TitleBox info; //!< over the keys
   TapArea tap_area;
   DictationSession *dictation; //!< NULL until the first use
   TextEntryDone done;
@@ -286,7 +296,7 @@ static Key prv_get_key(const TextEntryData *data, int index) {
                       KEYS_TOP + row * key_h, key_w, key_h),
         .action = KeyActionType,
         .c = c,
-        .framed = (c != KEY_DELETE) && (data->page == 1 || prv_is_t9()),
+        .framed = c != KEY_DELETE && c != KEY_CAPS && (data->page == 1 || prv_is_t9()),
       };
     }
     index -= count;
@@ -386,8 +396,8 @@ static void prv_key_label(const TextEntryData *data, const Key *key, char out[5]
       out[0] = KEY_MIC;
       out[1] = '\0';
       break;
-    case KeyActionCaps:
-      out[0] = (data->page == 0 && prv_is_t9()) ? KEY_NEXT : KEY_CAPS;
+    case KeyActionNext:
+      out[0] = KEY_NEXT;
       out[1] = '\0';
       break;
     case KeyActionOk:
@@ -409,6 +419,22 @@ static void prv_key_label(const TextEntryData *data, const Key *key, char out[5]
       out[1] = '\0';
       break;
   }
+}
+
+//! @return A match was not corrected, or it is likely enough to take the place of what was typed
+static bool prv_is_likely(const WordMatches *matches, const WordMatch *match) {
+  return match->corrected == 0 || match->score > matches->typed_score;
+}
+
+//! @return The word can change to another one, or to what was typed
+static bool prv_has_next_word(const TextEntryData *data) {
+  const WordMatches *matches = prv_words(data);
+  if (!matches) {
+    // It ends a letter that is pressed several times
+    return data->page == 0 && prv_is_t9();
+  }
+  return data->page == 0 && matches->total > 0 &&
+         (matches->total > 1 || data->keep_word || matches->list[data->shown].corrected);
 }
 
 //! An up arrow: an outline for small letters, filled for capitals, underlined when locked
@@ -1029,6 +1055,7 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   }
   const GFont key_font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
   const int num_keys = prv_num_keys(data);
+  const GColor off_color = system_theme_is_dark_mode() ? GColorDarkGray : GColorLightGray;
   for (int i = 0; i < num_keys; i++) {
     const Key key = prv_get_key(data, i);
     const GRect rect = key.rect;
@@ -1047,13 +1074,13 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
     char label[5];
     prv_key_label(data, &key, label);
     if (label[0] == KEY_CAPS) {
-      // Digits and symbols have no capitals
-      graphics_context_set_fill_color(ctx, data->page == 0 ? color : GColorLightGray);
+      graphics_context_set_fill_color(ctx, color);
       prv_draw_caps(data, ctx, grect_center_point(&rect));
       continue;
     }
     if (label[1] == '\0' && strchr(" \b\v\f\a", label[0])) {
-      graphics_context_set_fill_color(ctx, color);
+      const bool is_off = key.action == KeyActionNext && !prv_has_next_word(data);
+      graphics_context_set_fill_color(ctx, is_off ? off_color : color);
       prv_draw_symbol(ctx, label[0], rect);
       continue;
     }
@@ -1088,11 +1115,6 @@ static void prv_changed(TextEntryData *data) {
 
 static bool prv_is_in_word(char c) {
   return isalpha((unsigned char)c) || (uint8_t)c >= 0x80 || c == '\'' || c == '-';
-}
-
-//! @return A match was not corrected, or it is likely enough to take the place of what was typed
-static bool prv_is_likely(const WordMatches *matches, const WordMatch *match) {
-  return match->corrected == 0 || match->score > matches->typed_score;
 }
 
 //! @return Whether a match has the accents and the signs that were typed
@@ -1459,8 +1481,9 @@ static bool prv_word_select(uint16_t index, void *context) {
   return true;
 }
 
-//! Show what was typed and the words that match, or use the only one
-static void prv_list_words(TextEntryData *data) {
+//! Show what was typed and the words that match
+//! @return False if there is nothing to choose
+static bool prv_list_words(TextEntryData *data) {
   static const PopupMenuConfig s_config = {
     .get_label = prv_word_label,
     .is_name = prv_word_is_name,
@@ -1472,7 +1495,7 @@ static void prv_list_words(TextEntryData *data) {
   };
   const WordMatches *matches = prv_words(data);
   if (!matches || matches->total == 0 || data->popup) {
-    return;
+    return false;
   }
   if (matches->partial) {
     prv_find_words(data, true);
@@ -1489,9 +1512,7 @@ static void prv_list_words(TextEntryData *data) {
   }
   const uint16_t num_rows = matches->count + (data->typed_at < 0 ? 1 : 0);
   if (num_rows == 1) {
-    prv_pick_word(data, matches->list[0].text);
-    prv_changed(data);
-    return;
+    return false;
   }
   uint16_t selected = data->shown;
   if (prv_has_typed_row(data)) {
@@ -1503,6 +1524,7 @@ static void prv_list_words(TextEntryData *data) {
   }
   data->popup = popup_menu_push_on(data->window.parent_window_stack, typed, num_rows, selected,
                                    &s_config, data);
+  return true;
 }
 
 //! After the layouts
@@ -1766,31 +1788,81 @@ static void prv_type_t9(TextEntryData *data, char key) {
   data->keep_word = false;
 }
 
-static void prv_next_word(TextEntryData *data) {
-  const WordMatches *matches = prv_words(data);
-  if (!matches) {
-    // The same key can be pressed for the next letter
-    data->tap_key = 0;
-    return;
+//! Two clicks, for a key that has nothing to do
+static void prv_vibrate_no(void) {
+  sys_vibe_pattern_enqueue_effect(VibeEffect_Click, 100);
+  sys_vibe_pattern_enqueue_step_raw(NO_PAUSE_MS, VIBE_STRENGTH_OFF);
+  sys_vibe_pattern_enqueue_effect(VibeEffect_Click, 100);
+  sys_vibe_pattern_trigger_start();
+}
+
+static void prv_show_info(TextEntryData *data, const char *text) {
+  if (shell_prefs_get_keyboard_info()) {
+    title_box_show(&data->info, text, nullptr);
   }
-  if (matches->total > 0 && matches->partial) {
+}
+
+typedef enum NextResult {
+  NextChanged,
+  NextFirst, //!< back to the first word
+  NextNone,
+} NextResult;
+
+//! Show the next word that matches. What was typed comes after its correction.
+static NextResult prv_show_next(TextEntryData *data) {
+  const WordMatches *matches = prv_words(data);
+  if (!prv_has_next_word(data)) {
+    return NextNone;
+  }
+  if (!matches) {
+    return NextChanged;
+  }
+  if (matches->partial) {
     prv_find_words(data, true);
   }
-  if (matches->count < 2) {
-    graphics_input_haptic(GraphicsHaptic_Thud);
-    return;
+  if (matches->count == 0) {
+    return NextNone;
   }
+  const WordMatch *match = &matches->list[data->shown];
+  const bool is_correction = match->corrected && prv_is_likely(matches, match);
   if (data->keep_word) {
     data->keep_word = false;
     char typed[WORDS_SIZE];
     char word[WORDS_SIZE];
     prv_get_typed(data, typed);
-    prv_get_match(data, matches->list[data->shown].text, word);
-    if (strcmp(word, typed) != 0) {
-      return;
+    prv_get_match(data, match->text, word);
+    if (strcmp(word, typed) != 0 && !is_correction) {
+      return NextChanged;
     }
+  } else if (is_correction && data->shown == 0) {
+    data->keep_word = true;
+    return NextChanged;
+  }
+  if (matches->count < 2 && !is_correction) {
+    return NextNone;
   }
   data->shown = (uint8_t)((data->shown + 1) % matches->count);
+  return data->shown == 0 ? NextFirst : NextChanged;
+}
+
+static void prv_next_word(TextEntryData *data) {
+  switch (prv_show_next(data)) {
+    case NextChanged:
+      if (data->touch.x != TOUCH_NONE.x) {
+        graphics_input_haptic(GraphicsHaptic_TouchTick);
+      }
+      break;
+    case NextFirst:
+      graphics_input_haptic(GraphicsHaptic_Thud);
+      /// Shown for a moment when the key that changes the word is back at the first one. Short.
+      prv_show_info(data, pbl_i18n_noop("Back to first option"));
+      break;
+    case NextNone:
+      prv_vibrate_no();
+      /// Shown for a moment when there is no other word to choose. Short.
+      prv_show_info(data, pbl_i18n_noop("No correction available"));
+      break;
+  }
 }
 
 //! Type what a key or a variant stands for
@@ -1826,6 +1898,7 @@ static int prv_num_items(const TextEntryData *data) {
 }
 
 static void prv_press(TextEntryData *data) {
+  title_box_dismiss(&data->info);
   if (data->choosing) {
     prv_choose(data);
     return;
@@ -1888,21 +1961,19 @@ static void prv_press(TextEntryData *data) {
     case KeyActionSpace:
       prv_type_space(data);
       break;
-    case KeyActionCaps:
-      if (data->page == 0 && prv_is_t9()) {
-        prv_next_word(data);
-        prv_changed(data);
-        return;
-      }
-      if (data->page == 0) {
-        data->caps = (uint8_t)((data->caps + 1) % CapsCount);
-      }
-      break;
+    case KeyActionNext:
+      prv_next_word(data);
+      prv_changed(data);
+      return;
     case KeyActionType:
       if (data->page == 0 && prv_is_t9()) {
         prv_type_t9(data, key.c);
         prv_changed(data);
         return;
+      }
+      if (key.c == KEY_CAPS) {
+        data->caps = (uint8_t)((data->caps + 1) % CapsCount);
+        break;
       }
       // First, as it may come before a capital
       prv_leave_drawn(data);
@@ -1966,23 +2037,11 @@ static void prv_read_text(TextEntryData *data) {
   Tail tail;
   prv_get_tail(data, &tail);
   const size_t len = tail.count[0] ? tail.text_len : strlen(data->text);
-  char *text = applib_malloc(len + sizeof(tail.word));
-  ExpandableDialog *dialog = text ? expandable_dialog_create("Read Text") : nullptr;
-  if (!dialog) {
-    applib_free(text);
+  /// Title of the popup with the whole message that is being typed
+  const char *title = data->message ? pbl_i18n_get("Review message", data) : data->title;
+  if (!popup_text_push(data->window.parent_window_stack, title, data->text, len, tail.word)) {
     graphics_input_haptic(GraphicsHaptic_Thud);
-    return;
   }
-  memcpy(text, data->text, len);
-  strcpy(&text[len], tail.word);
-  // It also keeps the text out of the top of a round display
-  expandable_dialog_set_header(dialog, data->title);
-  dialog_set_text(&dialog->dialog, text);
-  applib_free(text);
-  dialog_set_colors_follow_theme(&dialog->dialog, false);
-  expandable_dialog_show_action_bar(dialog, false);
-  expandable_dialog_set_select_action(dialog, RESOURCE_ID_INVALID, expandable_dialog_close_cb);
-  expandable_dialog_push(dialog, data->window.parent_window_stack);
 }
 
 static bool prv_has_text(const TextEntryData *data) {
@@ -1991,13 +2050,11 @@ static bool prv_has_text(const TextEntryData *data) {
 
 //! Offer the variants of the selected key, or the words. A key without any is pressed.
 static void prv_hold(TextEntryData *data) {
+  title_box_dismiss(&data->info);
   if (!data->choosing && !data->variants) {
     const Key key = prv_get_key(data, data->selected);
-    const WordMatches *matches = prv_words(data);
-    if (matches && matches->total > 0 &&
-        (key.action == KeyActionSpace || (key.action == KeyActionCaps && prv_is_t9()))) {
+    if ((key.action == KeyActionSpace || key.action == KeyActionNext) && prv_list_words(data)) {
       graphics_input_haptic(GraphicsHaptic_TouchTick);
-      prv_list_words(data);
       return;
     }
     if (key.action == KeyActionOk && prv_has_text(data)) {
@@ -2033,6 +2090,7 @@ static void prv_select_hold([[maybe_unused]] ClickRecognizerRef recognizer, void
 }
 
 static void prv_back(TextEntryData *data) {
+  title_box_dismiss(&data->info);
   if (data->variants) {
     data->variants = nullptr;
     prv_changed(data);
@@ -2071,6 +2129,14 @@ static void prv_click_config(void *context) {
 //! Where a finger presses a key. Fingers land low, so the last keys go down to the edge.
 static GRect prv_get_touch_rect(const TextEntryData *data, Key key) {
   GRect rect = key.rect;
+  if (key.action == KeyActionType && data->page == 0 && !prv_is_t9()) {
+    // Nothing is next to these
+    if (key.c == KEY_CAPS) {
+      rect = grect_inset(rect, GEdgeInsets(0, 0, 0, -SIDE_KEY_TOUCH));
+    } else if (key.c == KEY_DELETE) {
+      rect = grect_inset(rect, GEdgeInsets(0, -SIDE_KEY_TOUCH, 0, 0));
+    }
+  }
 #if PBL_ROUND
   const GSize size = data->layer.bounds.size;
   if (key.action == KeyActionOk) {
@@ -2117,9 +2183,8 @@ static bool prv_touch(TextEntryData *data, GPoint point, bool held) {
     graphics_input_haptic(GraphicsHaptic_TouchTick);
     const GRect word = grect_inset(data->word_rect, GEdgeInsets(-4, -8, -20, -8));
     const bool has_word = data->word_rect.size.w > 0;
-    if (has_word && (!data->is_cut || grect_contains_point(&word, &point))) {
-      prv_list_words(data);
-    } else if (prv_has_text(data)) {
+    const bool on_word = has_word && (!data->is_cut || grect_contains_point(&word, &point));
+    if (!(on_word && prv_list_words(data)) && prv_has_text(data)) {
       prv_read_text(data);
     }
     return true;
@@ -2133,7 +2198,10 @@ static bool prv_touch(TextEntryData *data, GPoint point, bool held) {
         prv_hold(data);
         return true;
       }
-      graphics_input_haptic(GraphicsHaptic_TouchTick);
+      if (prv_get_key(data, key).action != KeyActionNext) {
+        // That one tells what it did, and a vibration can't replace another
+        graphics_input_haptic(GraphicsHaptic_TouchTick);
+      }
       data->touch = point;
       prv_press(data);
       data->touch = TOUCH_NONE;
@@ -2253,6 +2321,7 @@ static void prv_trace(GPoint point, bool lifted, void *context) {
   const WordPoint first = data->path[0];
   if (PBL_ABS(meant.x - first.x) > TRACE_MIN_PX || PBL_ABS(meant.y - first.y) > TRACE_MIN_PX) {
     data->tracing = true;
+    title_box_dismiss(&data->info);
   }
   if (lifted) {
     if (data->tracing) {
@@ -2304,6 +2373,8 @@ static void prv_load(Window *window) {
     .context = data,
   };
   tap_area_init(&data->tap_area, &data->layer);
+  title_box_init(&data->info, root);
+  data->info.center_y = popup_frame_get_content(&data->frame).origin.y + INFO_BELOW_LINE;
   prv_set_back_deletes(true);
 }
 
@@ -2311,6 +2382,7 @@ static void prv_unload(Window *window) {
   TextEntryData *data = window_get_user_data(window);
   prv_set_back_deletes(false);
   tap_area_deinit(&data->tap_area);
+  title_box_deinit(&data->info);
   words_unload(data->packs);
   data->packs = nullptr;
   if (data->dictation) {

@@ -294,6 +294,9 @@ msgstr "Sacar de carpeta"
 msgid "Keep app installed"
 msgstr "Conservar app"
 
+msgid "Native app"
+msgstr "Nativa"
+
 msgid "New folder"
 msgstr "Carpeta nueva"
 
@@ -510,6 +513,18 @@ msgstr "Activar y vibrar"
 
 msgid "Keyboard Vertical Offset"
 msgstr "Ajuste vertical teclado"
+
+msgid "Keyboard Info Box"
+msgstr "Avisos del teclado"
+
+msgid "Review message"
+msgstr "Revisar mensaje"
+
+msgid "Back to first option"
+msgstr "Primera opción"
+
+msgid "No correction available"
+msgstr "Sin corrección"
 
 msgid "Vertical Offset"
 msgstr "Ajuste vertical"

@@ -11,8 +11,9 @@ typedef struct TitleBox {
   Layer layer;
   const char *title;
   const char *text;
-  AppTimer *timer; //!< runs while the box is shown
-  GRect frame;     //!< as last drawn
+  AppTimer *timer;  //!< runs while the box is shown
+  GRect frame;      //!< as last drawn
+  int16_t center_y; //!< Optional. Middle of a thinner box, instead of a bit above the center.
   //! Optional. The time was up, or the box was dismissed.
   void (*hidden)(void *context);
   void *context;

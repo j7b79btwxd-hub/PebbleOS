@@ -294,6 +294,9 @@ msgstr "Sortir du dossier"
 msgid "Keep app installed"
 msgstr "Garder l'app"
 
+msgid "Native app"
+msgstr "Native"
+
 msgid "New folder"
 msgstr "Nouveau dossier"
 
@@ -510,6 +513,18 @@ msgstr "Réveiller et vibrer"
 
 msgid "Keyboard Vertical Offset"
 msgstr "Décalage du clavier"
+
+msgid "Keyboard Info Box"
+msgstr "Infos du clavier"
+
+msgid "Review message"
+msgstr "Relire le message"
+
+msgid "Back to first option"
+msgstr "Retour au premier mot"
+
+msgid "No correction available"
+msgstr "Aucune correction"
 
 msgid "Vertical Offset"
 msgstr "Décalage vertical"

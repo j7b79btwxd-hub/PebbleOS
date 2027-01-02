@@ -294,6 +294,9 @@ msgstr "Uit map halen"
 msgid "Keep app installed"
 msgstr "App behouden"
 
+msgid "Native app"
+msgstr "Ingebouwd"
+
 msgid "New folder"
 msgstr "Nieuwe map"
 
@@ -510,6 +513,18 @@ msgstr "Wekken en trillen"
 
 msgid "Keyboard Vertical Offset"
 msgstr "Toetsenbordverschuiving"
+
+msgid "Keyboard Info Box"
+msgstr "Toetsenbordtips"
+
+msgid "Review message"
+msgstr "Bericht nalezen"
+
+msgid "Back to first option"
+msgstr "Weer eerste optie"
+
+msgid "No correction available"
+msgstr "Geen correctie"
 
 msgid "Vertical Offset"
 msgstr "Verschuiving"
