@@ -478,6 +478,14 @@ msgstr "Mostrador em repouso"
 msgid "Status Ring"
 msgstr "Anel de estado"
 
+#. Settings item: the line around the screen glows while the watch is asleep
+msgid "Ring Glow When Asleep"
+msgstr "Brilho em repouso"
+
+#. Settings item: the line around the screen glows while the watch is full on the charger
+msgid "Ring Glow When Full"
+msgstr "Brilho com carga completa"
+
 #. Settings item: a quick turn of the wrist closes a notification or silences a call
 msgid "Flick to Dismiss"
 msgstr "Fechar com giro"

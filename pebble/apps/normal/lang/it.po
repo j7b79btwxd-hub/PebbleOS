@@ -478,6 +478,14 @@ msgstr "Quadrante a riposo"
 msgid "Status Ring"
 msgstr "Anello di stato"
 
+#. Settings item: the line around the screen glows while the watch is asleep
+msgid "Ring Glow When Asleep"
+msgstr "Alone a riposo"
+
+#. Settings item: the line around the screen glows while the watch is full on the charger
+msgid "Ring Glow When Full"
+msgstr "Alone a carica completa"
+
 #. Settings item: a quick turn of the wrist closes a notification or silences a call
 msgid "Flick to Dismiss"
 msgstr "Chiudi con gesto"

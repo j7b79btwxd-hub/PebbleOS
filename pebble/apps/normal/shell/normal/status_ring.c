@@ -28,11 +28,17 @@ static CompositorRing prv_get_ring(void) {
   const BatteryChargeState battery = battery_get_charge_state();
   if (battery.is_plugged) {
     // The glow tells that it is full
-    return (CompositorRing){.argb = GColorGreenARGB8, .glows = battery.charge_percent >= 100};
+    return (CompositorRing){
+      .argb = GColorGreenARGB8,
+      .glows = battery.charge_percent >= 100 && shell_prefs_get_ring_glow_full(),
+    };
   }
   // Above the others, which show once the watch wakes
   if (s_asleep) {
-    return (CompositorRing){.argb = GColorVividCeruleanARGB8, .glows = true};
+    return (CompositorRing){
+      .argb = GColorVividCeruleanARGB8,
+      .glows = shell_prefs_get_ring_glow_asleep(),
+    };
   }
   if (battery.charge_percent < LOW_BATTERY_PERCENT) {
     return (CompositorRing){.argb = GColorRedARGB8};
