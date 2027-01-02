@@ -230,21 +230,21 @@ A thin line around the screen shows the state of the watch. To turn it off: Sett
 <p>
   <img src="docs/_static/images/fork/ring-asleep.png" width="170" alt="Blue ring around the launcher while the watch is asleep">
   <img src="docs/_static/images/fork/ring-locked.png" width="170" alt="Dashed white and gray ring around a watchface while the watch is locked">
-  <img src="docs/_static/images/fork/ring-charging.png" width="170" alt="Dark green ring around a watchface while the watch charges">
+  <img src="docs/_static/images/fork/ring-full.png" width="170" alt="Glowing green ring around a watchface while the watch is full on the charger">
 </p>
 
 | Ring | Meaning |
 | --- | --- |
-| Dark green | Charging |
-| Bright green | On the charger, and full |
-| Blue | Asleep |
+| Green | Charging |
+| Green that glows | On the charger, and full |
+| Blue that glows | Asleep |
 | Red | Battery below 10% |
 | Yellow | Low power mode |
 | None | Awake, nothing to report |
 
 If several apply, the first one in this list shows. While the watch is locked, gray dashes cover the ring, which is white if nothing else gives it a color.
 
-$\color{red}{\textsf{Covers the 3 outer pixels of every screen.}}$ While asleep, a shading darkens the 4 next ones too. Most screens have nothing there, but a watchface that draws along the edge loses a bit of it.
+$\color{red}{\textsf{Covers the 3 outer pixels of every screen.}}$ The glow covers up to 7 more, with black under it to stand out on light screens. Most screens have nothing there, but a watchface that draws along the edge loses a bit of it.
 
 ### Ignore the first press or touch
 
