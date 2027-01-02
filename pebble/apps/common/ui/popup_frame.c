@@ -316,16 +316,34 @@ static void prv_get_scroll_bar(const PopupFrame *frame, int32_t *start, int32_t 
   *start = 1000 * moved / (travel + view_h);
 }
 
-static uint16_t prv_num_rows(MenuLayer *list) {
-  return list->callbacks.get_num_rows(list, 0, list->callback_context);
+//! As prv_get_scroll_bar(), for content that is not a list
+static void prv_get_plain_scroll_bar(const ScrollLayer *scroll, int32_t *start, int32_t *length) {
+  const int32_t content_h = PBL_MAX(scroll_layer_get_content_size(scroll).h, 1);
+  const int32_t view_h = PBL_MIN(scroll->layer.frame.size.h, content_h);
+  const int32_t moved = -scroll_layer_get_content_offset((ScrollLayer *)scroll).y;
+  *length = 1000 * view_h / content_h;
+  *start = 1000 * PBL_CLAMP(moved, 0, content_h - view_h) / content_h;
+}
+
+static bool prv_has_scroll_bar(const PopupFrame *frame) {
+  if (frame->scroll) {
+    return scroll_layer_get_content_size(frame->scroll).h > frame->scroll->layer.frame.size.h;
+  }
+  MenuLayer *list = frame->list;
+  return list &&
+         list->callbacks.get_num_rows(list, 0, list->callback_context) >= SCROLL_BAR_MIN_ROWS;
 }
 
 static void prv_draw_scroll_bar(const PopupFrame *frame, GContext *ctx, const GRect *box) {
-  if (!frame->list || prv_num_rows(frame->list) < SCROLL_BAR_MIN_ROWS) {
+  if (!prv_has_scroll_bar(frame)) {
     return;
   }
   int32_t start, length;
-  prv_get_scroll_bar(frame, &start, &length);
+  if (frame->scroll) {
+    prv_get_plain_scroll_bar(frame->scroll, &start, &length);
+  } else {
+    prv_get_scroll_bar(frame, &start, &length);
+  }
   const bool dark = system_theme_is_dark_mode();
   const GColor colors[] = {dark ? GColorDarkGray : GColorLightGray, system_theme_get_fg_color()};
   const int32_t from[] = {0, start};
@@ -516,6 +534,10 @@ void popup_frame_attach_list(PopupFrame *frame, MenuLayer *list, Layer *root, Po
   // The popup has its own
   menu_layer_set_scrollbar_hidden(list, true);
   prv_take_touches(frame, root);
+}
+
+void popup_frame_attach_scroll(PopupFrame *frame, const ScrollLayer *scroll) {
+  frame->scroll = scroll;
 }
 
 void popup_frame_init(PopupFrame *frame, const GRect *bounds, int16_t header_h, const char *title,
