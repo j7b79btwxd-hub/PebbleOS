@@ -54,6 +54,12 @@ pebble_unit_test(test_dark_mode_updater
     pebble/tests/unit/support/fakes/fake_tz_storage.c
 )
 
+pebble_unit_test(test_update_reminder
+  SOURCES
+    pebble/apps/normal/shell/normal/update_reminder.c
+  DEFINES CONFIG_SERVICE_LOCK
+)
+
 pebble_unit_test(test_status_ring
   SOURCES
     pebble/apps/normal/shell/normal/status_ring.c
