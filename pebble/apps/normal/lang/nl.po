@@ -100,11 +100,17 @@ msgstr "Toetsindeling"
 msgid "Suggestions"
 msgstr "Suggesties"
 
+msgid "Autocorrection"
+msgstr "Autocorrectie"
+
+msgid "Swipe"
+msgstr "Vegen"
+
 msgid "Missing words"
 msgstr "Woorden ontbreken"
 
-msgid "T9 (missing words)"
-msgstr "T9 (woorden ontbreken)"
+msgid "Grid 9 (missing words)"
+msgstr "Grid 9 (woorden ontbreken)"
 
 msgid "Phone needed"
 msgstr "Telefoon nodig"
@@ -285,6 +291,12 @@ msgstr "Naar map"
 msgid "Remove from folder"
 msgstr "Uit map halen"
 
+msgid "Keep app installed"
+msgstr "App behouden"
+
+msgid "Native app"
+msgstr "Ingebouwd"
+
 msgid "New folder"
 msgstr "Nieuwe map"
 
@@ -343,8 +355,14 @@ msgstr "Pols heffen"
 msgid "Shake"
 msgstr "Schudden"
 
-msgid "Light timeout"
-msgstr "Lichtduur"
+msgid "Light stays on"
+msgstr "Licht blijft aan"
+
+msgid "After a press"
+msgstr "Na een druk"
+
+msgid "Wrist up"
+msgstr "Pols geheven"
 
 msgid "Dark mode"
 msgstr "Donkere modus"
@@ -462,6 +480,18 @@ msgstr "Tempo in rust"
 msgid "Idle Watchface Refresh"
 msgstr "Wijzerplaat in rust"
 
+#. Settings item: a colored line around the screen shows if the watch charges, is asleep, etc.
+msgid "Status Ring"
+msgstr "Statusring"
+
+#. Settings item: the line around the screen glows while the watch is asleep
+msgid "Ring Glow When Asleep"
+msgstr "Ringgloed in rust"
+
+#. Settings item: the line around the screen glows while the watch is full on the charger
+msgid "Ring Glow When Full"
+msgstr "Ringgloed als vol"
+
 #. Settings item: a quick turn of the wrist closes a notification or silences a call
 msgid "Flick to Dismiss"
 msgstr "Sluit met polsdraai"
@@ -473,12 +503,70 @@ msgstr "Ochtendscherm"
 msgid "Finer Brightness"
 msgstr "Fijnere helderheid"
 
+#. Settings item: a page with all the colors that the screen can show
+msgid "Color Grid"
+msgstr "Kleurenraster"
+
 msgid "Low Brightness"
 msgstr "Lage helderheid"
 
 #. Settings item: the backlight fades between two levels, instead of changing at once
 msgid "Smooth Brightness"
 msgstr "Vloeiende helderheid"
+
+msgid "First Action When Asleep"
+msgstr "Eerste actie in rust"
+
+msgid "First Action"
+msgstr "Eerste actie"
+
+msgid "Wake and Interact"
+msgstr "Wekken en uitvoeren"
+
+msgid "Wake Only"
+msgstr "Alleen wekken"
+
+msgid "Wake and Vibrate"
+msgstr "Wekken en trillen"
+
+msgid "Keyboard Vertical Offset"
+msgstr "Toetsenbordverschuiving"
+
+msgid "Keyboard Info Box"
+msgstr "Toetsenbordtips"
+
+msgid "Review message"
+msgstr "Bericht nalezen"
+
+msgid "Back to first option"
+msgstr "Weer eerste optie"
+
+msgid "No correction available"
+msgstr "Geen correctie"
+
+msgid "Vertical Offset"
+msgstr "Verschuiving"
+
+msgid "A Lot Higher"
+msgstr "Veel hoger"
+
+msgid "Higher"
+msgstr "Hoger"
+
+msgid "A Bit Higher"
+msgstr "Iets hoger"
+
+msgid "No Offset"
+msgstr "Geen"
+
+msgid "A Bit Lower"
+msgstr "Iets lager"
+
+msgid "Lower"
+msgstr "Lager"
+
+msgid "A Lot Lower"
+msgstr "Veel lager"
 
 msgid "Touch Test"
 msgstr "Aanraaktest"
@@ -636,6 +724,74 @@ msgstr "In rust"
 msgid "after %u.%u s"
 msgstr "na %u,%u s"
 
+msgid "Swipe Up"
+msgstr "Veeg omhoog"
+
+msgid "Swipe Down"
+msgstr "Veeg omlaag"
+
+msgid "Swipe Left"
+msgstr "Veeg naar links"
+
+msgid "Swipe Right"
+msgstr "Veeg naar rechts"
+
+msgid "Tap"
+msgstr "Tik"
+
+msgid "Double Tap"
+msgstr "Dubbeltik"
+
+msgid "Long Press"
+msgstr "Lang indrukken"
+
+msgid "Palm"
+msgstr "Handpalm"
+
+msgid "No gesture"
+msgstr "Geen gebaar"
+
+#, c-format
+msgid "Fingers: %u"
+msgstr "Vingers: %u"
+
+#, c-format
+msgid "Most seen: %u"
+msgstr "Meest gezien: %u"
+
+msgid "Chip"
+msgstr "Chip"
+
+msgid "Firmware"
+msgstr "Firmware"
+
+#. Number of the project that the maker of the touch chip gave to this watch
+msgid "Project"
+msgstr "Project"
+
+#. Which gestures the touch chip looks for
+msgid "Gestures"
+msgstr "Gebaren"
+
+#. When the touch chip calls the watch
+msgid "Interrupts"
+msgstr "Interrupts"
+
+msgid "Not available"
+msgstr "Niet beschikbaar"
+
+msgid "Touch the screen"
+msgstr "Raak het scherm aan"
+
+#. Button hint: Down forgets what the touch test has seen
+msgid "Down: clear"
+msgstr "Omlaag: wissen"
+
+#. Button hint: Select shows the next page, followed by the number of this page
+#, c-format
+msgid "Select: next (%u/%u)"
+msgstr "Select: verder (%u/%u)"
+
 #. In place of the picture of a watchface
 msgid "No preview"
 msgstr "Geen voorbeeld"
@@ -689,3 +845,32 @@ msgstr "Apps"
 
 msgid "Volume"
 msgstr "Volume"
+
+msgid "Not enough space"
+msgstr "Te weinig ruimte"
+
+#. Title above the settings on how the watch wakes up and reacts to the wrist
+msgid "Wake and Gestures"
+msgstr "Ontwaken en gebaren"
+
+#. Settings item: a popup suggests to look for a new firmware every one or two weeks
+msgid "Update Reminder"
+msgstr "Updateherinnering"
+
+#. Above a QR code. The number is 2 or more.
+#, c-format
+msgid "This firmware was installed %d weeks ago and might have been updated"
+msgstr "Deze firmware is %d weken geleden geïnstalleerd en is misschien bijgewerkt"
+
+#. Above a QR code. The number is 7 or more.
+#, c-format
+msgid "This firmware was installed %d days ago and might have been updated"
+msgstr "Deze firmware is %d dagen geleden geïnstalleerd en is misschien bijgewerkt"
+
+#. Under a QR code that opens a post about the firmware
+msgid "Details on Reddit"
+msgstr "Details op Reddit"
+
+#. Title above the screens that test the hardware
+msgid "Tests"
+msgstr "Tests"

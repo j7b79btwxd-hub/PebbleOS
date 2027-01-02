@@ -2,6 +2,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include "dark_mode_updater.h"
+#include "status_ring.h"
+#include "update_reminder.h"
 
 #include <pbl/kernel/time.h>
 #include <pbl/kernel/work.h>
@@ -241,6 +243,10 @@ void shell_event_loop_init(void) {
   pbl_wire_subscribe(&s_dark_mode_subscriber);
   pbl_wire_subscribe(&s_music_subscriber);
   dark_mode_updater_init();
+#ifdef CONFIG_SERVICE_COMPOSITOR_RING
+  status_ring_init();
+#endif
+  update_reminder_init();
   prv_maybe_run_settings_dbs_compaction_migration();
   notification_window_service_init();
   app_inbox_service_init();

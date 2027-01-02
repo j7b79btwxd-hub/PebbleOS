@@ -1239,6 +1239,50 @@ PBL_TEST(touch_nav, widget_slide_or_swipe) {
   touch_nav_registry_remove(&s_state, TouchNavWidgetType_Menu, &node);
 }
 
+static bool s_trace_allowed;
+static int s_traces;
+static int s_trace_ends;
+static GPoint s_trace_point;
+
+static bool prv_w_trace_can_start(void *w, GPoint point) {
+  return s_trace_allowed;
+}
+static void prv_w_trace(void *w, GPoint point, bool lifted) {
+  s_traces++;
+  s_trace_ends += lifted ? 1 : 0;
+  s_trace_point = point;
+}
+
+// A widget that lets a trace start gets every position, and nothing else.
+PBL_TEST(touch_nav, widget_trace_or_swipe) {
+  static TouchNavWidgetNode node;
+  prv_register_fake_widget(&node);
+  TouchNavWidgetOps ops = s_fake_widget_ops;
+  ops.trace_can_start = prv_w_trace_can_start;
+  ops.trace = prv_w_trace;
+  node.ops = &ops;
+  s_traces = 0;
+  s_trace_ends = 0;
+
+  s_trace_allowed = true;
+  prv_slide_left();
+  pbl_test_assert_eq(s_traces, 4);
+  pbl_test_assert_eq(s_trace_ends, 1);
+  // A liftoff has no position, so it gets the last one
+  pbl_test_assert_eq(s_trace_point.x, 20);
+  pbl_test_assert_eq(s_trace_point.y, 90);
+  pbl_test_assert_eq(s_widget.swipe_calls, 0);
+  pbl_test_assert_eq(s_widget.tap_calls, 0);
+  pbl_test_assert_eq(s_widget.pan_started_calls, 0);
+
+  s_trace_allowed = false;
+  prv_slide_left();
+  pbl_test_assert_eq(s_traces, 4);
+  pbl_test_assert_eq(s_widget.swipe_calls, 1);
+
+  touch_nav_registry_remove(&s_state, TouchNavWidgetType_Menu, &node);
+}
+
 static int s_holds;
 static int s_hold_ends;
 

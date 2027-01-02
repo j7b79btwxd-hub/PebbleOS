@@ -7,6 +7,8 @@
 
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/compiler.h>
+#include <pbl/util/math.h>
+#include <pbl/util/size.h>
 #include <pbl/util/string.h>
 #include <pbl/util/struct.h>
 
@@ -356,6 +358,22 @@ static PBL_NOINLINE GTextNode *prv_create_structured_glance_node(
   return &horizontal_node->container.node;
 }
 
+//! Width of each line of the pin: the head, and the needle below
+static const uint8_t s_pin_widths[] = {7, 5, 5, 5, 5, 7, 9, 11, 1, 1, 1, 1, 1};
+#define PIN_WIDTH  11
+#define PIN_MARGIN 6
+
+static void prv_draw_pin(GContext *ctx, const GRect *frame, GColor color) {
+  graphics_context_set_fill_color(ctx, color);
+  const int16_t right = grect_get_max_x(frame);
+  const int16_t height = PBL_ARRAY_SIZE(s_pin_widths);
+  const int16_t top = frame->origin.y + (frame->size.h - height) / 2;
+  for (int16_t y = 0; y < height; y++) {
+    const int16_t w = s_pin_widths[y];
+    graphics_fill_rect(ctx, &GRect(right - (PIN_WIDTH + w) / 2, top + y, w, 1));
+  }
+}
+
 static void prv_draw_processed(KinoReel *reel, GContext *ctx, GPoint offset,
                                [[maybe_unused]] KinoReelProcessor *processor) {
   LauncherAppGlanceStructured *structured_glance = kino_reel_custom_get_data(reel);
@@ -372,6 +390,11 @@ static void prv_draw_processed(KinoReel *reel, GContext *ctx, GPoint offset,
   // returns GRectZero (origin included), so drawing would misplace the icon at (0, 0)
   if (grect_is_empty(&glance_frame)) {
     return;
+  }
+
+  if (!gcolor_is_transparent(structured_glance->glance.pin_color)) {
+    prv_draw_pin(ctx, &glance_frame, structured_glance->glance.pin_color);
+    glance_frame.size.w = PBL_MAX(0, glance_frame.size.w - PIN_WIDTH - PIN_MARGIN);
   }
 
   GTextNode *structured_glance_node =

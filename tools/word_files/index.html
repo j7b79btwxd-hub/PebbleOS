@@ -110,8 +110,8 @@ footer{color:var(--soft);font-size:14px;border-top:1px solid var(--line)}a{color
 <div><p id="trace" role="status"></p>
 <dl><dt>Space</dt><dd>Writes the word you see. With letters, it writes the orange one, which adds the accents.</dd>
 <dt>Next</dt><dd>Moves to the next suggestion.</dd>
-<dt>Tap the word</dt><dd>On T9, the small number counts the possible words. Tapping the word lists them, the most likely first. If there is only one, the tap writes it.</dd>
-<dt>Punctuation</dt><dd>Ends the word too. On T9, press 1 again for the next sign.</dd>
+<dt>Tap the word</dt><dd>On Grid 9, the small number counts the possible words. Tapping the word lists them, the most likely first. If there is only one, the tap writes it.</dd>
+<dt>Punctuation</dt><dd>Ends the word too. On Grid 9, press 1 again for the next sign.</dd>
 <dt>Delete</dt><dd>Right after a space, goes back into the word. If accents were added, it brings back what you typed.</dd></dl>
 <p class="hint">Suggestions are read from the generated file, the way the watch would. You can also click the text and use your own keyboard, with the right arrow for Next.</p>
 <button type="button" id="clear" style="margin-top:12px">Clear the text</button></div></div></section>
@@ -398,7 +398,7 @@ const Core = (() => {
 
   $('preset').innerHTML = LISTS.map(([c, n]) => `<option value="${c}">${n}</option>`).join('');
   $('counts').innerHTML = [10000, 20000, 30000, 50000].map(n => `<button type="button" data-n="${n}">${nf.format(n)}</button>`).join('');
-  const LAYOUTS = {T9: null, ABC: ['abcdefg', 'hijklmn', 'opqrstu', 'vwxyz'], QWERTY: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'], AZERTY: ['azertyuiop', 'qsdfghjklm', 'wxcvbn']};
+  const LAYOUTS = {'Grid 9': null, ABC: ['abcdefg', 'hijklmn', 'opqrstu', 'vwxyz'], QWERTY: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'], AZERTY: ['azertyuiop', 'qsdfghjklm', 'wxcvbn']};
   const SIGNS = [...".,?!'-"];
 
   function options() {
@@ -439,15 +439,15 @@ const Core = (() => {
     sel = 0; listing = false; show();
   }
 
-  // Typing test: text is done, cur is the word being typed (digits on T9), sel the chosen suggestion
-  let layout = 'T9', done = '', cur = '', sel = 0, raw = false, last = null, sign = -1, note = '', listing = false;
+  // Typing test: text is done, cur is the word being typed (digits on Grid 9), sel the chosen suggestion
+  let layout = 'Grid 9', done = '', cur = '', sel = 0, raw = false, last = null, sign = -1, note = '', listing = false;
   const LISTED = 50, COUNTED = 99;
   const plain = w => w.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
   const upper = w => /(^|[.?!]\s+)$/.test(done) ? w.charAt(0).toUpperCase() + w.slice(1) : w;
 
   function lookup(typed, n = 8) {
     if (!reader || !typed) return {words: [], fix: null};
-    if (layout === 'T9' || !/['-]/.test(typed)) { const {words, fix} = reader.suggest(typed, n > 8 ? n : Math.min(8, reader.per)); return {words: words.map(w => w.word), fix}; }
+    if (layout === 'Grid 9' || !/['-]/.test(typed)) { const {words, fix} = reader.suggest(typed, n > 8 ? n : Math.min(8, reader.per)); return {words: words.map(w => w.word), fix}; }
     // A typed apostrophe or hyphen has to be in the word: l'a is not la
     const words = reader.suggest(typed, 1000).words.map(w => w.word).filter(w => plain(w).startsWith(plain(typed)));
     const exact = words.filter(w => plain(w) === plain(typed));
@@ -460,15 +460,15 @@ const Core = (() => {
   // What space can write, the first one by default
   function choices(n = sel < 8 ? 8 : LISTED) {
     if (!cur) return [];
-    const {words, fix} = lookup(cur, layout === 'T9' ? n : 8);
-    if (layout === 'T9') return words.length ? words.map(upper) : [cur];
+    const {words, fix} = lookup(cur, layout === 'Grid 9' ? n : 8);
+    if (layout === 'Grid 9') return words.length ? words.map(upper) : [cur];
     return [...new Set((fix && !raw ? [fix, cur] : [cur]).concat(words).map(upper))];
   }
 
   function accept(i, end, list = choices()) {
     if (cur) {
       const word = list[i], typed = upper(cur);
-      last = {done, cur, sel: i, fixed: layout !== 'T9' && i === 0 && word !== typed};
+      last = {done, cur, sel: i, fixed: layout !== 'Grid 9' && i === 0 && word !== typed};
       note = last.fixed ? `“${typed}” became “${word}”.${end === ' ' ? ' Delete brings it back.' : ''}` : '';
       done += word;
     } else last = null;
@@ -487,7 +487,7 @@ const Core = (() => {
       last = null;
     }
     else if (k === ' ') { if (cur || (done && !done.endsWith(' '))) accept(sel, ' '); }
-    else if (k === '1' || (SIGNS.includes(k) && (layout === 'T9' || !/['-]/.test(k)))) {
+    else if (k === '1' || (SIGNS.includes(k) && (layout === 'Grid 9' || !/['-]/.test(k)))) {
       sign = again ? (sign + 1) % SIGNS.length : 0;
       if (again) done = done.slice(0, -1) + SIGNS[sign];
       else { if (!cur) done = done.replace(/ $/, ''); accept(sel, k === '1' ? SIGNS[0] : k); }
@@ -499,10 +499,10 @@ const Core = (() => {
 
   function show() {
     if (reader) reader.cost = 0;
-    const list = choices(), t9 = layout === 'T9', text = $('text'), word = list[sel] || '', count = t9 && reader && cur ? reader.matches(cur, COUNTED) : 0;
+    const list = choices(), t9 = layout === 'Grid 9', text = $('text'), word = list[sel] || '', count = t9 && reader && cur ? reader.matches(cur, COUNTED) : 0;
     text.textContent = done;
     if (cur) {
-      // On T9, the letters not typed yet are gray
+      // On Grid 9, the letters not typed yet are gray
       const u = document.createElement('u'), rest = document.createElement('i');
       let n = 0, at = 0;
       const shown = t9 || sel ? word : upper(cur);
@@ -529,7 +529,7 @@ const Core = (() => {
   function draw() {
     const key = (k, label = k, c = '') => `<button type="button" data-k="${k === "'" ? '&#39;' : k}" class="${c}">${label}</button>`, line = x => `<div>${x}</div>`;
     const t9 = [['1', ".,?!'-"], ['2', 'abc'], ['3', 'def'], ['4', 'ghi'], ['5', 'jkl'], ['6', 'mno'], ['7', 'pqrs'], ['8', 'tuv'], ['9', 'wxyz']].map(([k, l]) => key(k, `${k}<span>${l}</span>`));
-    const rows = layout === 'T9' ? [0, 3, 6].map(i => t9.slice(i, i + 3).join('')) : LAYOUTS[layout].map(r => [...r].map(k => key(k, k, 'l')).join('')).concat(SIGNS.map(k => key(k, k, 'f')).join(''));
+    const rows = layout === 'Grid 9' ? [0, 3, 6].map(i => t9.slice(i, i + 3).join('')) : LAYOUTS[layout].map(r => [...r].map(k => key(k, k, 'l')).join('')).concat(SIGNS.map(k => key(k, k, 'f')).join(''));
     $('keys').innerHTML = rows.concat(key('next', 'Next', 'f') + key(' ', 'Space', 'w') + key('del', 'Delete', 'f')).map(line).join('');
     $('layouts').innerHTML = Object.keys(LAYOUTS).map(l => `<button type="button" data-l="${l}" aria-pressed="${l === layout}">${l}</button>`).join('');
     show();
@@ -583,7 +583,7 @@ const Core = (() => {
   $('list').onclick = e => { const i = e.target.dataset.i; if (i) { listing = false; accept(+i, ' ', choices(LISTED)); sign = -1; show(); } };
   // The whole text is the target, a word alone is too small for a finger
   $('text').onclick = () => {
-    if (layout === 'T9' && cur && reader) {
+    if (layout === 'Grid 9' && cur && reader) {
       const n = reader.matches(cur, 1);
       if (n === 1) { accept(0, ' '); sign = -1; } else if (n) listing = !listing;
       show();
@@ -594,8 +594,8 @@ const Core = (() => {
   $('text').onkeydown = e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     let k = {Backspace: 'del', ArrowRight: 'next', '’': "'"}[e.key] || e.key;
-    if (k.length === 1 && Core.fold(k)) k = layout === 'T9' ? Core.digits(Core.fold(k)) : k;
-    else if (!(k === 'del' || k === 'next' || k === ' ' || SIGNS.includes(k) || (layout === 'T9' && /^[1-9]$/.test(k)))) return;
+    if (k.length === 1 && Core.fold(k)) k = layout === 'Grid 9' ? Core.digits(Core.fold(k)) : k;
+    else if (!(k === 'del' || k === 'next' || k === ' ' || SIGNS.includes(k) || (layout === 'Grid 9' && /^[1-9]$/.test(k)))) return;
     e.preventDefault(); press(k);
   };
   $('keys').onclick = e => { const k = e.target.closest('button')?.dataset.k; if (k) press(k); };

@@ -124,6 +124,10 @@ static void prv_set_progress_failure(AppFetchUIData *data) {
       icon = TIMELINE_RESOURCE_GENERIC_WARNING;
       message = pbl_i18n_get("Incompatible JS", data);
       break;
+    case AppFetchResultNoSpace:
+      icon = TIMELINE_RESOURCE_GENERIC_WARNING;
+      message = pbl_i18n_get("Not enough space", data);
+      break;
     case AppFetchResultGeneralFailure:
     case AppFetchResultUUIDInvalid:
     case AppFetchResultPutBytesFailure:

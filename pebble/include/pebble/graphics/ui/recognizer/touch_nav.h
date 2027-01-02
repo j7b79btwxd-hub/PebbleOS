@@ -98,6 +98,12 @@ typedef struct TouchNavWidgetOps {
   void (*slide_update)(void *w, int16_t delta_x);
   //! Liftoff after a slide, with the velocity in px/s.
   void (*slide_end)(void *w, int16_t delta_x, int16_t velocity_x);
+  //! Optional. @return true to get every point of a gesture that starts at \a point_on_screen
+  //! through trace, which then has to be set, instead of a tap, a pan or a swipe. A long press
+  //! still ends it, without the lift.
+  bool (*trace_can_start)(void *w, GPoint point_on_screen);
+  //! The finger moved, or \a lifted from its last point.
+  void (*trace)(void *w, GPoint point_on_screen, bool lifted);
 } TouchNavWidgetOps;
 
 //! Intrusive registry node embedded by value in a Tier-1 widget. `layer` identifies the widget for
@@ -198,6 +204,10 @@ typedef struct TouchNavState {
   GPoint gesture_base;
   uint64_t last_update_ticks;
   bool declined;
+
+  //! The latched target gets the points of the gesture, the last of which is trace_point.
+  bool tracing;
+  GPoint trace_point;
 
   //! Long press of the latched target: runs while the finger is held still since the Touchdown.
   GraphicsTimer *hold_timer;

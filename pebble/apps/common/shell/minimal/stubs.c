@@ -104,6 +104,41 @@ bool shell_prefs_get_keyboard_words(void) {
 void shell_prefs_set_keyboard_words(bool enabled) {
 }
 
+bool shell_prefs_get_keyboard_corrects(void) {
+  return false;
+}
+
+void shell_prefs_set_keyboard_corrects(bool enabled) {
+}
+
+bool shell_prefs_get_keyboard_swipe(void) {
+  return false;
+}
+
+void shell_prefs_set_keyboard_swipe(bool enabled) {
+}
+
+bool shell_prefs_get_keyboard_info(void) {
+  return true;
+}
+
+void shell_prefs_set_keyboard_info(bool enabled) {
+}
+
+KeyboardOffset shell_prefs_get_keyboard_offset(void) {
+  return KeyboardOffsetBitHigher;
+}
+
+void shell_prefs_set_keyboard_offset(KeyboardOffset offset) {
+}
+
+FirstAction shell_prefs_get_first_action(void) {
+  return FirstActionInteract;
+}
+
+void shell_prefs_set_first_action(FirstAction action) {
+}
+
 uint8_t shell_prefs_get_recent_apps_count(void) {
   return 0;
 }

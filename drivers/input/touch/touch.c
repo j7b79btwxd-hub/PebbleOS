@@ -113,6 +113,46 @@ int pbl_touch_check_awake(const struct pbl_touch *touch) {
   return ret;
 }
 
+int pbl_touch_read_regs(const struct pbl_touch *touch, uint8_t reg, uint8_t *buf, uint32_t len) {
+  int ret = -ENODEV;
+
+  if (!pbl_device_is_ready(&touch->dev)) {
+    return -ENODEV;
+  }
+
+  if (touch->ops->read_regs == nullptr) {
+    return -ENOTSUP;
+  }
+
+  pbl_touch_lock(touch);
+  if (touch->state->users != 0U) {
+    ret = touch->ops->read_regs(touch, reg, buf, len);
+  }
+  pbl_touch_unlock(touch);
+
+  return ret;
+}
+
+int pbl_touch_enable_all_gestures(const struct pbl_touch *touch) {
+  int ret = -ENODEV;
+
+  if (!pbl_device_is_ready(&touch->dev)) {
+    return -ENODEV;
+  }
+
+  if (touch->ops->enable_all_gestures == nullptr) {
+    return -ENOTSUP;
+  }
+
+  pbl_touch_lock(touch);
+  if (touch->state->users != 0U) {
+    ret = touch->ops->enable_all_gestures(touch);
+  }
+  pbl_touch_unlock(touch);
+
+  return ret;
+}
+
 static void prv_apply_props(const struct pbl_touch_props *props, uint16_t *x, uint16_t *y) {
   uint16_t tmp;
 

@@ -37,6 +37,7 @@
 #include <pebble/process_management/recent_apps.h>
 #include <pebble/process_management/worker_manager.h>
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/awake.h>
 #include <pebble/services/battery/battery_charger.h>
 #include <pebble/services/battery/battery_monitor.h>
 #include <pebble/services/battery/battery_state.h>
@@ -77,6 +78,7 @@
 #include <pebble/services/wakeup.h>
 #include <pebble/shell/normal/app_idle_timeout.h>
 #include <pebble/shell/normal/double_press.h>
+#include <pebble/shell/normal/first_action.h>
 #include <pebble/shell/normal/watchface.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/shell_event_loop.h>
@@ -148,6 +150,10 @@ static bool s_force_quit_was_cancelled = false;
 //! Whether the current contact moved or formed a gesture.
 static bool s_touch_contact_engaged;
 static bool s_touch_contact_down;
+//! Whether the current contact does something, and not only the gesture it may form.
+static bool s_touch_contact_used;
+//! The current contact only wakes the watch.
+static bool s_touch_contact_blocked;
 
 static void prv_map_touch_to_app_framebuffer(TouchEvent *touch) {
   GSize app_size;
@@ -245,7 +251,7 @@ static void prv_touch_raw(void *data, void *context) {
   const bool is_modal_focused =
       (modal_manager_get_enabled() && !(modal_manager_get_properties() & ModalProperty_Unfocused));
   if (touch.type == TouchEvent_Touchdown) {
-    const bool armed = touch_session_is_active();
+    bool armed = touch_session_is_active();
     // Light follows touch only where something consumes the touch: the
     // modal twin, a live app nav twin (system app under the nav pref, or
     // an explicit opt-in), a raw-subscribed app, or the armed watchface
@@ -254,14 +260,29 @@ static void prv_touch_raw(void *data, void *context) {
     const bool backlight_driven =
         (touch_nav_enabled() && (is_modal_focused || app_manager_is_watchface_running())) ||
         touch_app_nav_active() || touch_has_app_subscribers();
+    const bool on_watchface = app_manager_is_watchface_running() && !is_modal_focused;
+    s_touch_contact_used = armed && backlight_driven && touch_service_is_globally_enabled();
+    s_touch_contact_blocked = false;
+#ifdef CONFIG_SHELL_NORMAL
+    if (on_watchface) {
+      // Only the wake gesture wakes the watchface
+      armed = armed && !first_action_is_blocked();
+      s_touch_contact_used = s_touch_contact_used && armed;
+    } else if (s_touch_contact_used) {
+      s_touch_contact_blocked = first_action_handle_touch();
+    }
+#endif
     // Also gate on the global touch switch: a Touchdown that raced past a
     // global-off toggle must not grab an unreleasable backlight hold once touch
     // is disabled. Both the toggle and this handler run on Main, so the switch
     // is already settled. A mode only suppresses the light; an armed touch still
     // navigates.
-    if (armed && backlight_driven && prv_touch_drives_light() &&
-        touch_service_is_globally_enabled()) {
+    if (s_touch_contact_used && prv_touch_drives_light()) {
       light_touch_down();
+    }
+    // On the watchface, a contact that is no gesture may be a false one
+    if (s_touch_contact_used && !on_watchface) {
+      awake_note_use();
     }
     if (armed) {
       tick_timer_set_in_view();
@@ -278,6 +299,9 @@ static void prv_touch_raw(void *data, void *context) {
   } else if (touch.type == TouchEvent_PositionUpdate) {
     s_touch_contact_engaged = true;
     touch_session_extend();
+    if (s_touch_contact_used) {
+      awake_note_use();
+    }
     if (prv_touch_drives_light()) {
       light_touch_moved();
     }
@@ -288,6 +312,9 @@ static void prv_touch_raw(void *data, void *context) {
     // trigger; letting it extend the session would let a stream of them sustain itself.
     if (s_touch_contact_engaged) {
       touch_session_extend();
+      if (s_touch_contact_used) {
+        awake_note_use();
+      }
     }
     app_idle_timeout_touch_up();
   }
@@ -298,6 +325,9 @@ static void prv_touch_raw(void *data, void *context) {
   const bool app_masked = compositor_is_animating() || is_modal_focused;
   // Stamp on every event so the whole gesture carries the Touchdown latch.
   touch_wake_gate_stamp(&touch, gate);
+  if (s_touch_contact_blocked) {
+    return;
+  }
 #ifndef CONFIG_SHELL_RECOVERY
   if (info_popup_handle_touch(&touch)) {
     return;
@@ -324,7 +354,7 @@ static void prv_handle_cover(const GestureEvent *gesture) {
   light_handle_cover();
   touch_session_reset();
   s_touch_contact_engaged = false;
-  if (s_touch_contact_down) {
+  if (s_touch_contact_down && !s_touch_contact_blocked) {
     // The start of the hand must not count as a tap
     const TouchEvent cancel = {
       .type = TouchEvent_Touchdown,
@@ -364,10 +394,15 @@ static void prv_touch_gesture(void *data, void *context) {
       break;
   }
   if (wake_on_gesture) {
+#ifdef CONFIG_SHELL_NORMAL
+    // The touch itself did nothing, but the user may want to feel that
+    (void)first_action_handle_touch();
+#endif
     // The wake gesture is the deliberate act that opens the touch session;
     // arm even when the mode keeps the light off, so touch still works.
     touch_session_arm(TouchSessionArmSource_WakeGesture);
     tick_timer_set_in_view();
+    awake_note_use();
     if (prv_touch_drives_light()) {
       light_enable_interaction(true);
     }
@@ -415,9 +450,11 @@ void launcher_handle_button(void *data) {
   struct button_event e = button_event_unpack(data);
   ButtonId button_id = e.id;
   const bool watchface_running = app_manager_is_watchface_running();
+  [[maybe_unused]] bool blocked = false;
   bool consumed = false;
 #ifdef CONFIG_SHELL_NORMAL
-  consumed = double_press_handle_button(button_id, e.down);
+  blocked = first_action_handle_button(button_id, e.down);
+  consumed = blocked || double_press_handle_button(button_id, e.down);
 #endif
 
   // trigger the backlight on any button down event
@@ -464,10 +501,11 @@ void launcher_handle_button(void *data) {
     light_button_released();
   }
 
+  awake_note_use();
   app_idle_timeout_refresh();
 
 #ifndef CONFIG_SHELL_RECOVERY
-  if (info_popup_handle_button(button_id, e.down)) {
+  if (!blocked && info_popup_handle_button(button_id, e.down)) {
     launcher_cancel_force_quit();
     return;
   }
@@ -475,11 +513,12 @@ void launcher_handle_button(void *data) {
 
   const bool is_modal_focused =
       (modal_manager_get_enabled() && !(modal_manager_get_properties() & ModalProperty_Unfocused));
-  // A modal, the watchface, a compositor animation or a double press keeps the buttons from the app
+  // A modal, the watchface, a compositor animation or a consumed press keeps the buttons from the
+  // app
   const bool animating = compositor_is_animating();
   const bool app_masked = animating || is_modal_focused || watchface_running || consumed;
   if (consumed) {
-    // The second press already opened something
+    // It only woke the watch, or the second press already opened something
   } else if (!animating && is_modal_focused) {
     modal_manager_handle_button(e.id, e.down);
   } else if (!animating && watchface_running) {
@@ -580,6 +619,7 @@ static PBL_NOINLINE void prv_launcher_main_loop_init(void) {
   services_set_runlevel(run_level);
 
   // emulate a button press-and-release to turn on/off the backlight
+  awake_note_use();
   light_button_pressed();
   light_button_released();
 

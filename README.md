@@ -55,7 +55,7 @@ The screenshots come from the emulator and the simulator. $\color{red}{\textsf{R
 
 ### Control center
 
-Lock, power, modes, screen and noise settings, and the battery, all on one screen. Press Back in the launcher, or slide right from the left edge of the watchface.
+Lock, power, modes, screen and noise settings, and the battery, all on one screen. The battery is green while the watch is plugged in. Press Back in the launcher, or slide right from the left edge of the watchface.
 
 <p>
   <img src="docs/_static/images/fork/control-center.png" width="170" alt="Control center with Lock, Power, four modes, Screen, Noise and the battery">
@@ -85,7 +85,7 @@ Raise your wrist to light the screen, and lower it to turn the light off. A shak
   <img src="docs/_static/images/fork/motion-test.png" width="170" alt="Motion Test showing that a wrist raise was detected">
 </p>
 
-$\color{red}{\textsf{More light, so more battery used.}}$ The screen lights up more often, and can stay lit for up to 2 minutes while your wrist is up. The watch also checks its position each time you move.
+$\color{red}{\textsf{More light, so more battery used.}}$ The screen lights up more often, and stays lit while your wrist is up, for 45 seconds at most. To change it: control center > Screen > Light stays on > Wrist up, from 15 seconds to 2 minutes. The watch also checks its position each time you move.
 
 ### Backlight
 
@@ -127,6 +127,8 @@ $\color{red}{\textsf{Saves pictures of all your watchfaces.}}$ To make them, the
 
 Put apps in folders, move them, or sort them by name or by last use. Hold an app or a folder to see its options.
 
+When storage is full, the watch removes the apps you use least, and downloads them again when you open them. To stop that for an app, hold it and turn on Keep app installed. A small pin shows which apps are kept. Apps that come with the watch always stay, so the option is gray for them.
+
 <p>
   <img src="docs/_static/images/fork/folder.png" width="170" alt="Launcher with a folder named Travel">
   <img src="docs/_static/images/fork/folder-open.png" width="170" alt="Folder opened in a popup">
@@ -146,23 +148,37 @@ Put apps in folders, move them, or sort them by name or by last use. Hold an app
 
 ### Keyboard
 
-Reply to notifications by typing, on a T9, alphabetical, QWERTY or AZERTY keyboard. The globe key changes the layout. Hold a key for its accents. The keyboard also opens in apps that ask for dictation, with dictation one press away.
+Reply to notifications by typing, on a Grid 9, alphabetical, QWERTY or AZERTY keyboard. Grid 9 has the nine keys of old phones, with several letters on each. The globe key changes the layout. Hold a key for its accents. Touch your message to read all of it. The keyboard also opens in apps that ask for dictation, with dictation one press away.
 
 With a word pack, every layout completes your words and adds the accents:
 
 - The end of the best word is shown in gray. Space, punctuation or OK accepts it.
 - Touch the word to choose another one, or to keep what you typed.
+- The round arrow next to the microphone shows the next word. Hold it to list them all. A small box and a vibration tell when it is back at the first word, or has nothing to show. To hide the box: Settings > Experimental > Keyboard Info Box.
 - Backspace right after a word was completed gives you back what you typed.
-- On T9, press each key once per letter. T9 needs a word pack.
+- On Grid 9, press each key once per letter. Grid 9 needs a word pack.
+
+On the alphabetical, QWERTY and AZERTY keyboards, a word pack also gives you:
+
+- **Autocorrection**: missed a key? The word you probably meant takes the place of what you typed, with the corrected letters in yellow. Touch the word to get back what you typed.
+- **Swipe**: slide from letter to letter without lifting your finger to write a whole word. The best guess shows while you slide, with the letters still to come in gray. Touch the word to choose another one. A space is added between words.
+
+Turn suggestions, autocorrection and swipe on or off from the globe key.
+
+Fingers often land lower than you think, so the keyboard takes each touch a bit higher. To change it: Settings > Experimental > Keyboard Vertical Offset.
 
 See [Word packs](#word-packs) to add one. Without one, the other layouts type letter by letter.
 
 <p>
   <img src="docs/_static/images/fork/reply-menu.png" width="170" alt="Reply menu with Keyboard first, then Voice and Canned messages">
-  <img src="docs/_static/images/fork/keyboard-t9.png" width="170" alt="T9 keyboard completing the word Tomorrow">
+  <img src="docs/_static/images/fork/keyboard-t9.png" width="170" alt="Grid 9 keyboard completing the word Tomorrow">
   <img src="docs/_static/images/fork/keyboard-words.png" width="170" alt="List of the possible words">
   <img src="docs/_static/images/fork/keyboard-typing.png" width="170" alt="QWERTY keyboard completing a word">
   <img src="docs/_static/images/fork/keyboard-variants.png" width="170" alt="Accents of the letter e">
+  <img src="docs/_static/images/fork/keyboard-correct.png" width="170" alt="Autocorrection with the corrected letter of Tomorrow in yellow">
+  <img src="docs/_static/images/fork/keyboard-swipe.png" width="170" alt="Line that follows the finger while it swipes the word thanks">
+  <img src="docs/_static/images/fork/keyboard-message.png" width="170" alt="Popup with the whole message">
+  <img src="docs/_static/images/fork/keyboard-options.png" width="170" alt="Globe key menu with Suggestions, Autocorrection and Swipe">
 </p>
 
 ### Passcode
@@ -207,6 +223,41 @@ Tap the battery in the control center to make the battery last longer. Your sett
 
 $\color{red}{\textsf{Stops counting your steps and sleep.}}$ It also turns off raise to wake, and touch outside the control center.
 
+### Status ring
+
+A thin line around the screen shows the state of the watch. To turn it off: Settings > Experimental > Status Ring.
+
+<p>
+  <img src="docs/_static/images/fork/ring-asleep.png" width="170" alt="Blue ring around the launcher while the watch is asleep">
+  <img src="docs/_static/images/fork/ring-locked.png" width="170" alt="Dashed white and gray ring around a watchface while the watch is locked">
+  <img src="docs/_static/images/fork/ring-full.png" width="170" alt="Glowing green ring around a watchface while the watch is full on the charger">
+</p>
+
+| Ring | Meaning |
+| --- | --- |
+| Green | Charging |
+| Green that glows | On the charger, and full |
+| Blue that glows | Asleep |
+| Red | Battery below 10% |
+| Yellow | Low power mode |
+| None | Awake, nothing to report |
+
+If several apply, the first one in this list shows. While the watch is locked, gray dashes cover the ring, which is white if nothing else gives it a color.
+
+$\color{red}{\textsf{Covers the 3 outer pixels of every screen.}}$ The glow covers up to 7 more, with black under it to stand out on light screens. To turn it off: Ring Glow When Asleep and Ring Glow When Full, in the same menu. Most screens have nothing there, but a watchface that draws along the edge loses a bit of it.
+
+### Update reminder
+
+The watch can't look for a new version by itself. Instead, a popup with a QR code reminds you to check [Reddit](https://www.reddit.com/r/pebble/s/LMwyjkfMck): 7 days after you install a version, 7 days later, then every 14 days. It shows without light or vibration, and stays until you press Back. To turn it off: Settings > Experimental > Update Reminder.
+
+### Ignore the first press or touch
+
+Lit the watch with a button or a touch, and opened something you had not seen yet? That first action now only wakes the watch, with a small double tick to tell you. Do it again and it works as usual.
+
+The watch counts as asleep once its light went off, or would have in a bright room. Calls, alarms and the music controls in the Music app always answer at once.
+
+$\color{red}{\textsf{Takes one more press when the watch is asleep.}}$ You notice it most if you use the buttons without looking, for example to open an app with a shortcut. To turn it off: Settings > Experimental > First Action When Asleep > Wake and Interact.
+
 ### Slower watchfaces when you don't look
 
 A watchface with seconds only refreshes every 15 seconds while you are not using or looking at the watch. This saves battery.
@@ -216,6 +267,10 @@ A watchface with seconds only refreshes every 15 seconds while you are not using
 </p>
 
 $\color{red}{\textsf{Seconds can look frozen for a moment.}}$ They come back when you raise your wrist or touch the watch. To turn it off: Settings > Experimental > Idle Watchface Refresh > 1 Second.
+
+### Color grid and touch test
+
+Two tools in Settings > Experimental. **Color Grid** shows the 64 colors of the watch. Select one to see it full screen, with its name and codes. **Touch Test** shows what the touch screen detects; Select changes the page.
 
 ## Language packs
 
@@ -281,7 +336,8 @@ The order and the effects below are what we expect from the code. None of them h
 | What uses the battery | Default | To use less |
 | --- | --- | --- |
 | **Brightness** | Auto, 50% at most on Round 2 | Settings > Display > Backlight > **Battery Saver**, or a lower maximum in control center > Screen > Brightness |
-| **How long the light stays on** | 10 s after a button or touch | Control center > Screen > Light timeout > **5 s** |
+| **How long the light stays on** | 10 s after a button or touch | Control center > Screen > Light stays on > After a press > **5 s** |
+| **How long a raised wrist keeps the light on** | 45 s at most | Control center > Screen > Light stays on > Wrist up > **15 s** |
 | **Raise to wake** | On | Control center > Screen > Wrist raise > **Off**, or Settings > Display > Wake Gesture > **Shake** |
 | **Watchface with seconds** | Every second in use, every 15 s when idle | Use a watchface **without seconds**, or Settings > Experimental > Idle Watchface Refresh > **30 Seconds** |
 | **Touch** | On | Control center > Screen > Touch > **Off**. The buttons do everything |

@@ -538,6 +538,7 @@ static void prv_hold_timer_cb(void *data) {
   }
   // The press ends the gesture. Drop the latch first, so the unwinding reaches no widget.
   state->latched_target = nullptr;
+  state->tracing = false;
   recognizer_manager_cancel_and_reset(state->manager);
   node->ops->long_press(node->widget, state->hold_point);
 }
@@ -547,6 +548,37 @@ static void prv_hold_start(TouchNavState *state, const TouchEvent *touchdown) {
     state->hold_point = GPoint(touchdown->x, touchdown->y);
     state->hold_timer = graphics_timer_register(TOUCH_NAV_LONG_PRESS_MS, prv_hold_timer_cb, state);
     prv_hold_notify(state, true);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Trace
+
+static void prv_trace_start(TouchNavState *state, const TouchEvent *touchdown) {
+  const TouchNavWidgetNode *node = state->latched_target;
+  state->trace_point = GPoint(touchdown->x, touchdown->y);
+  // The widget may have gone away in its touchdown
+  if (!node || !prv_registry_contains_node(state, node) || !node->ops->trace_can_start ||
+      !node->ops->trace_can_start(node->widget, state->trace_point)) {
+    return;
+  }
+  state->tracing = true;
+  prv_fail(state, state->widget_tap);
+  prv_fail(state, state->widget_pan);
+  prv_fail(state, state->widget_swipe);
+  prv_fail(state, state->widget_slide);
+}
+
+static void prv_trace_update(TouchNavState *state, const TouchEvent *touch_event) {
+  const TouchNavWidgetNode *node = state->latched_target;
+  // A liftoff has no position of its own
+  const bool lifted = touch_event->type == TouchEvent_Liftoff;
+  if (!lifted) {
+    state->trace_point = GPoint(touch_event->x, touch_event->y);
+  }
+  state->tracing = !lifted;
+  if (node && prv_registry_contains_node(state, node)) {
+    node->ops->trace(node->widget, state->trace_point, lifted);
   }
 }
 
@@ -574,6 +606,7 @@ void touch_nav_dispatch(const TouchEvent *touch_event, void *context) {
   }
 
   if (touch_event->type == TouchEvent_Touchdown) {
+    state->tracing = false;
     // Live gate re-check: the navigational/gated decision is read from the touch EVENT itself
     // (event-time), not cached from the last focus change. The dispatcher runs per touch
     // event, so a delayed/missed focus notification cannot stale this decision.
@@ -633,6 +666,7 @@ void touch_nav_dispatch(const TouchEvent *touch_event, void *context) {
       // The widget may have gone away in its touchdown
       prv_fail(state, prv_target_can_slide(state, touch_event) ? state->widget_swipe
                                                                : state->widget_slide);
+      prv_trace_start(state, touch_event);
       prv_hold_start(state, touch_event);
     } else {
       // The gesture belongs to the bridge or an un-migrated widget's own set, not the unified set:
@@ -648,6 +682,9 @@ void touch_nav_dispatch(const TouchEvent *touch_event, void *context) {
 
   } else {
     recognizer_manager_handle_touch_event(touch_event, manager);
+    if (state->tracing) {
+      prv_trace_update(state, touch_event);
+    }
   }
 }
 

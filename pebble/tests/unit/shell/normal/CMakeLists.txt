@@ -54,6 +54,21 @@ pebble_unit_test(test_dark_mode_updater
     pebble/tests/unit/support/fakes/fake_tz_storage.c
 )
 
+pebble_unit_test(test_update_reminder
+  SOURCES
+    pebble/apps/normal/shell/normal/update_reminder.c
+  DEFINES CONFIG_SERVICE_LOCK
+)
+
+pebble_unit_test(test_status_ring
+  SOURCES
+    pebble/apps/normal/shell/normal/status_ring.c
+  DEFINES
+    CONFIG_SERVICE_AWAKE
+    CONFIG_SERVICE_COMPOSITOR_RING
+    CONFIG_SERVICE_LOCK
+)
+
 pebble_unit_test(test_shell_prefs
   MODULES settings
   SOURCES
@@ -76,4 +91,10 @@ pebble_unit_test(test_shell_prefs
 pebble_unit_test(test_prefs_sync
   SOURCES
     pebble/apps/normal/shell/normal/prefs_sync.c
+)
+
+pebble_unit_test(test_first_action
+  SOURCES
+    pebble/apps/normal/shell/normal/first_action.c
+  DEFINES CONFIG_SERVICE_AWAKE
 )

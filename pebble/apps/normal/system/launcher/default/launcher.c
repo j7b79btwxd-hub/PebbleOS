@@ -26,6 +26,7 @@
 #include <pebble/graphics/ui/input.h>
 #include <pebble/graphics/ui/window_private.h>
 #include <pebble/process_management/app_manager.h>
+#include <pebble/process_management/kept_apps.h>
 #include <pebble/process_management/launch_history.h>
 #include <pebble/process_state/app_state/app_state.h>
 #include <pebble/services/app_cache.h>
@@ -145,13 +146,14 @@ static const Uuid s_notifications_app_uuid = {
 
 //! Items of the long press menus. The ones from 0 are folders to move an app to.
 typedef enum {
-  OptionMove = -7,
+  OptionMove = -8,
   OptionMoveToFolder,
   OptionRemoveFromFolder,
   OptionNewFolder,
   OptionRenameFolder,
   OptionFolderColor,
   OptionChangeWatchface,
+  OptionKeepInstalled,
 } Option;
 
 typedef struct LauncherFolderWindowData {
@@ -171,7 +173,7 @@ typedef struct LauncherOptions {
   int8_t folder;    //!< the folder the options are for, or -1 for the app
   uint8_t uuid[16]; //!< the app
   AppInstallId app_id;
-  int8_t items[MENU_MAX_FOLDERS + 3];
+  int8_t items[MENU_MAX_FOLDERS + 4];
   uint8_t num_items;
 } LauncherOptions;
 
@@ -179,6 +181,7 @@ typedef struct LauncherOptions {
 typedef struct LauncherAppList {
   MenuApp apps[MENU_MAX_ROWS];
   uint16_t list_index[MENU_MAX_ROWS];
+  bool kept[MENU_MAX_ROWS];
   size_t num_apps;
   int watchfaces_index;
 } LauncherAppList;
@@ -245,6 +248,7 @@ static void prv_collect_apps(AppMenuDataSource *data_source, const FolderStore *
                     ? recent_ranks[i]
                     : (int16_t)folder_store_rank(store, (const FolderStoreKey *)&node->uuid);
     out->list_index[out->num_apps] = i;
+    out->kept[out->num_apps] = kept_apps_contains(&node->uuid);
     out->num_apps++;
   }
 }
@@ -266,8 +270,11 @@ static uint16_t prv_convert_rows(const MenuRow *menu_rows, size_t n, const Launc
             (LauncherRow){.kind = LauncherRowFolder, .index = (uint16_t)menu_rows[i].index};
         break;
       case MenuRowApp:
-        out[count++] =
-            (LauncherRow){.kind = LauncherRowApp, .index = list->list_index[menu_rows[i].index]};
+        out[count++] = (LauncherRow){
+          .kind = LauncherRowApp,
+          .index = list->list_index[menu_rows[i].index],
+          .kept = list->kept[menu_rows[i].index]
+        };
         break;
     }
   }
@@ -682,9 +689,36 @@ static const char *prv_options_label(uint16_t index, void *context) {
       return pbl_i18n_noop("Folder color");
     case OptionChangeWatchface:
       return pbl_i18n_noop("Change watchface");
+    case OptionKeepInstalled:
+      return pbl_i18n_noop("Keep app installed");
     default:
       return options->store->folders[item].name;
   }
+}
+
+//! The apps of the firmware never leave, so there is nothing to choose
+static bool prv_option_is_disabled(uint16_t index, void *context) {
+  const LauncherOptions *options = context;
+  return options->items[index] == OptionKeepInstalled &&
+         !app_install_id_from_app_db(options->app_id);
+}
+
+static const char *prv_options_value(uint16_t index, void *context) {
+  const LauncherOptions *options = context;
+  if (options->items[index] != OptionKeepInstalled) {
+    return nullptr;
+  }
+  if (prv_option_is_disabled(index, context)) {
+    return pbl_i18n_noop("Native app");
+  }
+  return kept_apps_contains((const Uuid *)options->uuid) ? pbl_i18n_noop("On")
+                                                         : pbl_i18n_noop("Off");
+}
+
+static void prv_toggle_kept(const LauncherOptions *options) {
+  const Uuid *uuid = (const Uuid *)options->uuid;
+  kept_apps_set(uuid, !kept_apps_contains(uuid));
+  prv_refresh(app_state_get_user_data());
 }
 
 //! Move the app to a folder, or out of its folder with -1
@@ -739,6 +773,9 @@ static bool prv_options_select(uint16_t index, void *context) {
         .common.button = BUTTON_ID_SELECT,
       });
       break;
+    case OptionKeepInstalled:
+      prv_toggle_kept(options);
+      break;
     default:
       prv_move_app(options, item);
       break;
@@ -766,6 +803,8 @@ static bool prv_option_is_name(uint16_t index, void *context) {
 static const PopupMenuConfig s_options_config = {
   .get_label = prv_options_label,
   .title_is_name = true,
+  .get_value = prv_options_value,
+  .is_disabled = prv_option_is_disabled,
   .select = prv_options_select,
   .closed = prv_options_closed,
   .get_accent = prv_options_accent,
@@ -835,6 +874,7 @@ static void prv_push_app_options(FolderStore *store, const AppMenuNode *app) {
       prv_add_option(options, OptionRemoveFromFolder);
     }
   }
+  prv_add_option(options, OptionKeepInstalled);
   popup_menu_push(app->name, prv_create_app_icon(app), options->num_items, &s_options_config,
                   options);
 }

@@ -26,6 +26,7 @@
 #include <pebble/services/touch/edge_swipe.h>
 #include <pebble/services/touch/touch.h>
 #include <pebble/services/touch/touch_session.h>
+#include <pebble/shell/normal/first_action.h>
 #include <pebble/shell/prefs.h>
 #include <pebble/shell/system_shell.h>
 #include <pebble/ui/modals/modal_manager.h>
@@ -51,6 +52,9 @@ FAKE_VALUE_FUNC(ModalProperty, modal_manager_get_properties);
 FAKE_VOID_FUNC(modal_manager_handle_button, ButtonId, bool);
 FAKE_VOID_FUNC(watchface_handle_button, ButtonId, bool);
 FAKE_VALUE_FUNC(bool, double_press_handle_button, ButtonId, bool);
+FAKE_VALUE_FUNC(bool, first_action_handle_button, ButtonId, bool);
+FAKE_VALUE_FUNC(bool, first_action_handle_touch);
+FAKE_VALUE_FUNC(bool, first_action_is_blocked);
 
 // Battery and backlight
 FAKE_VALUE_FUNC(bool, battery_is_usb_connected);
@@ -136,6 +140,9 @@ FAKE_VOID_FUNC(modal_manager_event_loop_upkeep);
   FAKE(modal_manager_handle_button)                       \
   FAKE(watchface_handle_button)                           \
   FAKE(double_press_handle_button)                        \
+  FAKE(first_action_handle_button)                        \
+  FAKE(first_action_handle_touch)                         \
+  FAKE(first_action_is_blocked)                           \
   FAKE(battery_is_usb_connected)                          \
   FAKE(battery_state_handle_connection_event)             \
   FAKE(light_enable_interaction)                          \
@@ -994,4 +1001,65 @@ PBL_TEST(event_loop, comm_session) {
       comm_session_event_pack((PebbleCommSessionEvent){.is_open = true, .is_system = true}));
   pbl_test_assert_eq(debounced_connection_service_handle_event_fake.call_count, 2);
   pbl_test_assert_eq(app_run_state_send_update_fake.call_count, 1);
+}
+
+PBL_TEST(event_loop, blocked_button_only_wakes) {
+  prv_run_calls(nullptr, 0);
+  first_action_handle_button_fake.return_val = true;
+  const int pressed = light_button_pressed_fake.call_count;
+  const int released = light_button_released_fake.call_count;
+  prv_button(true, BUTTON_ID_BACK);
+  prv_button(false, BUTTON_ID_BACK);
+  pbl_test_assert_eq(light_button_pressed_fake.call_count, pressed + 1);
+  pbl_test_assert_eq(light_button_released_fake.call_count, released + 1);
+  // Neither the app, a double press nor a force quit see it
+  pbl_test_assert(s_button_app_masked);
+  pbl_test_assert_eq(double_press_handle_button_fake.call_count, 0);
+  pbl_test_assert_eq(pbl_delayed_work_reschedule_fake.call_count, 0);
+
+  app_manager_is_watchface_running_fake.return_val = true;
+  prv_button(true, BUTTON_ID_UP);
+  pbl_test_assert_eq(watchface_handle_button_fake.call_count, 0);
+
+  modal_manager_get_enabled_fake.return_val = true;
+  prv_button(true, BUTTON_ID_UP);
+  pbl_test_assert_eq(modal_manager_handle_button_fake.call_count, 0);
+}
+
+PBL_TEST(event_loop, blocked_touch_only_wakes) {
+  prv_run_calls(nullptr, 0);
+  touch_session_is_active_fake.return_val = true;
+  touch_app_nav_active_fake.return_val = true;
+  first_action_handle_touch_fake.return_val = true;
+  prv_touch(TouchEvent_Touchdown, 10, 20);
+  first_action_handle_touch_fake.return_val = false;
+  prv_touch(TouchEvent_PositionUpdate, 15, 25);
+  prv_touch(TouchEvent_Liftoff, 15, 25);
+  pbl_test_assert_eq(light_touch_down_fake.call_count, 1);
+  pbl_test_assert_eq(light_touch_up_fake.call_count, 1);
+  pbl_test_assert_eq(touch_deliver_fake.call_count, 0);
+
+  // The next one goes through
+  prv_touch(TouchEvent_Touchdown, 10, 20);
+  pbl_test_assert_eq(touch_deliver_fake.call_count, 1);
+}
+
+PBL_TEST(event_loop, blocked_touch_on_watchface_does_not_wake) {
+  prv_run_calls(nullptr, 0);
+  touch_wake_gate_stamp_fake.custom_fake = prv_capture_stamp;
+  touch_session_is_active_fake.return_val = true;
+  touch_nav_enabled_fake.return_val = true;
+  app_manager_is_watchface_running_fake.return_val = true;
+  first_action_is_blocked_fake.return_val = true;
+  prv_touch(TouchEvent_Touchdown, 10, 20);
+  pbl_test_assert(s_gate.latch);
+  prv_touch(TouchEvent_Liftoff, 10, 20);
+  pbl_test_assert_eq(light_touch_down_fake.call_count, 0);
+  pbl_test_assert_eq(first_action_handle_touch_fake.call_count, 0);
+
+  // The wake gesture does, and may vibrate
+  backlight_get_touch_wake_fake.return_val = BacklightTouchWake_Tap;
+  prv_gesture(GestureEvent_Tap);
+  pbl_test_assert_eq(first_action_handle_touch_fake.call_count, 1);
+  pbl_test_assert_eq(light_enable_interaction_fake.call_count, 1);
 }

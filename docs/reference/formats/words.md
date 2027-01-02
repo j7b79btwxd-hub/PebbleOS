@@ -42,7 +42,7 @@ The watch uses this table, so the firmware needs no accent rules of its own. A-Z
 
 ## Words
 
-Sorted by T9 digits of the plain letters (as text, so `383` is before `3837`), then frequency from high to low, then UTF-8 bytes. A word's number is its place in this order, from 0.
+Sorted by the phone keypad digits of the plain letters (as text, so `383` is before `3837`), then frequency from high to low, then UTF-8 bytes. A word's number is its place in this order, from 0.
 
 Each word is:
 

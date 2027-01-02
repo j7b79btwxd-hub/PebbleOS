@@ -6,7 +6,7 @@
 #include <pbl_test.h>
 
 static RaiseState s_state;
-static const RaiseLimits s_limits = {.tilt_min = 208, .side_max = 500};
+static const RaiseLimits s_limits = {.tilt_min = 208, .side_max = 500, .max_hold_reads = 4};
 
 static RaiseResult prv_read_all(int16_t x, int16_t y, int16_t z, int *reads) {
   RaiseResult result = RaiseWaiting;
@@ -83,6 +83,18 @@ PBL_TEST(raise, hold_ends_when_lowered) {
   pbl_test_assert(!raise_hold(&s_state, &s_limits, -1000, 0, 0));
   // It can be raised again
   pbl_test_assert_eq(prv_read_all(0, -500, -860, &reads), RaiseSeen);
+}
+
+PBL_TEST(raise, hold_ends_after_its_longest_time) {
+  int reads;
+  s_state = (RaiseState){0};
+  pbl_test_assert_eq(prv_read_all(0, -500, -860, &reads), RaiseSeen);
+  for (int i = 1; i < s_limits.max_hold_reads; i++) {
+    pbl_test_assert(raise_hold(&s_state, &s_limits, 0, -500, -860));
+  }
+  pbl_test_assert(!raise_hold(&s_state, &s_limits, 0, -500, -860));
+  // Not lowered
+  pbl_test_assert(s_state.in_view);
 }
 
 PBL_TEST(raise, limits_can_be_changed) {

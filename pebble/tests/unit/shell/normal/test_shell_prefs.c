@@ -544,6 +544,35 @@ PBL_TEST(shell_prefs, smooth_brightness) {
   pbl_test_assert(!backlight_is_smooth());
 }
 
+PBL_TEST(shell_prefs, update_reminder) {
+  pbl_test_assert(shell_prefs_get_update_reminder());
+  shell_prefs_set_update_reminder(false);
+  pbl_test_assert(!shell_prefs_get_update_reminder());
+
+  pbl_test_assert_eq(shell_prefs_get_update_reminder_plan().firmware, 0);
+  shell_prefs_set_update_reminder_plan(&(UpdateReminderPlan){.firmware = 1, .next = 2, .count = 1});
+  const UpdateReminderPlan plan = shell_prefs_get_update_reminder_plan();
+  pbl_test_assert_eq(plan.firmware, 1);
+  pbl_test_assert_eq(plan.next, 2);
+  pbl_test_assert_eq(plan.count, 1);
+}
+
+PBL_TEST(shell_prefs, status_ring) {
+  pbl_test_assert(shell_prefs_get_status_ring());
+  shell_prefs_set_status_ring(false);
+  pbl_test_assert(!shell_prefs_get_status_ring());
+}
+
+PBL_TEST(shell_prefs, ring_glow) {
+  pbl_test_assert(shell_prefs_get_ring_glow_asleep());
+  pbl_test_assert(shell_prefs_get_ring_glow_full());
+  shell_prefs_set_ring_glow_asleep(false);
+  pbl_test_assert(!shell_prefs_get_ring_glow_asleep());
+  pbl_test_assert(shell_prefs_get_ring_glow_full());
+  shell_prefs_set_ring_glow_full(false);
+  pbl_test_assert(!shell_prefs_get_ring_glow_full());
+}
+
 PBL_TEST(shell_prefs, idle_watchface_s) {
   pbl_test_assert_eq(shell_prefs_get_idle_watchface_s(), IDLE_WATCHFACE_S_DEFAULT);
   static const uint8_t s_valid[] = {1, 2, 5, 10, 15, 20, 30};
@@ -606,6 +635,26 @@ PBL_TEST(shell_prefs, simple_flags) {
   pbl_test_assert(shell_prefs_get_keyboard_words());
   shell_prefs_set_keyboard_words(false);
   pbl_test_assert(!shell_prefs_get_keyboard_words());
+
+  pbl_test_assert(shell_prefs_get_keyboard_corrects());
+  shell_prefs_set_keyboard_corrects(false);
+  pbl_test_assert(!shell_prefs_get_keyboard_corrects());
+
+  pbl_test_assert(shell_prefs_get_keyboard_swipe());
+  shell_prefs_set_keyboard_swipe(false);
+  pbl_test_assert(!shell_prefs_get_keyboard_swipe());
+
+  pbl_test_assert_eq(shell_prefs_get_keyboard_offset(), KeyboardOffsetBitHigher);
+  shell_prefs_set_keyboard_offset(KeyboardOffsetLotLower);
+  pbl_test_assert_eq(shell_prefs_get_keyboard_offset(), KeyboardOffsetLotLower);
+
+  pbl_test_assert_eq(shell_prefs_get_first_action(), FirstActionVibrate);
+  shell_prefs_set_first_action(FirstActionInteract);
+  pbl_test_assert_eq(shell_prefs_get_first_action(), FirstActionInteract);
+
+  pbl_test_assert(shell_prefs_get_keyboard_info());
+  shell_prefs_set_keyboard_info(false);
+  pbl_test_assert(!shell_prefs_get_keyboard_info());
 
   pbl_test_assert(shell_prefs_get_keyboard_in_apps());
   shell_prefs_set_keyboard_in_apps(false);

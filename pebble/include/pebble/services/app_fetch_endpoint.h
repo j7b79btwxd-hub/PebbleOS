@@ -46,6 +46,8 @@ typedef enum {
   AppFetchResultUserCancelled,
   /** The app's JavaScript is incompatible. */
   AppFetchResultIncompatibleJSFailure,
+  /** The transfer failed, with too little space left on the watch for a large app. */
+  AppFetchResultNoSpace,
 } AppFetchResult;
 
 /** @brief Result of the last app fetch. */

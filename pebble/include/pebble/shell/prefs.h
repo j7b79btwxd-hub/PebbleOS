@@ -141,6 +141,45 @@ bool shell_prefs_is_keyboard_layout_chosen(void);
 bool shell_prefs_get_keyboard_words(void);
 void shell_prefs_set_keyboard_words(bool enabled);
 
+//! Replace words that were probably mistyped, on the layouts with a key for each letter
+bool shell_prefs_get_keyboard_corrects(void);
+void shell_prefs_set_keyboard_corrects(bool enabled);
+
+//! Write words by sliding over their letters, on the same layouts
+bool shell_prefs_get_keyboard_swipe(void);
+void shell_prefs_set_keyboard_swipe(bool enabled);
+
+//! How far from the finger the keyboard takes a touch. The values are saved, so they can't change.
+typedef enum KeyboardOffset {
+  KeyboardOffsetLotHigher = 0,
+  KeyboardOffsetHigher,
+  KeyboardOffsetBitHigher,
+  KeyboardOffsetNone,
+  KeyboardOffsetBitLower,
+  KeyboardOffsetLower,
+  KeyboardOffsetLotLower,
+  KeyboardOffsetCount,
+} KeyboardOffset;
+
+KeyboardOffset shell_prefs_get_keyboard_offset(void);
+void shell_prefs_set_keyboard_offset(KeyboardOffset offset);
+
+//! What a button or touch does while the watch is asleep. The values are saved, so they can't
+//! change.
+typedef enum FirstAction {
+  FirstActionInteract = 0, //!< wakes the watch and does what it always does
+  FirstActionWake,         //!< only wakes the watch
+  FirstActionVibrate,      //!< the same, with a vibration
+  FirstActionCount,
+} FirstAction;
+
+FirstAction shell_prefs_get_first_action(void);
+void shell_prefs_set_first_action(FirstAction action);
+
+//! Explain in a box what a key of the keyboard did, or why it did nothing
+bool shell_prefs_get_keyboard_info(void);
+void shell_prefs_set_keyboard_info(bool enabled);
+
 //! Offer the keyboard when an app asks for dictation
 bool shell_prefs_get_keyboard_in_apps(void);
 void shell_prefs_set_keyboard_in_apps(bool enabled);
@@ -180,6 +219,32 @@ void shell_prefs_set_auto_lock_mins(uint8_t mins);
 //! Whether a flick of the wrist closes a notification and silences a call
 bool shell_prefs_get_wrist_flick(void);
 void shell_prefs_set_wrist_flick(bool enabled);
+
+//! Whether a popup suggests to look for a new firmware from time to time
+bool shell_prefs_get_update_reminder(void);
+void shell_prefs_set_update_reminder(bool enabled);
+
+typedef struct {
+  uint32_t firmware;  //!< Timestamp of the firmware that the plan is for
+  uint32_t installed; //!< When it ran first, in seconds since 1970
+  uint32_t next;      //!< Time of the next reminder, in seconds since 1970
+  uint32_t count;     //!< Reminders so far, up to those that come faster
+} UpdateReminderPlan;
+
+UpdateReminderPlan shell_prefs_get_update_reminder_plan(void);
+void shell_prefs_set_update_reminder_plan(const UpdateReminderPlan *plan);
+
+//! Whether a colored ring around the display shows the state of the watch
+bool shell_prefs_get_status_ring(void);
+void shell_prefs_set_status_ring(bool enabled);
+
+//! Whether the ring glows while the watch is asleep
+bool shell_prefs_get_ring_glow_asleep(void);
+void shell_prefs_set_ring_glow_asleep(bool enabled);
+
+//! Whether the ring glows while the watch is full on the charger
+bool shell_prefs_get_ring_glow_full(void);
+void shell_prefs_set_ring_glow_full(bool enabled);
 
 //! Seconds between refreshes of a watchface with seconds while the watch is probably not looked at,
 //! 1 to never slow down. Divides a minute, so that minutes change on time.

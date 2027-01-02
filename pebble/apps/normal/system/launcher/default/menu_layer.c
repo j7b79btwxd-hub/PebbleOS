@@ -291,11 +291,22 @@ static void prv_draw_hold(Layer *layer, GContext *ctx) {
   }
 }
 
+static GColor prv_get_pin_color(const LauncherMenuLayer *launcher_menu_layer, bool is_highlighted) {
+  const GColor highlight =
+      launcher_menu_layer->menu_layer.highlight_colors[MenuLayerColorBackground];
+  // White does not show on yellow, green and cyan
+  if (is_highlighted) {
+    return (highlight.g == 3) ? GColorDarkGray : GColorWhite;
+  }
+  return system_theme_is_dark_mode() ? GColorLightGray : GColorDarkGray;
+}
+
 static void prv_draw_app(LauncherMenuLayer *launcher_menu_layer, GContext *ctx, const GRect *cell,
-                         bool is_highlighted, int16_t inset, AppMenuNode *node) {
+                         bool is_highlighted, int16_t inset, bool is_kept, AppMenuNode *node) {
   if (node) {
-    launcher_app_glance_service_draw_glance_for_app_node(&launcher_menu_layer->glance_service, ctx,
-                                                         cell, is_highlighted, inset, node);
+    launcher_app_glance_service_draw_glance_for_app_node(
+        &launcher_menu_layer->glance_service, ctx, cell, is_highlighted, inset,
+        is_kept ? prv_get_pin_color(launcher_menu_layer, is_highlighted) : GColorClear, node);
   }
 }
 
@@ -310,7 +321,7 @@ static void prv_draw_content(LauncherMenuLayer *launcher_menu_layer, GContext *c
   ctx->draw_state.drawing_box.origin.x += x;
   switch (row->kind) {
     case LauncherRowApp:
-      prv_draw_app(launcher_menu_layer, ctx, cell, is_highlighted, inset,
+      prv_draw_app(launcher_menu_layer, ctx, cell, is_highlighted, inset, row->kept,
                    prv_get_node(launcher_menu_layer->data_source, row));
       break;
     case LauncherRowFolder:
@@ -378,7 +389,7 @@ static void prv_menu_layer_draw_row(GContext *ctx, const Layer *cell_layer, Menu
                        page_x + (launcher_menu_layer->page_is_next ? w : -w));
     }
   } else {
-    prv_draw_app(launcher_menu_layer, ctx, cell_layer_bounds, is_highlighted, inset,
+    prv_draw_app(launcher_menu_layer, ctx, cell_layer_bounds, is_highlighted, inset, false,
                  prv_node_for_row(launcher_menu_layer, cell_index->row));
   }
 

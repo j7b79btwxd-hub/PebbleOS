@@ -100,11 +100,17 @@ msgstr "Tipo di tastiera"
 msgid "Suggestions"
 msgstr "Suggerimenti"
 
+msgid "Autocorrection"
+msgstr "Correzione auto"
+
+msgid "Swipe"
+msgstr "Scorrimento"
+
 msgid "Missing words"
 msgstr "Parole mancanti"
 
-msgid "T9 (missing words)"
-msgstr "T9 (parole mancanti)"
+msgid "Grid 9 (missing words)"
+msgstr "Grid 9 (parole mancanti)"
 
 msgid "Phone needed"
 msgstr "Serve il telefono"
@@ -285,6 +291,12 @@ msgstr "Metti in cartella"
 msgid "Remove from folder"
 msgstr "Togli da cartella"
 
+msgid "Keep app installed"
+msgstr "Mantieni app"
+
+msgid "Native app"
+msgstr "Nativa"
+
 msgid "New folder"
 msgstr "Nuova cartella"
 
@@ -343,8 +355,14 @@ msgstr "Alza polso"
 msgid "Shake"
 msgstr "Scuotimento"
 
-msgid "Light timeout"
+msgid "Light stays on"
 msgstr "Durata luce"
+
+msgid "After a press"
+msgstr "Dopo un tocco"
+
+msgid "Wrist up"
+msgstr "Polso alzato"
 
 msgid "Dark mode"
 msgstr "Tema scuro"
@@ -462,6 +480,18 @@ msgstr "Ritmo a riposo"
 msgid "Idle Watchface Refresh"
 msgstr "Quadrante a riposo"
 
+#. Settings item: a colored line around the screen shows if the watch charges, is asleep, etc.
+msgid "Status Ring"
+msgstr "Anello di stato"
+
+#. Settings item: the line around the screen glows while the watch is asleep
+msgid "Ring Glow When Asleep"
+msgstr "Alone a riposo"
+
+#. Settings item: the line around the screen glows while the watch is full on the charger
+msgid "Ring Glow When Full"
+msgstr "Alone a carica completa"
+
 #. Settings item: a quick turn of the wrist closes a notification or silences a call
 msgid "Flick to Dismiss"
 msgstr "Chiudi con gesto"
@@ -473,12 +503,70 @@ msgstr "Schermata mattutina"
 msgid "Finer Brightness"
 msgstr "Luminosità fine"
 
+#. Settings item: a page with all the colors that the screen can show
+msgid "Color Grid"
+msgstr "Griglia dei colori"
+
 msgid "Low Brightness"
 msgstr "Luminosità bassa"
 
 #. Settings item: the backlight fades between two levels, instead of changing at once
 msgid "Smooth Brightness"
 msgstr "Luminosità graduale"
+
+msgid "First Action When Asleep"
+msgstr "Prima azione a riposo"
+
+msgid "First Action"
+msgstr "Prima azione"
+
+msgid "Wake and Interact"
+msgstr "Riattiva e agisci"
+
+msgid "Wake Only"
+msgstr "Solo riattiva"
+
+msgid "Wake and Vibrate"
+msgstr "Riattiva e vibra"
+
+msgid "Keyboard Vertical Offset"
+msgstr "Spostamento tastiera"
+
+msgid "Keyboard Info Box"
+msgstr "Avvisi tastiera"
+
+msgid "Review message"
+msgstr "Rivedi messaggio"
+
+msgid "Back to first option"
+msgstr "Prima opzione"
+
+msgid "No correction available"
+msgstr "Nessuna correzione"
+
+msgid "Vertical Offset"
+msgstr "Spostamento"
+
+msgid "A Lot Higher"
+msgstr "Molto più in alto"
+
+msgid "Higher"
+msgstr "Più in alto"
+
+msgid "A Bit Higher"
+msgstr "Un po' più in alto"
+
+msgid "No Offset"
+msgstr "Nessuno"
+
+msgid "A Bit Lower"
+msgstr "Un po' più in basso"
+
+msgid "Lower"
+msgstr "Più in basso"
+
+msgid "A Lot Lower"
+msgstr "Molto più in basso"
 
 msgid "Touch Test"
 msgstr "Test tocco"
@@ -636,6 +724,74 @@ msgstr "A riposo"
 msgid "after %u.%u s"
 msgstr "dopo %u,%u s"
 
+msgid "Swipe Up"
+msgstr "Scorri su"
+
+msgid "Swipe Down"
+msgstr "Scorri giù"
+
+msgid "Swipe Left"
+msgstr "Scorri a sinistra"
+
+msgid "Swipe Right"
+msgstr "Scorri a destra"
+
+msgid "Tap"
+msgstr "Tocco"
+
+msgid "Double Tap"
+msgstr "Doppio tocco"
+
+msgid "Long Press"
+msgstr "Tocco lungo"
+
+msgid "Palm"
+msgstr "Palmo"
+
+msgid "No gesture"
+msgstr "Nessun gesto"
+
+#, c-format
+msgid "Fingers: %u"
+msgstr "Dita: %u"
+
+#, c-format
+msgid "Most seen: %u"
+msgstr "Massimo visto: %u"
+
+msgid "Chip"
+msgstr "Chip"
+
+msgid "Firmware"
+msgstr "Firmware"
+
+#. Number of the project that the maker of the touch chip gave to this watch
+msgid "Project"
+msgstr "Progetto"
+
+#. Which gestures the touch chip looks for
+msgid "Gestures"
+msgstr "Gesti"
+
+#. When the touch chip calls the watch
+msgid "Interrupts"
+msgstr "Interrupt"
+
+msgid "Not available"
+msgstr "Non disponibile"
+
+msgid "Touch the screen"
+msgstr "Tocca lo schermo"
+
+#. Button hint: Down forgets what the touch test has seen
+msgid "Down: clear"
+msgstr "Giù: cancella"
+
+#. Button hint: Select shows the next page, followed by the number of this page
+#, c-format
+msgid "Select: next (%u/%u)"
+msgstr "Select: avanti (%u/%u)"
+
 #. In place of the picture of a watchface
 msgid "No preview"
 msgstr "Nessuna anteprima"
@@ -689,3 +845,32 @@ msgstr "App"
 
 msgid "Volume"
 msgstr "Volume"
+
+msgid "Not enough space"
+msgstr "Spazio insufficiente"
+
+#. Title above the settings on how the watch wakes up and reacts to the wrist
+msgid "Wake and Gestures"
+msgstr "Risveglio e gesti"
+
+#. Settings item: a popup suggests to look for a new firmware every one or two weeks
+msgid "Update Reminder"
+msgstr "Promemoria aggiornamenti"
+
+#. Above a QR code. The number is 2 or more.
+#, c-format
+msgid "This firmware was installed %d weeks ago and might have been updated"
+msgstr "Questo firmware è stato installato %d settimane fa e potrebbe essere stato aggiornato"
+
+#. Above a QR code. The number is 7 or more.
+#, c-format
+msgid "This firmware was installed %d days ago and might have been updated"
+msgstr "Questo firmware è stato installato %d giorni fa e potrebbe essere stato aggiornato"
+
+#. Under a QR code that opens a post about the firmware
+msgid "Details on Reddit"
+msgstr "Dettagli su Reddit"
+
+#. Title above the screens that test the hardware
+msgid "Tests"
+msgstr "Test"

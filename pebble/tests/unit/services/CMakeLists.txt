@@ -92,6 +92,7 @@ pebble_unit_test(test_words
     subsys/fs/pfs/pfs_fs.c
     tests/unit/support/fakes/fake_pfs.c
     drivers/flash/crc.c
+    lib/util/math.c
     tests/unit/support/fakes/fake_spi_flash.c
     tests/unit/support/fakes/fake_rtc.c
     pebble/tests/unit/support/fakes/fake_tz_storage.c
@@ -604,11 +605,21 @@ pebble_unit_test(test_edge_swipe
   DEFINES CONFIG_TOUCH_EDGE_SWIPES
 )
 
+pebble_unit_test(test_awake
+  SOURCES
+    pebble/apps/common/services/awake/service.c
+    pebble/tests/unit/support/fakes/fake_wire.c
+    tests/unit/support/fakes/fake_rtc.c
+    pebble/tests/unit/support/fakes/fake_tz_storage.c
+  DEFINES CONFIG_SERVICE_AWAKE
+)
+
 pebble_unit_test(test_touch_session
   SOURCES
     pebble/apps/common/services/touch/touch_session.c
     tests/unit/support/fakes/fake_rtc.c
     pebble/tests/unit/support/fakes/fake_tz_storage.c
+  DEFINES CONFIG_SERVICE_AWAKE
 )
 
 pebble_unit_test(test_hrm_manager
@@ -936,5 +947,12 @@ pebble_unit_test(test_launch_history
   MODULES graphics png pfs rand
   SOURCES
     pebble/apps/common/process_management/launch_history.c
+    tests/unit/support/fakes/fake_pfs.c
+)
+
+pebble_unit_test(test_kept_apps
+  MODULES graphics png pfs rand
+  SOURCES
+    pebble/apps/common/process_management/kept_apps.c
     tests/unit/support/fakes/fake_pfs.c
 )

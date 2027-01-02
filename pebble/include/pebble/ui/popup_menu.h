@@ -24,9 +24,12 @@ typedef struct PopupMenuConfig {
   const char *(*get_label)(uint16_t index, void *context);
   //! Optional. @return True if the label is a name, e.g. from the user, which is not translated
   bool (*is_name)(uint16_t index, void *context);
+  //! Optional. @return A bit for each character of the label to mark in yellow, from the lowest
+  uint32_t (*get_marks)(uint16_t index, void *context);
   //! The title is a name too
   bool title_is_name;
-  //! Optional. @return The value of an item that is a setting, shown next to its label
+  //! Optional. @return The value of an item that is a setting, shown next to its label,
+  //! or under it if it does not fit there
   const char *(*get_value)(uint16_t index, void *context);
   //! Optional. @return The title of the group that starts with an item, "" for only a line, or NULL
   const char *(*get_header)(uint16_t index, void *context);
@@ -56,6 +59,13 @@ typedef struct PopupMenuConfig {
   //! theme's
   GColor (*get_accent)(uint16_t index, void *context);
 } PopupMenuConfig;
+
+//! Draw characters of a text again on yellow, where it was drawn from the left.
+//! @param marks A bit for each character, from the lowest
+//! @param background What the text is on, which the yellow has to differ from
+//! @param top Of the yellow, from the top of the text
+void popup_menu_draw_marks(GContext *ctx, const char *text, GFont font, GPoint origin,
+                           uint32_t marks, GColor background, int16_t top, int16_t height);
 
 //! @param title Name of what the menu is for. Copied.
 //! @param icon Its icon, taken by the popup. May be NULL.
