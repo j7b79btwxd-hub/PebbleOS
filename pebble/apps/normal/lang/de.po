@@ -294,6 +294,9 @@ msgstr "Aus Ordner nehmen"
 msgid "Keep app installed"
 msgstr "App behalten"
 
+msgid "Native app"
+msgstr "Integriert"
+
 msgid "New folder"
 msgstr "Neuer Ordner"
 
@@ -506,6 +509,18 @@ msgstr "Wecken und vibrieren"
 
 msgid "Keyboard Vertical Offset"
 msgstr "Tastatur-Versatz"
+
+msgid "Keyboard Info Box"
+msgstr "Tastatur-Hinweise"
+
+msgid "Review message"
+msgstr "Nachricht prüfen"
+
+msgid "Back to first option"
+msgstr "Wieder erstes Wort"
+
+msgid "No correction available"
+msgstr "Keine Korrektur"
 
 msgid "Vertical Offset"
 msgstr "Vertikaler Versatz"

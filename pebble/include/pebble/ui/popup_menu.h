@@ -28,7 +28,8 @@ typedef struct PopupMenuConfig {
   uint32_t (*get_marks)(uint16_t index, void *context);
   //! The title is a name too
   bool title_is_name;
-  //! Optional. @return The value of an item that is a setting, shown next to its label
+  //! Optional. @return The value of an item that is a setting, shown next to its label,
+  //! or under it if it does not fit there
   const char *(*get_value)(uint16_t index, void *context);
   //! Optional. @return The title of the group that starts with an item, "" for only a line, or NULL
   const char *(*get_header)(uint16_t index, void *context);

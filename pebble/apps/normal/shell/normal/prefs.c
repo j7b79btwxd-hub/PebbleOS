@@ -443,6 +443,8 @@ static bool s_keyboard_swipe = true;
 static uint8_t s_keyboard_offset = KeyboardOffsetBitHigher;
 #define PREF_KEY_FIRST_ACTION "firstAction"
 static uint8_t s_first_action = FirstActionInteract;
+#define PREF_KEY_KEYBOARD_INFO "keyboardInfo"
+static bool s_keyboard_info = true;
 #define PREF_KEY_KEYBOARD_IN_APPS "keyboardInApps"
 static bool s_keyboard_in_apps = true;
 #define PREF_KEY_RECENT_APPS_COUNT "recentAppsCount"
@@ -1284,6 +1286,11 @@ static bool prv_set_s_first_action(uint8_t *action) {
   const bool valid = (*action < FirstActionCount);
   s_first_action = valid ? *action : FirstActionInteract;
   return valid;
+}
+
+static bool prv_set_s_keyboard_info(bool *enabled) {
+  s_keyboard_info = *enabled;
+  return true;
 }
 
 static bool prv_set_s_keyboard_in_apps(bool *enabled) {
@@ -3066,6 +3073,14 @@ FirstAction shell_prefs_get_first_action(void) {
 void shell_prefs_set_first_action(FirstAction action) {
   const uint8_t value = (uint8_t)action;
   prv_pref_set(PREF_KEY_FIRST_ACTION, &value, sizeof(value));
+}
+
+bool shell_prefs_get_keyboard_info(void) {
+  return s_keyboard_info;
+}
+
+void shell_prefs_set_keyboard_info(bool enabled) {
+  prv_pref_set(PREF_KEY_KEYBOARD_INFO, &enabled, sizeof(enabled));
 }
 
 bool shell_prefs_get_keyboard_in_apps(void) {
