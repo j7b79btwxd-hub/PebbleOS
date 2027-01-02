@@ -57,7 +57,7 @@ One u32 per block: where the block starts, counted from the start of the words.
 
 ## Shortcuts
 
-Rows of P word numbers (u16), the most frequent first. Empty places are `0xFFFF`.
+Rows of P word numbers (u16), the best first, see [Ranking](#ranking). Empty places are `0xFFFF`.
 
 1. Digit rows: starts of 1 digit (8 rows, 2 to 9), then 2 digits (64), up to D digits.
 2. Letter rows: starts of 1 letter (26 rows), then 2 letters (676), up to L letters.
@@ -70,6 +70,17 @@ Row of `38`: 8 + (3 - 2) × 8 + (8 - 2) = 22.
 2. Longer: convert it to digits. Find the first block whose first word is not before these digits, by halves. Start one block earlier and read until the digits no longer match.
 3. Letters typed: keep only the words whose plain letters start with them.
 4. Automatic accents: if exactly one word has the same plain letters as what was typed, use it. If there are several, only suggest.
+
+## Ranking
+
+Highest score first, then lowest word number. The score is the frequency, plus for a complete word
+(as many digits as typed):
+
+- 1 or 2 typed: 40, except for words of several characters all in capitals, like `CB`. `22` gives `ça`
+  before `cas`, and a rare short word does not push out the useful ones.
+- 3 or more typed: 256, so complete words always come first.
+
+The shortcuts are already in this order. The watch only needs the rule for longer searches.
 
 ## Inside a language pack (.pbl)
 

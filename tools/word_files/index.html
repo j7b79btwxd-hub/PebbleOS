@@ -40,17 +40,23 @@ summary{font-weight:700;font-size:18px;cursor:pointer;min-height:44px;display:fl
 aside{position:sticky;top:20px}
 .watch{background:#2a2422;border-radius:44px;padding:20px;box-shadow:inset 0 0 0 3px #4a403c}
 .lcd{background:#fff;color:#000;border-radius:16px;padding:12px;color-scheme:light}
-.lcd input:not([type=checkbox]):not([type=file]){background:#fff;color:#000;border:0;border-bottom:3px solid #000;border-radius:0;font-size:24px;font-weight:700;padding:2px 4px;margin:0}
-#sug{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start;height:112px;overflow:auto;margin:10px 0;padding:0;list-style:none}
-#sug li{background:#eee;border-radius:8px;padding:3px 9px;height:32px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#sug li:first-child{background:var(--hot);font-weight:700}
-.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.keys button{flex-direction:column;padding:2px;min-height:48px;line-height:1.1;background:#000;color:#fff;border:0;border-radius:10px;font-size:19px}.keys span{font-size:13px;font-weight:500}
+#text{min-height:76px;max-height:104px;overflow:auto;font-size:21px;line-height:1.25;font-weight:600;border-bottom:3px solid #000;padding:2px 4px 6px;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text}
+#text u{text-decoration-color:var(--hot);text-decoration-thickness:3px;text-underline-offset:3px}#text i{font-style:normal;color:#767676}#text b{border-right:2px solid var(--hot);margin-left:1px}
+#text button{all:unset;cursor:pointer}#text button:focus-visible{outline:3px solid var(--hot)}#text sup{color:#c43100;font-size:13px;font-weight:800;margin-left:3px;line-height:1}
+#list,.keys{margin-top:8px}#list{height:199px;overflow-y:auto;display:grid;gap:4px;align-content:start}#list button{justify-content:flex-start;background:#eee;color:#000;border:0;border-radius:9px;padding:4px 14px;font-weight:500;font-size:18px}#list [aria-pressed=true]{background:var(--hot);font-weight:700}
+[hidden]{display:none!important}
+#sug{display:flex;gap:6px;height:44px;overflow-x:auto;margin:8px 0;scrollbar-width:none}
+#sug button{flex:none;background:#eee;color:#000;border:0;border-radius:8px;padding:4px 12px;min-height:44px;font-weight:500}#sug [aria-pressed=true]{background:var(--hot);font-weight:700}
+.keys{display:grid;gap:5px}.keys div{display:flex;gap:4px;justify-content:center}
+.keys button{flex:1 1 0;flex-direction:column;padding:2px 0;min-height:46px;line-height:1.1;background:#000;color:#fff;border:0;border-radius:9px;font-size:18px}.keys .l{max-width:38px}.keys span{font-size:13px;font-weight:500}.keys .w{flex-grow:2;font-size:16px}.keys .f{background:#444;font-size:16px}
 .lcd :focus-visible{outline-color:var(--hot)}
-aside .hint{margin:10px 4px 0;min-height:42px}
+
+.test{border-top:1px solid var(--line)}.test .in{display:grid;grid-template-columns:360px minmax(0,1fr);gap:48px;align-items:center}.test .pre{margin:0 0 14px}
+.test dl{grid-template-columns:auto minmax(0,1fr);gap:10px 18px}.test dt{color:inherit;font-weight:700}.test dd{text-align:left}#trace{min-height:72px;font-size:16px;margin:0}
 dl{display:grid;grid-template-columns:1fr auto;gap:4px 16px;margin:14px 0}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}dt{color:var(--soft)}
 .big{font-size:30px;font-weight:800;line-height:1.1}
 footer{color:var(--soft);font-size:14px;border-top:1px solid var(--line)}a{color:inherit}
-@media(max-width:820px){main .in{grid-template-columns:minmax(0,1fr);gap:8px}aside{position:static;max-width:360px;width:100%;margin:auto}}
+@media(max-width:820px){main .in{grid-template-columns:minmax(0,1fr);gap:8px}aside{position:static}.test .in{grid-template-columns:minmax(0,1fr);gap:24px}.watch{max-width:360px;margin:auto}}
 @media(max-width:420px){.two{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
@@ -94,13 +100,21 @@ footer{color:var(--soft);font-size:14px;border-top:1px solid var(--line)}a{color
 <button type="button" id="reset" style="margin-top:12px">Reset the settings</button></section>
 </form>
 
-<aside><section><h2>Try it</h2><div class="watch"><div class="lcd">
-<input id="try" aria-label="Type digits or letters" placeholder="383 or ete" autocapitalize="off" autocorrect="off" spellcheck="false">
-<ul id="sug" aria-live="polite"></ul><div class="keys" id="keys"></div></div></div>
-<p class="hint" id="trace">The suggestions are read from the generated file, the way the watch would.</p></section>
-<section><div class="big" id="size">No file yet</div><dl id="stats"></dl>
+<aside><section><div class="big" id="size">No file yet</div><p class="hint" id="share" style="margin:4px 0 0;min-height:0"></p><dl id="stats"></dl>
 <button type="button" class="hot" id="save" disabled style="width:100%">Download the file</button><p id="msg" class="hint"></p></section></aside>
 </div></main>
+<section class="band test" style="margin:0"><div class="in">
+<div><h2>Typing test</h2><div class="pre" id="layouts"></div>
+<div class="watch"><div class="lcd"><div id="text" tabindex="0" role="textbox" aria-multiline="true" aria-label="Typing test"></div>
+<div id="sug" role="group" aria-label="Suggestions"></div><div id="list" role="group" aria-label="Possible words" hidden></div><div class="keys" id="keys"></div></div></div></div>
+<div><p id="trace" role="status"></p>
+<dl><dt>Space</dt><dd>Writes the word you see. With letters, it writes the orange one, which adds the accents.</dd>
+<dt>Next</dt><dd>Moves to the next suggestion.</dd>
+<dt>Tap the word</dt><dd>On T9, the small number counts the possible words. Tapping the word lists them, the most likely first. If there is only one, the tap writes it.</dd>
+<dt>Punctuation</dt><dd>Ends the word too. On T9, press 1 again for the next sign.</dd>
+<dt>Delete</dt><dd>Right after a space, goes back into the word. If accents were added, it brings back what you typed.</dd></dl>
+<p class="hint">Suggestions are read from the generated file, the way the watch would. You can also click the text and use your own keyboard, with the right arrow for Next.</p>
+<button type="button" id="clear" style="margin-top:12px">Clear the text</button></div></div></section>
 <footer class="band"><div class="in">Lists come from <a href="https://github.com/wasi-master/wmkeyboard-data">wmkeyboard-data</a>. The Android lists are © The Android Open Source Project, Apache License 2.0. Keep that credit if you share a file made from them.</div></footer>
 
 <script id="core">
@@ -219,6 +233,13 @@ const Core = (() => {
     return c;
   }
 
+  // Complete words first. After 1 or 2 keys they only get a bonus, and acronyms none, to keep room for longer words.
+  function score(w, typed) {
+    if (w.key.length !== typed) return w.freq;
+    if (typed > 2) return w.freq + 256;
+    return w.freq + (w.word.length > 1 && w.word === w.word.toUpperCase() ? 0 : 40);
+  }
+
   const align = n => (n + 3) & ~3;
   const levels = (base, depth) => { let n = 0; for (let d = 1, p = base; d <= depth; d++, p *= base) n += p; return n; };
   // Row of a start in its shortcut table: shorter starts first, then in order
@@ -246,14 +267,14 @@ const Core = (() => {
       prev = w.bytes; maxBytes = Math.max(maxBytes, w.bytes.length); maxKey = Math.max(maxKey, w.key.length);
     });
 
-    const nd = levels(8, o.dDepth), nl = levels(26, o.lDepth), cuts = new Uint16Array((nd + nl) * o.per).fill(EMPTY), fill = new Uint8Array(nd + nl);
-    const order = words.map((_, i) => i).sort((a, b) => words[b].freq - words[a].freq || a - b);
-    const put = (r, i) => { if (fill[r] < o.per) cuts[r * o.per + fill[r]++] = i; };
-    for (const i of order) {
-      const w = words[i], dc = digitCodes(w.key.slice(0, o.dDepth)), lc = letterCodes(w.letters.slice(0, o.lDepth));
-      for (let d = 1; d <= dc.length; d++) put(row(dc.slice(0, d), 8), i);
-      for (let d = 1; d <= lc.length; d++) put(nd + row(lc.slice(0, d), 26), i);
-    }
+    const nd = levels(8, o.dDepth), nl = levels(26, o.lDepth), cuts = new Uint16Array((nd + nl) * o.per).fill(EMPTY);
+    const rows = Array.from({length: nd + nl}, () => []);
+    words.forEach((w, i) => {
+      const dc = digitCodes(w.key.slice(0, o.dDepth)), lc = letterCodes(w.letters.slice(0, o.lDepth));
+      for (let d = 1; d <= dc.length; d++) rows[row(dc.slice(0, d), 8)].push([score(w, d), i]);
+      for (let d = 1; d <= lc.length; d++) rows[nd + row(lc.slice(0, d), 26)].push([score(w, d), i]);
+    });
+    rows.forEach((list, r) => list.sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, o.per).forEach((x, i) => { cuts[r * o.per + i] = x[1]; }));
 
     const charsAt = HEADER, indexAt = charsAt + table.length * 4, cutsAt = indexAt + index.length * 4,
       wordsAt = align(cutsAt + cuts.length * 2), size = align(wordsAt + data.length);
@@ -312,8 +333,9 @@ const Core = (() => {
       while (lo < hi) { const mid = (lo + hi) >> 1; if (this.from(mid, 1).next().value.key < key) lo = mid + 1; else hi = mid; }
       for (const w of this.from(Math.max(0, lo - 1))) { if (w.key.startsWith(key)) yield w; else if (w.key > key) return; }
     }
+    // Stops early, as a short start can have thousands of words
+    matches(key, max) { let n = 0; for (const _ of this.range(key)) if (++n > max) break; return n; }
     suggest(typed, n = 8) {
-      this.cost = 0;
       const num = /^[2-9]+$/.test(typed), s = num ? typed : fold(clean(typed)) || '';
       if (!s) return {words: [], fix: null};
       const depth = num ? this.dDepth : this.lDepth, hits = w => (num ? w.key : w.letters).startsWith(s);
@@ -323,7 +345,7 @@ const Core = (() => {
         for (let i = 0; i < n; i++) { const id = this.v.getUint16(this.cutsAt + (r * this.per + i) * 2, true); this.cost += 2; if (id !== EMPTY) words.push(this.word(id)); }
       } else {
         for (const w of this.range(num ? s : digits(s))) if (hits(w)) words.push(w);
-        words.sort((a, b) => (b.key.length === s.length) - (a.key.length === s.length) || b.freq - a.freq);
+        words.sort((a, b) => score(b, s.length) - score(a, s.length) || a.id - b.id);
         words = words.slice(0, n);
       }
       if (!num) {
@@ -365,6 +387,7 @@ const Core = (() => {
   const REPO = 'https://raw.githubusercontent.com/wasi-master/wmkeyboard-data/HEAD/data/';
   const LISTS = [['fr','French'],['en_ca','English (Canada)'],['en','English'],['en_gb','English (UK)'],['en_au','English (Australia)'],['hr','Croatian'],['cs','Czech'],['da','Danish'],['nl','Dutch'],['fi','Finnish'],['de','German'],['it','Italian'],['lv','Latvian'],['lt','Lithuanian'],['nb','Norwegian'],['pl','Polish'],['pt_br','Portuguese (Brazil)'],['pt','Portuguese (Portugal)'],['ro','Romanian'],['sl','Slovenian'],['es','Spanish'],['sv','Swedish'],['tr','Turkish']];
   const FIELDS = ['count','minFreq','maxLen','caps','capDup','apos','hyph','add','skip','locale','name','format','block','per','dDepth','lDepth'];
+  const STORAGE = 0x1490000; // "filesystem" partition of Round 2 and Time 2
   const DIRS = {en_ca:'en',en_gb:'en',en_au:'en'};
   let list = null, file = null, reader = null, timer = 0, load = 0;
   const read = f => f.type === 'checkbox' ? f.checked : f.value, write = (f, x) => { if (f.type === 'checkbox') f.checked = x; else f.value = x; };
@@ -375,7 +398,8 @@ const Core = (() => {
 
   $('preset').innerHTML = LISTS.map(([c, n]) => `<option value="${c}">${n}</option>`).join('');
   $('counts').innerHTML = [10000, 20000, 30000, 50000].map(n => `<button type="button" data-n="${n}">${nf.format(n)}</button>`).join('');
-  $('keys').innerHTML = ['', 'abc', 'def', 'ghi', 'jkl', 'mno', 'pqrs', 'tuv', 'wxyz'].map((l, i) => i ? `<button type="button" data-k="${i + 1}">${i + 1}<span>${l}</span></button>` : '<button type="button" data-k="del" aria-label="Delete">⌫</button>').join('');
+  const LAYOUTS = {T9: null, ABC: ['abcdefg', 'hijklmn', 'opqrstu', 'vwxyz'], QWERTY: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'], AZERTY: ['azertyuiop', 'qsdfghjklm', 'wxcvbn']};
+  const SIGNS = [...".,?!'-"];
 
   function options() {
     const o = Object.fromEntries(FIELDS.map(id => [id, read($(id))]));
@@ -404,23 +428,111 @@ const Core = (() => {
       const bytes = o.format === 'pbl' ? Core.pack(words, o) : words;
       file = {bytes, name: `${o.locale}-words-${n}.${o.format}`};
       $('size').textContent = kb(bytes.length);
+      $('share').textContent = `About ${(bytes.length / STORAGE * 100).toFixed(1)}% of the total ${(STORAGE / 1048576).toFixed(1)} MB for apps and files on a Round 2 or Time 2. This page can’t see how much is free on your watch.`;
       const d = picked.dropped, rows = [['Words in the file', n], ['Words', kb(reader.wordsSize)], ['Index', kb(reader.cutsAt - reader.indexAt)], ['Shortcuts', kb(reader.wordsAt - reader.cutsAt)], ['Left out: over the number to keep', d.limit], ['Left out: other characters', d.untypable], ['Left out: too rare', d.rare], ['Left out: too long', d.long], ['Left out: by your choices', d.settings + d.skipped]];
       $('stats').innerHTML = rows.filter(r => r[1]).map(([a, b]) => `<dt>${a}</dt><dd>${typeof b === 'number' ? nf.format(b) : b}</dd>`).join('');
       $('save').disabled = false;
       $('msg').textContent = ['All words were read back from the file and match.', ...picked.notes].join(' ');
     } catch (e) {
-      $('size').textContent = 'No file yet'; $('stats').textContent = ''; $('msg').className = 'err'; $('msg').textContent = e.message;
+      $('size').textContent = 'No file yet'; $('share').textContent = ''; $('stats').textContent = ''; $('msg').className = 'err'; $('msg').textContent = e.message;
     }
-    suggest();
+    sel = 0; listing = false; show();
   }
 
-  function suggest() {
-    const typed = $('try').value.trim();
-    $('sug').textContent = '';
-    if (!reader || !typed) { $('trace').textContent = 'The suggestions are read from the generated file, the way the watch would.'; return; }
-    const {words, fix} = reader.suggest(typed, Math.min(8, reader.per));
-    for (const w of words) { const li = document.createElement('li'); li.textContent = w.word; li.title = 'Frequency ' + w.freq; $('sug').append(li); }
-    $('trace').textContent = (fix ? `“${typed}” becomes “${fix}” automatically. ` : words.length ? '' : 'No word starts like this. ') + `Read ${nf.format(reader.cost)} bytes of the file.`;
+  // Typing test: text is done, cur is the word being typed (digits on T9), sel the chosen suggestion
+  let layout = 'T9', done = '', cur = '', sel = 0, raw = false, last = null, sign = -1, note = '', listing = false;
+  const LISTED = 50, COUNTED = 99;
+  const plain = w => w.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  const upper = w => /(^|[.?!]\s+)$/.test(done) ? w.charAt(0).toUpperCase() + w.slice(1) : w;
+
+  function lookup(typed, n = 8) {
+    if (!reader || !typed) return {words: [], fix: null};
+    if (layout === 'T9' || !/['-]/.test(typed)) { const {words, fix} = reader.suggest(typed, n > 8 ? n : Math.min(8, reader.per)); return {words: words.map(w => w.word), fix}; }
+    // A typed apostrophe or hyphen has to be in the word: l'a is not la
+    const words = reader.suggest(typed, 1000).words.map(w => w.word).filter(w => plain(w).startsWith(plain(typed)));
+    const exact = words.filter(w => plain(w) === plain(typed));
+    if (words.length) return {words: words.slice(0, 8), fix: exact.length === 1 && exact[0] !== typed ? exact[0] : null};
+    // Otherwise only look at what follows it, like l' + été
+    const at = Math.max(typed.lastIndexOf("'"), typed.lastIndexOf('-')) + 1, head = typed.slice(0, at), rest = lookup(typed.slice(at));
+    return {words: rest.words.map(w => head + w), fix: rest.fix && head + rest.fix};
+  }
+
+  // What space can write, the first one by default
+  function choices(n = sel < 8 ? 8 : LISTED) {
+    if (!cur) return [];
+    const {words, fix} = lookup(cur, layout === 'T9' ? n : 8);
+    if (layout === 'T9') return words.length ? words.map(upper) : [cur];
+    return [...new Set((fix && !raw ? [fix, cur] : [cur]).concat(words).map(upper))];
+  }
+
+  function accept(i, end, list = choices()) {
+    if (cur) {
+      const word = list[i], typed = upper(cur);
+      last = {done, cur, sel: i, fixed: layout !== 'T9' && i === 0 && word !== typed};
+      note = last.fixed ? `“${typed}” became “${word}”.${end === ' ' ? ' Delete brings it back.' : ''}` : '';
+      done += word;
+    } else last = null;
+    done += end; cur = ''; sel = 0; raw = false;
+    if (end !== ' ') last = null;
+  }
+
+  function press(k) {
+    const again = k === '1' && sign >= 0;
+    note = ''; listing = false;
+    if (k === 'next') { const n = choices().length; if (n) sel = (sel + 1) % n; }
+    else if (k === 'del') {
+      if (cur) { cur = cur.slice(0, -1); sel = 0; raw = false; }
+      else if (last) { ({done, cur} = last); raw = last.fixed; sel = last.sel; }
+      else done = [...done].slice(0, -1).join('');
+      last = null;
+    }
+    else if (k === ' ') { if (cur || (done && !done.endsWith(' '))) accept(sel, ' '); }
+    else if (k === '1' || (SIGNS.includes(k) && (layout === 'T9' || !/['-]/.test(k)))) {
+      sign = again ? (sign + 1) % SIGNS.length : 0;
+      if (again) done = done.slice(0, -1) + SIGNS[sign];
+      else { if (!cur) done = done.replace(/ $/, ''); accept(sel, k === '1' ? SIGNS[0] : k); }
+    }
+    else { cur += k; sel = 0; raw = false; last = null; }
+    if (k !== '1') sign = -1;
+    show();
+  }
+
+  function show() {
+    if (reader) reader.cost = 0;
+    const list = choices(), t9 = layout === 'T9', text = $('text'), word = list[sel] || '', count = t9 && reader && cur ? reader.matches(cur, COUNTED) : 0;
+    text.textContent = done;
+    if (cur) {
+      // On T9, the letters not typed yet are gray
+      const u = document.createElement('u'), rest = document.createElement('i');
+      let n = 0, at = 0;
+      const shown = t9 || sel ? word : upper(cur);
+      if (t9) for (const ch of shown) { if (n >= cur.length) break; n += (Core.fold(ch) ?? ch).length; at += ch.length; }
+      u.textContent = t9 ? shown.slice(0, at) : shown; rest.textContent = t9 ? shown.slice(at) : '';
+      if (count) {
+        const b = document.createElement('button'), sup = document.createElement('sup');
+        b.type = 'button'; sup.textContent = count > COUNTED ? COUNTED + '+' : count;
+        b.setAttribute('aria-expanded', listing); b.append(u, rest, sup); text.append(b);
+      } else text.append(u, rest);
+    }
+    text.append(document.createElement('b')); text.scrollTop = text.scrollHeight;
+    const fill = (box, words) => { box.replaceChildren(...words.map((w, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = w; b.dataset.i = i; b.setAttribute('aria-pressed', i === sel); return b; })); };
+    $('sug').hidden = t9; fill($('sug'), t9 ? [] : list);
+    $('sug').children[sel]?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    $('list').hidden = !listing; $('keys').hidden = listing; fill($('list'), listing ? choices(LISTED) : []);
+    $('trace').textContent = note || (!reader ? 'Load a word list first to get suggestions.'
+      : !cur ? (t9 ? 'Press each key once per letter, like 383 for “été”.' : 'Type without accents, like “ete”, then press space.')
+      : t9 && !count ? 'No word matches these keys. A letter keyboard can type it.'
+      : listing ? `The most likely words are first. Tap the word again to go back. This read ${nf.format(reader.cost)} bytes of the file.`
+      : `Space writes “${word}”. This read ${nf.format(reader.cost)} bytes of the file.`);
+  }
+
+  function draw() {
+    const key = (k, label = k, c = '') => `<button type="button" data-k="${k === "'" ? '&#39;' : k}" class="${c}">${label}</button>`, line = x => `<div>${x}</div>`;
+    const t9 = [['1', ".,?!'-"], ['2', 'abc'], ['3', 'def'], ['4', 'ghi'], ['5', 'jkl'], ['6', 'mno'], ['7', 'pqrs'], ['8', 'tuv'], ['9', 'wxyz']].map(([k, l]) => key(k, `${k}<span>${l}</span>`));
+    const rows = layout === 'T9' ? [0, 3, 6].map(i => t9.slice(i, i + 3).join('')) : LAYOUTS[layout].map(r => [...r].map(k => key(k, k, 'l')).join('')).concat(SIGNS.map(k => key(k, k, 'f')).join(''));
+    $('keys').innerHTML = rows.concat(key('next', 'Next', 'f') + key(' ', 'Space', 'w') + key('del', 'Delete', 'f')).map(line).join('');
+    $('layouts').innerHTML = Object.keys(LAYOUTS).map(l => `<button type="button" data-l="${l}" aria-pressed="${l === layout}">${l}</button>`).join('');
+    show();
   }
 
   async function open(blob, id, file) {
@@ -466,12 +578,31 @@ const Core = (() => {
   $('form').addEventListener('input', e => { if (!FIELDS.includes(e.target.id)) return; file = null; $('save').disabled = true; remember(); clearTimeout(timer); timer = setTimeout(update, 350); });
   $('counts').onclick = e => { const n = e.target.dataset.n; if (n) { $('count').value = n; remember(); update(); } };
   $('reset').onclick = () => { for (const id of FIELDS) if (id !== 'locale' && id !== 'name') write($(id), defaults[id]); remember(); update(); };
-  $('try').oninput = suggest;
-  $('keys').onclick = e => { const k = e.target.closest('button')?.dataset.k; if (!k) return; const t = $('try'); t.value = k === 'del' ? t.value.slice(0, -1) : t.value + k; suggest(); };
+  $('layouts').onclick = e => { const l = e.target.dataset.l; if (!l) return; if (cur) accept(sel, ''); layout = l; last = null; sign = -1; note = ''; listing = false; draw(); };
+  $('sug').onclick = e => { const i = e.target.dataset.i; if (i) { accept(+i, ' '); sign = -1; show(); } };
+  $('list').onclick = e => { const i = e.target.dataset.i; if (i) { listing = false; accept(+i, ' ', choices(LISTED)); sign = -1; show(); } };
+  // The whole text is the target, a word alone is too small for a finger
+  $('text').onclick = () => {
+    if (layout === 'T9' && cur && reader) {
+      const n = reader.matches(cur, 1);
+      if (n === 1) { accept(0, ' '); sign = -1; } else if (n) listing = !listing;
+      show();
+    }
+    $('text').focus({preventScroll: true});
+  };
+  $('clear').onclick = () => { listing = false; done = cur = note = ''; sel = 0; raw = false; last = null; sign = -1; show(); };
+  $('text').onkeydown = e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    let k = {Backspace: 'del', ArrowRight: 'next', '’': "'"}[e.key] || e.key;
+    if (k.length === 1 && Core.fold(k)) k = layout === 'T9' ? Core.digits(Core.fold(k)) : k;
+    else if (!(k === 'del' || k === 'next' || k === ' ' || SIGNS.includes(k) || (layout === 'T9' && /^[1-9]$/.test(k)))) return;
+    e.preventDefault(); press(k);
+  };
+  $('keys').onclick = e => { const k = e.target.closest('button')?.dataset.k; if (k) press(k); };
   $('save').onclick = () => { if (!file) return; const a = document.createElement('a'), url = URL.createObjectURL(new Blob([file.bytes], {type: 'application/octet-stream'})); a.href = url; a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
   const saved = store.get();
   for (const id of FIELDS) if (id in saved) write($(id), saved[id]);
-  update();
+  draw(); update();
 }
 </script>
 </body>
