@@ -25,7 +25,7 @@ static GColor prv_get_color(void) {
   }
   const BatteryChargeState battery = battery_get_charge_state();
   if (battery.is_plugged) {
-    return GColorGreen;
+    return (battery.charge_percent >= 100) ? GColorGreen : GColorIslamicGreen;
   }
   // Above the others, which show once the watch wakes
   if (s_asleep) {

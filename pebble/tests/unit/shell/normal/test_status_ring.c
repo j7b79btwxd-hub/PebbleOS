@@ -112,6 +112,8 @@ PBL_TEST(status_ring, color_of_each_state) {
   prv_set_battery(9, false);
   ASSERT_RING(GColorRed);
   prv_set_battery(50, true);
+  ASSERT_RING(GColorIslamicGreen);
+  prv_set_battery(100, true);
   ASSERT_RING(GColorGreen);
   prv_set_battery(50, false);
 
@@ -128,7 +130,7 @@ PBL_TEST(status_ring, first_state_wins) {
   prv_set_awake(false);
   ASSERT_RING(GColorVividCerulean);
   prv_set_battery(5, true);
-  ASSERT_RING(GColorGreen);
+  ASSERT_RING(GColorIslamicGreen);
 }
 
 PBL_TEST(status_ring, off) {
@@ -138,5 +140,5 @@ PBL_TEST(status_ring, off) {
   prv_set_battery(5, true);
   ASSERT_RING(GColorClear);
   prv_set_enabled(true);
-  ASSERT_RING(GColorGreen);
+  ASSERT_RING(GColorIslamicGreen);
 }

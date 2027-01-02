@@ -460,7 +460,7 @@ static uint8_t s_auto_lock_mins = AUTO_LOCK_MINS_DEFAULT;
 static bool s_wrist_flick = true;
 
 #define PREF_KEY_STATUS_RING "statusRing"
-static bool s_status_ring = false;
+static bool s_status_ring = true;
 
 #define PREF_KEY_IDLE_WATCHFACE_S "idleFaceSecs"
 static uint8_t s_idle_watchface_s = IDLE_WATCHFACE_S_DEFAULT;

@@ -545,9 +545,9 @@ PBL_TEST(shell_prefs, smooth_brightness) {
 }
 
 PBL_TEST(shell_prefs, status_ring) {
-  pbl_test_assert(!shell_prefs_get_status_ring());
-  shell_prefs_set_status_ring(true);
   pbl_test_assert(shell_prefs_get_status_ring());
+  shell_prefs_set_status_ring(false);
+  pbl_test_assert(!shell_prefs_get_status_ring());
 }
 
 PBL_TEST(shell_prefs, idle_watchface_s) {
