@@ -75,10 +75,12 @@ PBL_TEST(first_action, calls_and_alarms_pass) {
   pbl_test_assert(first_action_handle_touch());
 }
 
-PBL_TEST(first_action, music_buttons_pass) {
+PBL_TEST(first_action, music_controls_pass) {
   app_manager_get_current_app_id_fake.return_val = APP_ID_MUSIC;
   pbl_test_assert(!first_action_handle_button(BUTTON_ID_UP, true));
   pbl_test_assert(!first_action_handle_button(BUTTON_ID_UP, false));
+  pbl_test_assert(first_action_handle_button(BUTTON_ID_BACK, true));
+  pbl_test_assert(first_action_handle_button(BUTTON_ID_BACK, false));
   pbl_test_assert(first_action_handle_touch());
   // A notification over the app takes the buttons
   modal_manager_get_focused_priority_fake.return_val = ModalPriorityNotification;

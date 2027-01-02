@@ -29,9 +29,9 @@ bool first_action_is_blocked(void) {
          !prv_is_urgent();
 }
 
-//! The buttons of the Music app are often used without looking
-static bool prv_is_music(void) {
-  return modal_manager_get_focused_priority() == ModalPriorityInvalid &&
+//! The controls of the Music app are often used without looking. Back is not one of them.
+static bool prv_is_music_control(ButtonId button) {
+  return button != BUTTON_ID_BACK && modal_manager_get_focused_priority() == ModalPriorityInvalid &&
          app_manager_get_current_app_id() == APP_ID_MUSIC;
 }
 
@@ -51,7 +51,7 @@ static bool prv_block(void) {
 bool first_action_handle_button(ButtonId button, bool down) {
   const uint8_t bit = PBL_BIT(button);
   if (down) {
-    if (!prv_is_music() && prv_block()) {
+    if (!prv_is_music_control(button) && prv_block()) {
       s_blocked_buttons |= bit;
       return true;
     }
