@@ -149,6 +149,13 @@ static const struct {
   {'(', "[{<"},       {')', "]}>"},
 };
 
+//! What Delete does to the last word that was completed
+typedef enum {
+  UndoNone,
+  UndoReady, //!< bring back what was typed, in place of the word
+  UndoDone,  //!< it is there as typed, and goes on once what follows it is deleted
+} UndoState;
+
 typedef struct TextEntryData {
   Window window;
   PopupFrame frame;
@@ -170,16 +177,22 @@ typedef struct TextEntryData {
   WordMatches *matches;   //!< NULL without word files
   char keys[WORDS_SIZE];  //!< T9 digits, or ""
   char label[WORDS_SIZE]; //!< of the popup, in the right case
-  uint8_t shown;          //!< index of the match that T9 shows
+  uint8_t shown;          //!< index of the match that completes the word
+  int8_t typed_at;        //!< index of what was typed in the list of words, or -1
   uint16_t word_at;       //!< where the word starts in the text, with letters
-  bool keep_word;         //!< do not add accents again
-  char undo[WORDS_SIZE];  //!< what Delete brings back after a word was completed, or ""
-  uint16_t undo_at;       //!< where that word starts in the text
+  bool keep_word;         //!< leave the word as it was typed
+
+  // The last word that was completed
+  uint8_t undo; //!< an UndoState
   uint8_t undo_shown;
-  bool auto_space;         //!< the text ends with a space that the user did not type
-  bool period;             //!< the text ends with a period that the next key replaces
-  bool period_after_space; //!< it took the place of a space
-  char tap_key;            //!< the last T9 key pressed without words
+  uint16_t undo_at;            //!< where it starts in the text
+  uint16_t undo_len;           //!< of the word that took the place of what was typed
+  char undo_typed[WORDS_SIZE]; //!< what was typed
+  char undo_keys[WORDS_SIZE];  //!< and its T9 digits
+  bool auto_space;             //!< the text ends with a space that the user did not type
+  bool period;                 //!< the text ends with a period that the next key replaces
+  bool period_after_space;     //!< it took the place of a space
+  char tap_key;                //!< the last T9 key pressed without words
   bool tap_upper;
   uint64_t tap_ms;
 
@@ -478,6 +491,12 @@ static bool prv_has_small_letter(const char *text) {
   return false;
 }
 
+static bool prv_is_capital(const char *c) {
+  // From À to Þ
+  return isupper((unsigned char)c[0]) ||
+         ((uint8_t)c[0] == 0xc3 && (uint8_t)c[1] >= 0x80 && (uint8_t)c[1] <= 0x9e);
+}
+
 //! Write a match in the case of what is being typed
 static void prv_get_match(const TextEntryData *data, const char *match, char out[WORDS_SIZE]) {
   strcpy(out, match);
@@ -488,10 +507,10 @@ static void prv_get_match(const TextEntryData *data, const char *match, char out
     return;
   }
   const char *typed = &data->text[data->word_at];
-  if (!isupper((unsigned char)typed[0])) {
+  if (!prv_is_capital(typed)) {
     return;
   }
-  const bool all = typed[1] && !prv_has_small_letter(typed);
+  const bool all = typed[prv_char_size(typed)] && !prv_has_small_letter(typed);
   for (char *c = out; *c; c += prv_char_size(c)) {
     prv_upper_char(c);
     if (!all) {
@@ -507,6 +526,33 @@ typedef struct {
   char count[4];         //!< of the matches, or ""
   size_t text_len;       //!< of the text before it
 } Tail;
+
+//! @return How much of a match was typed, in bytes
+static uint8_t prv_get_typed_size(const TextEntryData *data, const char *word) {
+  size_t num_typed = strlen(data->keys);
+  if (!prv_is_t9()) {
+    num_typed = 0;
+    for (const char *c = &data->text[data->word_at]; *c; c += prv_char_size(c)) {
+      num_typed += prv_num_letters(c);
+    }
+  }
+  size_t size = 0;
+  for (size_t letters = 0; letters < num_typed && word[size];) {
+    letters += prv_num_letters(&word[size]);
+    size += prv_char_size(&word[size]);
+  }
+  return (uint8_t)size;
+}
+
+//! Get the word without completing it. T9 only knows its letters from the match.
+static void prv_get_typed(const TextEntryData *data, char out[WORDS_SIZE]) {
+  if (prv_is_t9()) {
+    prv_get_match(data, data->matches->list[data->shown].text, out);
+    out[prv_get_typed_size(data, out)] = '\0';
+  } else {
+    strcpy(out, &data->text[data->word_at]);
+  }
+}
 
 static void prv_get_tail(const TextEntryData *data, Tail *tail) {
   *tail = (Tail){.text_len = strlen(data->text)};
@@ -524,17 +570,14 @@ static void prv_get_tail(const TextEntryData *data, Tail *tail) {
     snprintf(tail->count, sizeof(tail->count), "%d", matches->total);
   }
   if (!prv_is_t9()) {
-    strcpy(tail->word, &data->text[data->word_at]);
-    tail->typed = (uint8_t)strlen(tail->word);
     tail->text_len = data->word_at;
-    return;
   }
-  prv_get_match(data, matches->list[data->shown].text, tail->word);
-  const size_t num_keys = strlen(data->keys);
-  for (size_t letters = 0; letters < num_keys && tail->word[tail->typed];) {
-    const char *c = &tail->word[tail->typed];
-    letters += prv_num_letters(c);
-    tail->typed += (uint8_t)prv_char_size(c);
+  if (data->keep_word) {
+    prv_get_typed(data, tail->word);
+    tail->typed = (uint8_t)strlen(tail->word);
+  } else {
+    prv_get_match(data, matches->list[data->shown].text, tail->word);
+    tail->typed = prv_get_typed_size(data, tail->word);
   }
 }
 
@@ -925,6 +968,53 @@ static bool prv_is_in_word(char c) {
   return isalpha((unsigned char)c) || (uint8_t)c >= 0x80 || c == '\'' || c == '-';
 }
 
+//! @return Whether a match has the accents and the signs that were typed
+static bool prv_has_typed_signs(const char *typed, const char *word) {
+  size_t letters = 0;
+  for (; *typed; typed += prv_char_size(typed)) {
+    const size_t size = prv_char_size(typed);
+    if (size == 1 && isalpha((unsigned char)*typed)) {
+      if (letters == 0) {
+        while (*word && prv_num_letters(word) == 0) {
+          word += prv_char_size(word);
+        }
+        letters = prv_num_letters(word);
+        word += *word ? prv_char_size(word) : 0;
+      }
+      letters -= letters > 0 ? 1 : 0;
+    } else if (strncmp(typed, word, size) == 0) {
+      word += size;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+//! Complete the word with the best match that goes with what was typed
+//! @return False if there is none
+static bool prv_choose_match(TextEntryData *data, bool all) {
+  WordMatches *matches = data->matches;
+  const char *typed = &data->text[data->word_at];
+  for (;;) {
+    for (uint8_t i = 0; i < matches->count; i++) {
+      char word[WORDS_SIZE];
+      prv_get_match(data, matches->list[i].text, word);
+      if (prv_has_typed_signs(typed, word)) {
+        data->shown = i;
+        return true;
+      }
+    }
+    if (all || !matches->partial) {
+      break;
+    }
+    all = true;
+    words_search(typed, true, matches);
+  }
+  data->shown = 0;
+  return false;
+}
+
 //! Find the words that match what is being typed
 //! @param all For a list of them
 static void prv_find_words(TextEntryData *data, bool all) {
@@ -935,7 +1025,6 @@ static void prv_find_words(TextEntryData *data, bool all) {
   const size_t len = strlen(data->text);
   matches->total = 0;
   matches->count = 0;
-  matches->exact[0] = '\0';
   data->word_at = (uint16_t)len;
   if (data->page != 0 || data->replace) {
     return;
@@ -955,10 +1044,15 @@ static void prv_find_words(TextEntryData *data, bool all) {
   }
   words_search(&data->text[data->word_at], all, matches);
   const char *apostrophe = strrchr(&data->text[data->word_at], '\'');
-  if (matches->total == 0 && apostrophe && apostrophe[1]) {
+  bool found = prv_choose_match(data, all);
+  if (!found && apostrophe && apostrophe[1]) {
     // The word after e.g. l'
     data->word_at = (uint16_t)(apostrophe + 1 - data->text);
     words_search(&data->text[data->word_at], all, matches);
+    found = prv_choose_match(data, all);
+  }
+  if (!found) {
+    data->keep_word = true;
   }
 }
 
@@ -1018,75 +1112,96 @@ static void prv_type(TextEntryData *data, const char *c) {
   }
   data->replace = false;
   data->auto_space = false;
+  data->keep_word = false;
   if (data->caps == CapsSwap) {
     data->caps = CapsAuto;
   }
 }
 
-//! Put a match in the text, in place of what was typed
+//! End the word with a match, or as it was typed if this is NULL
 //! @return False if it does not fit
 static bool prv_use_word(TextEntryData *data, const char *match) {
+  char typed[WORDS_SIZE];
   char word[WORDS_SIZE];
-  prv_get_match(data, match, word);
+  prv_get_typed(data, typed);
   const size_t at = prv_is_t9() ? strlen(data->text) : data->word_at;
+  if (match) {
+    prv_get_match(data, match, word);
+  }
+  if (!match || at + strlen(word) >= data->max_len) {
+    strcpy(word, typed);
+  }
   if (at + strlen(word) >= data->max_len) {
     graphics_input_haptic(GraphicsHaptic_Thud);
     return false;
   }
-  strncpy(data->undo, prv_is_t9() ? data->keys : &data->text[at], sizeof(data->undo) - 1);
+  strcpy(data->undo_typed, typed);
+  strcpy(data->undo_keys, data->keys);
+  data->undo = strcmp(word, typed) == 0 ? UndoDone : UndoReady;
   data->undo_at = (uint16_t)at;
+  data->undo_len = (uint16_t)strlen(word);
   data->undo_shown = data->shown;
   strcpy(&data->text[at], word);
   data->keys[0] = '\0';
   data->shown = 0;
   data->auto_space = false;
+  data->keep_word = false;
   prv_find_words(data, false);
   return true;
 }
 
-//! Before something other than a letter: write the word of T9, or add accents
+//! Before something other than a letter: accept the word that is shown
 //! @return False if the word does not fit
 static bool prv_end_word(TextEntryData *data) {
   const WordMatches *matches = prv_words(data);
   if (!matches || matches->total == 0) {
     return true;
   }
+  return prv_use_word(data, data->keep_word ? nullptr : matches->list[data->shown].text);
+}
+
+//! Bring back what was typed, and keep what follows the word
+static void prv_restore_typed(TextEntryData *data) {
+  char *word = &data->text[data->undo_at];
+  const size_t len = strlen(data->undo_typed);
+  memmove(&word[len], &word[data->undo_len], strlen(&word[data->undo_len]) + 1);
+  memcpy(word, data->undo_typed, len);
+  data->undo = UndoDone;
+}
+
+//! Go on with the last word if nothing follows it anymore
+//! @return False if something does
+static bool prv_resume_word(TextEntryData *data) {
+  if (data->undo != UndoDone || data->page != 0 ||
+      strlen(data->text) != data->undo_at + strlen(data->undo_typed)) {
+    return false;
+  }
   if (prv_is_t9()) {
-    return prv_use_word(data, matches->list[data->shown].text);
+    data->text[data->undo_at] = '\0';
+    strcpy(data->keys, data->undo_keys);
+    data->shown = data->undo_shown;
   }
-  const char *typed = &data->text[data->word_at];
-  char word[WORDS_SIZE];
-  if (data->keep_word || !matches->exact[0]) {
-    return true;
-  }
-  for (const char *c = typed; *c; c++) {
-    if ((uint8_t)*c >= 0x80) {
-      // The user chose the accents
-      return true;
-    }
-  }
-  prv_get_match(data, matches->exact, word);
-  return strcmp(word, typed) == 0 || prv_use_word(data, matches->exact);
+  data->keep_word = true;
+  data->undo = UndoNone;
+  return true;
 }
 
 //! Keep only the letters that were typed on T9, to go on without words
 static void prv_spell_word(TextEntryData *data) {
-  Tail tail;
-  prv_get_tail(data, &tail);
   if (!data->keys[0]) {
     return;
   }
-  tail.word[tail.typed] = '\0';
-  prv_type(data, tail.word);
+  char typed[WORDS_SIZE];
+  prv_get_typed(data, typed);
+  prv_type(data, typed);
   data->keys[0] = '\0';
   data->shown = 0;
   prv_find_words(data, false);
 }
 
-//! Complete the word with a match, and start the next one
-static void prv_pick_word(TextEntryData *data, uint8_t index) {
-  const WordMatches *matches = prv_words(data);
-  if (matches && index < matches->count && prv_use_word(data, matches->list[index].text)) {
+//! End the word with a match or as it was typed, and start the next one
+static void prv_pick_word(TextEntryData *data, const char *match) {
+  if (prv_use_word(data, match)) {
     prv_type(data, " ");
     data->auto_space = true;
     prv_find_words(data, false);
@@ -1104,9 +1219,34 @@ static void prv_popup_closed(void *context) {
   prv_changed(data);
 }
 
+//! What was typed is the first row, unless it is the best match. T9 has no letters of its own
+//! once they make a word.
+static bool prv_has_typed_row(const TextEntryData *data) {
+  return data->typed_at < 0 || (data->typed_at > 0 && !prv_is_t9());
+}
+
+//! @return The match in a row, or NULL for what was typed
+static const char *prv_get_row(const TextEntryData *data, uint16_t row) {
+  if (prv_has_typed_row(data)) {
+    if (row == 0) {
+      return nullptr;
+    }
+    row--;
+    if (data->typed_at >= 0 && row >= data->typed_at) {
+      row++;
+    }
+  }
+  return data->matches->list[row].text;
+}
+
 static const char *prv_word_label(uint16_t index, void *context) {
   TextEntryData *data = context;
-  prv_get_match(data, data->matches->list[index].text, data->label);
+  const char *match = prv_get_row(data, index);
+  if (match) {
+    prv_get_match(data, match, data->label);
+  } else {
+    prv_get_typed(data, data->label);
+  }
   return data->label;
 }
 
@@ -1123,11 +1263,11 @@ static const char *prv_word_note(void *context) {
 }
 
 static bool prv_word_select(uint16_t index, void *context) {
-  prv_pick_word(context, (uint8_t)index);
+  prv_pick_word(context, prv_get_row(context, index));
   return true;
 }
 
-//! Show the words that match, or use the only one
+//! Show what was typed and the words that match, or use the only one
 static void prv_list_words(TextEntryData *data) {
   static const PopupMenuConfig s_config = {
     .get_label = prv_word_label,
@@ -1144,16 +1284,32 @@ static void prv_list_words(TextEntryData *data) {
   if (matches->partial) {
     prv_find_words(data, true);
   }
-  if (matches->count == 1) {
-    prv_pick_word(data, 0);
+  char typed[WORDS_SIZE];
+  prv_get_typed(data, typed);
+  data->typed_at = -1;
+  for (int8_t i = 0; i < matches->count && data->typed_at < 0; i++) {
+    char word[WORDS_SIZE];
+    prv_get_match(data, matches->list[i].text, word);
+    if (strcmp(word, typed) == 0) {
+      data->typed_at = i;
+    }
+  }
+  const uint16_t num_rows = matches->count + (data->typed_at < 0 ? 1 : 0);
+  if (num_rows == 1) {
+    prv_pick_word(data, matches->list[0].text);
     prv_changed(data);
     return;
   }
-  Tail tail;
-  prv_get_tail(data, &tail);
-  tail.word[tail.typed] = '\0';
-  data->popup = popup_menu_push_on(data->window.parent_window_stack, tail.word, matches->count,
-                                   data->shown, &s_config, data);
+  uint16_t selected = data->shown;
+  if (prv_has_typed_row(data)) {
+    if (data->shown == data->typed_at) {
+      selected = 1;
+    } else if (data->typed_at < 0 || data->shown < data->typed_at) {
+      selected++;
+    }
+  }
+  data->popup = popup_menu_push_on(data->window.parent_window_stack, typed, num_rows, selected,
+                                   &s_config, data);
 }
 
 //! After the layouts
@@ -1186,7 +1342,7 @@ static bool prv_keyboard_select(uint16_t index, void *context) {
     return false;
   }
   prv_spell_word(data);
-  data->undo[0] = '\0';
+  data->undo = UndoNone;
   if (index == ITEM_WORDS) {
     shell_prefs_set_keyboard_words(!shell_prefs_get_keyboard_words());
   } else {
@@ -1235,6 +1391,7 @@ static void prv_open_symbols(TextEntryData *data) {
 //! Type a number or a symbol. Only a symbol that is pressed first goes back to the letters.
 static void prv_type_symbol(TextEntryData *data, const char *c) {
   if (!data->period) {
+    data->undo = UndoNone;
     prv_type(data, c);
     return;
   }
@@ -1242,8 +1399,14 @@ static void prv_type_symbol(TextEntryData *data, const char *c) {
   prv_delete_last(data->text);
   // These go right after a word, with a space after them
   const bool ends_word = strstr(". , ! ? : ; ) " ELLIPSIS, c) != nullptr;
-  if (data->period_after_space && !ends_word) {
-    prv_type(data, " ");
+  if (!ends_word) {
+    if (data->period_after_space) {
+      prv_type(data, " ");
+    } else if (data->undo == UndoReady) {
+      // The word goes on, e.g. l'eau or e-mail
+      prv_restore_typed(data);
+    }
+    data->undo = UndoNone;
   }
   prv_type(data, c);
   if (isdigit((unsigned char)c[0])) {
@@ -1257,6 +1420,10 @@ static void prv_type_symbol(TextEntryData *data, const char *c) {
 }
 
 static void prv_type_space(TextEntryData *data) {
+  const WordMatches *matches = prv_words(data);
+  if ((!matches || matches->total == 0) && !data->auto_space && !data->period) {
+    data->undo = UndoNone;
+  }
   if (!prv_end_word(data)) {
     return;
   }
@@ -1274,29 +1441,23 @@ static void prv_type_space(TextEntryData *data) {
 }
 
 static void prv_delete(TextEntryData *data) {
-  if (data->period) {
+  if (data->undo == UndoReady) {
+    prv_restore_typed(data);
+  } else if (data->period) {
     data->period = false;
     prv_delete_last(data->text);
     if (data->period_after_space) {
       prv_type(data, " ");
     }
-  } else if (data->undo[0]) {
-    // Back to what was typed before the word was completed
-    data->text[data->undo_at] = '\0';
-    if (prv_is_t9()) {
-      strcpy(data->keys, data->undo);
-      data->shown = data->undo_shown;
-    } else {
-      strcpy(&data->text[data->undo_at], data->undo);
-      data->keep_word = true;
-    }
   } else if (data->keys[0]) {
     data->keys[strlen(data->keys) - 1] = '\0';
     data->shown = 0;
+    data->keep_word = false;
   } else {
     prv_delete_last(data->text);
+    data->keep_word = false;
   }
-  data->undo[0] = '\0';
+  prv_resume_word(data);
   data->replace = false;
   data->auto_space = false;
   if (data->caps == CapsSwap) {
@@ -1327,6 +1488,7 @@ static void prv_multi_tap(TextEntryData *data, char key) {
 }
 
 static void prv_type_t9(TextEntryData *data, char key) {
+  data->undo = UndoNone;
   const WordMatches *matches = prv_words(data);
   if (!matches) {
     prv_multi_tap(data, key);
@@ -1351,6 +1513,7 @@ static void prv_type_t9(TextEntryData *data, char key) {
   }
   data->shown = 0;
   data->auto_space = false;
+  data->keep_word = false;
 }
 
 static void prv_next_word(TextEntryData *data) {
@@ -1367,6 +1530,16 @@ static void prv_next_word(TextEntryData *data) {
     graphics_input_haptic(GraphicsHaptic_Thud);
     return;
   }
+  if (data->keep_word) {
+    data->keep_word = false;
+    char typed[WORDS_SIZE];
+    char word[WORDS_SIZE];
+    prv_get_typed(data, typed);
+    prv_get_match(data, matches->list[data->shown].text, word);
+    if (strcmp(word, typed) != 0) {
+      return;
+    }
+  }
   data->shown = (uint8_t)((data->shown + 1) % matches->count);
 }
 
@@ -1375,6 +1548,7 @@ static void prv_type_key(TextEntryData *data, const char *c) {
   if (data->page == 1) {
     prv_type_symbol(data, c);
   } else {
+    data->undo = UndoNone;
     prv_spell_word(data);
     prv_type(data, c);
   }
@@ -1405,7 +1579,6 @@ static void prv_press(TextEntryData *data) {
     char c[5];
     prv_get_variant(data, data->variant, c);
     data->variants = nullptr;
-    data->undo[0] = '\0';
     prv_type_key(data, c);
     prv_changed(data);
     return;
@@ -1416,13 +1589,12 @@ static void prv_press(TextEntryData *data) {
     prv_changed(data);
     return;
   }
-  data->undo[0] = '\0';
   if (key.action != KeyActionType) {
     data->tap_key = 0;
   }
   switch (key.action) {
     case KeyActionOk: {
-      const bool is_whole = !prv_is_t9() || prv_end_word(data);
+      const bool is_whole = prv_end_word(data);
       data->period = false;
       size_t len = strlen(data->text);
       while (len > 0 && data->text[len - 1] == ' ') {
@@ -1448,13 +1620,12 @@ static void prv_press(TextEntryData *data) {
         }
         prv_set_page(data, 0);
       } else if (prv_end_word(data)) {
-        data->undo[0] = '\0';
         prv_open_symbols(data);
       }
       break;
     case KeyActionDictate:
       if (prv_end_word(data)) {
-        data->undo[0] = '\0';
+        data->undo = UndoNone;
         data->period = false;
         prv_dictate(data);
       }

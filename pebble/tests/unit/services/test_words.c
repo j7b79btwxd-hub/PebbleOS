@@ -182,19 +182,6 @@ PBL_TEST(words, letters_match_with_and_without_accents) {
   prv_assert_words("ex", "");
 }
 
-PBL_TEST(words, exact_word_is_the_only_one_with_these_letters) {
-  static const TestWord s_words[] =
-      {{"due", "383", 120}, {"été", "383", 190}, {"cote", "2683", 100}, {"côté", "2683", 120}};
-  prv_make_pack(s_words, 4);
-  prv_install(0);
-  words_search("ete", false, &s_matches);
-  pbl_test_assert_str_eq(s_matches.exact, "été");
-  words_search("cote", false, &s_matches);
-  pbl_test_assert_str_eq(s_matches.exact, "");
-  words_search("et", false, &s_matches);
-  pbl_test_assert_str_eq(s_matches.exact, "");
-}
-
 PBL_TEST(words, languages_are_merged) {
   static const TestWord s_english[] = {
     {"due", "383", 200},
@@ -206,8 +193,6 @@ PBL_TEST(words, languages_are_merged) {
   prv_install(2);
   prv_assert_words("383", "due été ete Étés duet");
   pbl_test_assert_eq(s_matches.total, 5);
-  words_search("ete", false, &s_matches);
-  pbl_test_assert_str_eq(s_matches.exact, "");
 }
 
 PBL_TEST(words, many_matches_stop_the_count) {

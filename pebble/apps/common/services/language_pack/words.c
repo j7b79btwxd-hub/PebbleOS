@@ -84,7 +84,6 @@ typedef struct {
   const char *typed;
   size_t typed_len;
   bool is_digits;
-  bool several_exact;
   char letters[MAX_LETTERS + 1]; //!< of what was typed, if not digits
   char digits[MAX_LETTERS + 1];
   WordMatches *matches;
@@ -345,20 +344,6 @@ static void prv_add(Search *search, const Word *word) {
   strcpy(matches->list[at].text, word->text);
 }
 
-static void prv_check_exact(Search *search, const Word *word) {
-  char *exact = search->matches->exact;
-  if (search->is_digits || search->several_exact || strcmp(word->letters, search->letters) != 0 ||
-      strcmp(exact, word->text) == 0) {
-    return;
-  }
-  if (exact[0] || word->size >= WORDS_SIZE) {
-    search->several_exact = true;
-    exact[0] = '\0';
-  } else {
-    strcpy(exact, word->text);
-  }
-}
-
 //! Go through the words that match
 //! @param enough Stop at WORDS_MAX
 static void prv_scan(Reader *reader, Search *search, bool enough) {
@@ -394,7 +379,6 @@ static void prv_scan(Reader *reader, Search *search, bool enough) {
       return;
     }
     if (order == 0 && prv_is_match(search, &reader->word)) {
-      prv_check_exact(search, &reader->word);
       prv_add(search, &reader->word);
       if (enough && search->matches->total == WORDS_MAX) {
         return;
@@ -480,7 +464,6 @@ void words_search(const char *typed, bool all, WordMatches *matches) {
   matches->total = 0;
   matches->count = 0;
   matches->partial = false;
-  matches->exact[0] = '\0';
   Search search = {
     .typed = typed,
     .typed_len = strlen(typed),

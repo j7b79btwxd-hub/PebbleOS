@@ -23,8 +23,6 @@ typedef struct WordMatches {
   uint8_t total; //!< how many words match, WORDS_MAX for that many or more
   uint8_t count; //!< how many are in the list, the best first
   bool partial;  //!< a search with all set has more in the list
-  //! The only word with the letters that were typed, maybe with accents or capitals, or ""
-  char exact[WORDS_SIZE];
   WordMatch list[WORDS_MAX];
 } WordMatches;
 
