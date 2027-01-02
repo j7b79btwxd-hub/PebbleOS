@@ -441,6 +441,8 @@ static bool s_keyboard_corrects = true;
 static bool s_keyboard_swipe = true;
 #define PREF_KEY_KEYBOARD_OFFSET "keyboardOffset"
 static uint8_t s_keyboard_offset = KeyboardOffsetBitHigher;
+#define PREF_KEY_FIRST_ACTION "firstAction"
+static uint8_t s_first_action = FirstActionVibrate;
 #define PREF_KEY_KEYBOARD_INFO "keyboardInfo"
 static bool s_keyboard_info = true;
 #define PREF_KEY_KEYBOARD_IN_APPS "keyboardInApps"
@@ -1277,6 +1279,12 @@ static bool prv_set_s_keyboard_swipe(bool *enabled) {
 static bool prv_set_s_keyboard_offset(uint8_t *offset) {
   const bool valid = (*offset < KeyboardOffsetCount);
   s_keyboard_offset = valid ? *offset : KeyboardOffsetBitHigher;
+  return valid;
+}
+
+static bool prv_set_s_first_action(uint8_t *action) {
+  const bool valid = (*action < FirstActionCount);
+  s_first_action = valid ? *action : FirstActionVibrate;
   return valid;
 }
 
@@ -3056,6 +3064,15 @@ KeyboardOffset shell_prefs_get_keyboard_offset(void) {
 void shell_prefs_set_keyboard_offset(KeyboardOffset offset) {
   const uint8_t value = (uint8_t)offset;
   prv_pref_set(PREF_KEY_KEYBOARD_OFFSET, &value, sizeof(value));
+}
+
+FirstAction shell_prefs_get_first_action(void) {
+  return (FirstAction)s_first_action;
+}
+
+void shell_prefs_set_first_action(FirstAction action) {
+  const uint8_t value = (uint8_t)action;
+  prv_pref_set(PREF_KEY_FIRST_ACTION, &value, sizeof(value));
 }
 
 bool shell_prefs_get_keyboard_info(void) {

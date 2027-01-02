@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+config SERVICE_AWAKE
+    bool "Awake state"
+    default y
+    depends on SHELL_NORMAL && SERVICE_LIGHT
+    help
+      Tells whether the watch is in use or was just brought to the user's
+      attention, even if the light stays off as the room is bright.

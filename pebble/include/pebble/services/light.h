@@ -240,6 +240,9 @@ void light_set_low_levels(bool enable);
 //! turn the light off still do it at once. Turning off starts earlier, by half of its duration.
 void light_set_smooth(bool enable);
 
+//! @return How long the light stays on after a button or touch, or after it turned on by itself
+uint32_t light_get_on_time_ms(bool user_initiated);
+
 //! @internal
 //! Light the screen as the watch is held up, and keep it on until it is lowered. Lowering it turns
 //! the light off, unless a button or touch lit the screen: then that runs out first.

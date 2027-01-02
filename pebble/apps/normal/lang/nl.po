@@ -492,6 +492,21 @@ msgstr "Lage helderheid"
 msgid "Smooth Brightness"
 msgstr "Vloeiende helderheid"
 
+msgid "First Action When Asleep"
+msgstr "Eerste actie in rust"
+
+msgid "First Action"
+msgstr "Eerste actie"
+
+msgid "Wake and Interact"
+msgstr "Wekken en uitvoeren"
+
+msgid "Wake Only"
+msgstr "Alleen wekken"
+
+msgid "Wake and Vibrate"
+msgstr "Wekken en trillen"
+
 msgid "Keyboard Vertical Offset"
 msgstr "Toetsenbordverschuiving"
 

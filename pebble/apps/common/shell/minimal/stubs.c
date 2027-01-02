@@ -132,6 +132,13 @@ KeyboardOffset shell_prefs_get_keyboard_offset(void) {
 void shell_prefs_set_keyboard_offset(KeyboardOffset offset) {
 }
 
+FirstAction shell_prefs_get_first_action(void) {
+  return FirstActionInteract;
+}
+
+void shell_prefs_set_first_action(FirstAction action) {
+}
+
 uint8_t shell_prefs_get_recent_apps_count(void) {
   return 0;
 }

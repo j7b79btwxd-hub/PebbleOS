@@ -8,6 +8,7 @@
 #include <pbl/util/trig.h>
 
 #include <pebble/services/accel_manager.h>
+#include <pebble/services/awake.h>
 #include <pebble/services/device_mode.h>
 #include <pebble/services/light.h>
 #include <pebble/services/tick_timer.h>
@@ -109,6 +110,7 @@ static void prv_read(struct pbl_work *work) {
         tick_timer_set_in_view();
       } else if (valid) {
         tick_timer_set_out_of_view();
+        awake_set_raised(false);
       }
       prv_watch_soon();
       break;
