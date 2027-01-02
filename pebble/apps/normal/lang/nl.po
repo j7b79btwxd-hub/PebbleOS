@@ -100,6 +100,12 @@ msgstr "Toetsindeling"
 msgid "Suggestions"
 msgstr "Suggesties"
 
+msgid "Autocorrection"
+msgstr "Autocorrectie"
+
+msgid "Swipe"
+msgstr "Vegen"
+
 msgid "Missing words"
 msgstr "Woorden ontbreken"
 

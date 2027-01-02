@@ -100,6 +100,12 @@ msgstr "Tipo de teclado"
 msgid "Suggestions"
 msgstr "Sugerencias"
 
+msgid "Autocorrection"
+msgstr "Autocorrección"
+
+msgid "Swipe"
+msgstr "Deslizar"
+
 msgid "Missing words"
 msgstr "Faltan palabras"
 

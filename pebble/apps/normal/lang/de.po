@@ -100,6 +100,12 @@ msgstr "Tastaturlayout"
 msgid "Suggestions"
 msgstr "Vorschläge"
 
+msgid "Autocorrection"
+msgstr "Autokorrektur"
+
+msgid "Swipe"
+msgstr "Wischen"
+
 msgid "Missing words"
 msgstr "Wörter fehlen"
 
