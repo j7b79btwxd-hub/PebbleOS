@@ -55,7 +55,7 @@ The screenshots come from the emulator and the simulator. $\color{red}{\textsf{R
 
 ### Control center
 
-Lock, power, modes, screen and noise settings, and the battery, all on one screen. Press Back in the launcher, or slide right from the left edge of the watchface.
+Lock, power, modes, screen and noise settings, and the battery, all on one screen. The battery is green while the watch is plugged in. Press Back in the launcher, or slide right from the left edge of the watchface.
 
 <p>
   <img src="docs/_static/images/fork/control-center.png" width="170" alt="Control center with Lock, Power, four modes, Screen, Noise and the battery">
@@ -267,6 +267,10 @@ A watchface with seconds only refreshes every 15 seconds while you are not using
 </p>
 
 $\color{red}{\textsf{Seconds can look frozen for a moment.}}$ They come back when you raise your wrist or touch the watch. To turn it off: Settings > Experimental > Idle Watchface Refresh > 1 Second.
+
+### Color grid and touch test
+
+Two tools in Settings > Experimental. **Color Grid** shows the 64 colors of the watch. Select one to see it full screen, with its name and codes. **Touch Test** shows what the touch screen detects; Select changes the page.
 
 ## Language packs
 
