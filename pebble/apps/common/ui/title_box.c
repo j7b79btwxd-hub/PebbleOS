@@ -22,6 +22,7 @@
 #define CORNER         6
 #define TEXT_H         24
 #define BOX_H          (TEXT_H + 4 * BORDER_W)
+#define THIN_BOX_H     24
 
 static void prv_fill(GContext *ctx, const GRect *box, int16_t inset, GColor color) {
   graphics_context_set_fill_color(ctx, color);
@@ -48,7 +49,8 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   const char *text = title_box->text ? pbl_i18n_get(title_box->text, title_box) : nullptr;
   const GSize size = layer->bounds.size;
   int16_t w = TEXT_BOX_W;
-  int16_t h = BOX_H;
+  const int16_t title_h = title_box->center_y ? THIN_BOX_H : BOX_H;
+  int16_t h = title_h;
   int16_t text_h = 0;
   if (text) {
     // A fixed width, that the text wraps in
@@ -63,7 +65,8 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
     w = title.w + 2 * (PADDING_X + 2 * BORDER_W);
   }
   // A third of the room above and two thirds below, so a bit higher than the center
-  const GRect box = GRect((size.w - w) / 2, (size.h - h) / 3, w, h);
+  const int16_t y = title_box->center_y ? title_box->center_y - h / 2 : (size.h - h) / 3;
+  const GRect box = GRect((size.w - w) / 2, y, w, h);
   title_box->frame = box;
   // The outer border sets it apart from the list
   const GColor background = system_theme_get_bg_color();
@@ -72,7 +75,7 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   prv_fill(ctx, &box, BORDER_W, foreground);
   prv_fill(ctx, &box, 2 * BORDER_W, background);
   graphics_context_set_text_color(ctx, foreground);
-  const int16_t top = box.origin.y + 2 * BORDER_W - 1;
+  const int16_t top = box.origin.y + 2 * BORDER_W - 1 - (BOX_H - title_h) / 2;
   prv_draw_text(ctx, title_text, FONT_KEY_GOTHIC_18_BOLD,
                 GRect(box.origin.x, top, box.size.w, TEXT_H), true /* draw */);
   if (text) {

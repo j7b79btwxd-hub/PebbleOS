@@ -69,8 +69,10 @@
 #define ELLIPSIS "…"
 
 //! Without words, a T9 key pressed again this soon gives its next letter
-#define MULTI_TAP_MS 1000
-#define NO_PAUSE_MS  70
+//! The box over the line below the text is a bit lower, to fit between the word and the keys
+#define INFO_BELOW_LINE 5
+#define MULTI_TAP_MS    1000
+#define NO_PAUSE_MS     70
 
 //! The layouts to choose from
 #define CHOICE_TOP 8
@@ -2372,6 +2374,7 @@ static void prv_load(Window *window) {
   };
   tap_area_init(&data->tap_area, &data->layer);
   title_box_init(&data->info, root);
+  data->info.center_y = popup_frame_get_content(&data->frame).origin.y + INFO_BELOW_LINE;
   prv_set_back_deletes(true);
 }
 
