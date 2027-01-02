@@ -473,6 +473,10 @@ msgstr "Tela da manhã"
 msgid "Finer Brightness"
 msgstr "Brilho fino"
 
+#. Settings item: a page with all the colors that the screen can show
+msgid "Color Grid"
+msgstr "Grelha de cores"
+
 msgid "Low Brightness"
 msgstr "Brilho baixo"
 

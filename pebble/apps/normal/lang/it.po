@@ -473,6 +473,10 @@ msgstr "Schermata mattutina"
 msgid "Finer Brightness"
 msgstr "Luminosità fine"
 
+#. Settings item: a page with all the colors that the screen can show
+msgid "Color Grid"
+msgstr "Griglia dei colori"
+
 msgid "Low Brightness"
 msgstr "Luminosità bassa"
 
