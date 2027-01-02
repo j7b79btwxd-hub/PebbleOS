@@ -489,6 +489,21 @@ msgstr "Luminosité basse"
 msgid "Smooth Brightness"
 msgstr "Luminosité graduelle"
 
+msgid "First Action When Asleep"
+msgstr "Première action en veille"
+
+msgid "First Action"
+msgstr "Première action"
+
+msgid "Wake and Interact"
+msgstr "Réveiller et agir"
+
+msgid "Wake Only"
+msgstr "Réveiller seulement"
+
+msgid "Wake and Vibrate"
+msgstr "Réveiller et vibrer"
+
 msgid "Keyboard Vertical Offset"
 msgstr "Décalage du clavier"
 
