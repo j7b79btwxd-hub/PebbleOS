@@ -44,6 +44,9 @@
 #define BOTTOM_KEY_H PBL_IF_ROUND_ELSE(30, 36)
 #define OK_KEY_W     70
 #define OK_KEY_H     24
+//! Touching OK on a round display, which ends the text. Space is next to it, so only OK itself.
+#define OK_TOUCH_W   44
+#define OK_TOUCH_TOP 228
 
 //! Header of the window without keys
 #define NO_INPUT_HEADER_H 60
@@ -1601,6 +1604,21 @@ static void prv_click_config(void *context) {
   }
 }
 
+//! Where a finger presses a key. Fingers land low, so the last keys go down to the edge.
+static GRect prv_get_touch_rect(const TextEntryData *data, Key key) {
+  GRect rect = key.rect;
+#if PBL_ROUND
+  const GSize size = data->layer.bounds.size;
+  if (key.action == KeyActionOk) {
+    return GRect((size.w - OK_TOUCH_W) / 2, OK_TOUCH_TOP, OK_TOUCH_W, size.h - OK_TOUCH_TOP);
+  }
+  if (key.action != KeyActionType) {
+    rect.size.h = size.h - rect.origin.y;
+  }
+#endif
+  return rect;
+}
+
 static void prv_touch(TextEntryData *data, GPoint point, bool held) {
   if (data->variants) {
     for (int i = 0; i < prv_num_variants(data); i++) {
@@ -1631,13 +1649,9 @@ static void prv_touch(TextEntryData *data, GPoint point, bool held) {
     prv_list_words(data);
     return;
   }
-  for (int key = 0; key < prv_num_keys(data); key++) {
-    const Key k = prv_get_key(data, key);
-    GRect rect = k.rect;
-    if (PBL_IF_ROUND_ELSE(k.action == KeyActionOk, false)) {
-      // Everything below the other keys
-      rect = GRect(0, rect.origin.y, data->layer.bounds.size.w, data->layer.bounds.size.h);
-    }
+  // OK is the last one, over the keys above it
+  for (int key = prv_num_keys(data) - 1; key >= 0; key--) {
+    const GRect rect = prv_get_touch_rect(data, prv_get_key(data, key));
     if (grect_contains_point(&rect, &point)) {
       data->selected = (uint8_t)key;
       if (held) {
