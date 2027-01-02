@@ -284,6 +284,16 @@ bool compositor_hold_app(void);
  */
 bool compositor_compose_held_app(CompositorHeldFrameCallback callback);
 
+/**
+ * @brief Draw a thin line around the display, over everything else.
+ *
+ * Main only. A change sends the whole display once. After that, each frame draws the ring over
+ * the rows it sends. Needs CONFIG_SERVICE_COMPOSITOR_RING.
+ *
+ * @param color Color of the line, or GColorClear for none.
+ */
+void compositor_set_ring(GColor8 color);
+
 /** @brief Show the app again, undoing compositor_hold_app(). Main only. */
 void compositor_release_app(void);
 

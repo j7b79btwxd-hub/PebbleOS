@@ -14,6 +14,7 @@
 #include <pebble/services/compositor/compositor.h>
 #include <pebble/services/compositor/compositor_display.h>
 #include <pebble/services/compositor/compositor_private.h>
+#include <pebble/services/compositor/compositor_ring.h>
 
 // A display taking 24 rows per update, as a Sharp memory LCD with
 // CONFIG_DISPLAY_MAX_UPDATE_ROWS=24, that completes from its interrupt. The flush starts the next
@@ -64,6 +65,11 @@ FrameBuffer *compositor_get_framebuffer(void) {
 
 uint8_t *framebuffer_get_line(FrameBuffer *f, uint16_t y) {
   return &f->buffer[y * FRAMEBUFFER_BYTES_PER_ROW];
+}
+
+void framebuffer_dirty_all(FrameBuffer *f) {
+  f->dirty_rect = (GRect){{0, 0}, {PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT}};
+  f->is_dirty = true;
 }
 
 bool framebuffer_is_dirty(FrameBuffer *f) {
@@ -149,6 +155,14 @@ static void prv_run_main(void) {
     s_calls[i].fn(s_calls[i].data);
   }
   s_num_calls = 0;
+}
+
+// Ends the flush in flight, band after band
+static void prv_finish_flush(void) {
+  while (compositor_display_update_in_progress()) {
+    prv_band_out(0);
+    prv_run_main();
+  }
 }
 
 static void prv_assert_update(int idx, uint16_t y0, uint16_t y1) {
@@ -317,4 +331,74 @@ PBL_TEST(compositor_display, flush_between_bands_is_refused) {
   pbl_test_assert_eq(s_num_updates, 2);
   pbl_test_assert_eq(s_handler_count, 1);
   pbl_test_assert(s_handler_success);
+}
+
+PBL_TEST(compositor_display, ring_change_sends_every_row_once) {
+  // Nothing is dirty, but the ring changed
+  compositor_ring_set(GColorRedARGB8);
+  compositor_display_update(prv_handler);
+  prv_assert_update(0, 0, ROWS - 1);
+  pbl_test_assert_eq(prv_pixel(0, 100), GColorRedARGB8);
+  prv_finish_flush();
+  pbl_test_assert_eq(s_updates[s_num_updates - 1].y1, PBL_DISPLAY_HEIGHT - 1);
+  pbl_test_assert_eq(prv_pixel(0, 100), FILL);
+  pbl_test_assert_eq(prv_pixel(0, 0), FILL);
+
+  // Then only what is dirty goes out, with the ring over it
+  s_num_updates = 0;
+  compositor_display_update(prv_handler);
+  pbl_test_assert_eq(s_num_updates, 0);
+  prv_mark_rows(50, 52);
+  compositor_display_update(prv_handler);
+  prv_assert_update(0, 50, 52);
+  pbl_test_assert_eq(prv_pixel(0, 51), GColorRedARGB8);
+  pbl_test_assert_eq(prv_pixel(0, 53), FILL);
+  prv_finish_flush();
+  pbl_test_assert_eq(s_num_updates, 1);
+
+  // Removing it sends every row without it
+  s_num_updates = 0;
+  compositor_ring_set(0);
+  compositor_display_update(prv_handler);
+  pbl_test_assert_eq(prv_pixel(0, 100), FILL);
+  prv_finish_flush();
+  pbl_test_assert_eq(s_updates[s_num_updates - 1].y1, PBL_DISPLAY_HEIGHT - 1);
+}
+
+PBL_TEST(compositor_display, ring_change_waits_for_the_flush) {
+  prv_mark_rows(0, 47);
+  compositor_display_update(prv_handler);
+  compositor_ring_set(GColorRedARGB8);
+  compositor_display_update(prv_refused_handler);
+  pbl_test_assert(compositor_ring_is_pending());
+  prv_finish_flush();
+  pbl_test_assert_eq(s_num_updates, 2);
+
+  compositor_display_update(prv_handler);
+  pbl_test_assert(!compositor_ring_is_pending());
+  prv_finish_flush();
+  compositor_ring_set(0);
+  s_num_updates = 0;
+  compositor_display_update(prv_handler);
+  prv_finish_flush();
+}
+
+PBL_TEST(compositor_display, lost_ring_is_sent_again) {
+  s_fail_start_at = 1;
+  compositor_ring_set(GColorRedARGB8);
+  compositor_display_update(prv_handler);
+  pbl_test_assert(!s_handler_success);
+
+  s_num_updates = 0;
+  s_fail_start_at = 0;
+  prv_mark_rows(50, 52);
+  compositor_display_update(prv_handler);
+  prv_finish_flush();
+  pbl_test_assert_eq(s_updates[0].y0, 0);
+  pbl_test_assert_eq(s_updates[s_num_updates - 1].y1, PBL_DISPLAY_HEIGHT - 1);
+
+  s_num_updates = 0;
+  compositor_ring_set(0);
+  compositor_display_update(prv_handler);
+  prv_finish_flush();
 }
