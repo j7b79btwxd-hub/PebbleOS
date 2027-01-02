@@ -19,13 +19,13 @@
 //! While the watch is held up: time between readings, and readings in a row that end it
 #define RAISE_HOLD_INTERVAL_MS 500
 #define RAISE_LOWERED_READS    2
-//! The longest hold, two minutes, as a watch may also rest in the viewing pose, e.g. on a stand
-#define RAISE_MAX_HOLD_READS 240
 
-//! The viewing pose, in mg
 typedef struct {
+  // The viewing pose, in mg
   int16_t tilt_min; //!< towards the face
   int16_t side_max; //!< to the left or right
+  //! The longest hold, as a watch may also rest in the viewing pose, e.g. on a stand
+  uint16_t max_hold_reads;
 } RaiseLimits;
 
 typedef enum {
@@ -38,7 +38,7 @@ typedef struct {
   uint8_t reads;
   uint8_t misses; //!< movements in a row that were no raise
   uint8_t in_pose;
-  uint8_t hold_reads;
+  uint16_t hold_reads;
   uint8_t lowered;
   uint8_t still;
   bool in_view; //!< in the viewing pose since the last raise: it has to leave it first

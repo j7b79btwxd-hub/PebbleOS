@@ -42,6 +42,9 @@ static uint8_t s_last_settings[DeviceModeCount][ModeSettingCount - FIRST_LAST_SE
 #define LOW_POWER_VIBRATION 60
 //! In seconds, 0 for the default
 static uint8_t s_light_times[DeviceModeCount];
+#define DEFAULT_RAISE_TIME_S 45U
+//! In seconds, 0 for the default
+static uint8_t s_raise_times[DeviceModeCount];
 //! Each a DarkMode, or SETTING_DEFAULT. Normal is in the shell prefs.
 static uint8_t s_dark_modes[DeviceModeCount];
 
@@ -109,6 +112,9 @@ void device_mode_init(void) {
   }
   if (!device_mode_store_get(LIGHT_TIMES_KEY, s_light_times, sizeof(s_light_times))) {
     memset(s_light_times, 0, sizeof(s_light_times));
+  }
+  if (!device_mode_store_get(RAISE_TIMES_KEY, s_raise_times, sizeof(s_raise_times))) {
+    memset(s_raise_times, 0, sizeof(s_raise_times));
   }
   if (!device_mode_store_get(DARK_MODES_KEY, s_dark_modes, sizeof(s_dark_modes))) {
     memset(s_dark_modes, SETTING_DEFAULT, sizeof(s_dark_modes));
@@ -480,6 +486,20 @@ void device_mode_set_light_time_ms(DeviceMode mode, uint32_t time_ms) {
   }
   s_light_times[mode] = (uint8_t)(time_ms / 1000U);
   device_mode_store_set(LIGHT_TIMES_KEY, s_light_times, sizeof(s_light_times));
+}
+
+uint32_t device_mode_get_raise_time_ms(DeviceMode mode) {
+  uint8_t time_s = s_raise_times[mode];
+  if (time_s == 0) {
+    time_s = s_raise_times[DeviceModeNormal];
+  }
+  return (time_s ? time_s : DEFAULT_RAISE_TIME_S) * 1000U;
+}
+
+void device_mode_set_raise_time_ms(DeviceMode mode, uint32_t time_ms) {
+  s_raise_times[mode] = (uint8_t)(time_ms / 1000U);
+  device_mode_store_set(RAISE_TIMES_KEY, s_raise_times, sizeof(s_raise_times));
+  light_update_wake_gesture();
 }
 
 uint32_t device_mode_limit_light_time_ms(uint32_t time_ms) {

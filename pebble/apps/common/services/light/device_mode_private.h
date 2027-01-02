@@ -26,6 +26,7 @@ enum {
   SCHEDULE_KEY = 20,
   AUTO_SLEEP_KEY = 31,
   WATCHFACES_KEY = 32,
+  RAISE_TIMES_KEY = 33,
 };
 
 //! @return False if there is no value of that size

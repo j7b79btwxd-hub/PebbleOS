@@ -74,5 +74,5 @@ bool raise_hold(RaiseState *state, const RaiseLimits *limits, int16_t x, int16_t
     state->in_view = false;
     return false;
   }
-  return state->hold_reads < RAISE_MAX_HOLD_READS;
+  return state->hold_reads < limits->max_hold_reads;
 }
