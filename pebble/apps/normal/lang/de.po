@@ -636,6 +636,74 @@ msgstr "In Ruhe"
 msgid "after %u.%u s"
 msgstr "nach %u,%u s"
 
+msgid "Swipe Up"
+msgstr "Wisch nach oben"
+
+msgid "Swipe Down"
+msgstr "Wisch nach unten"
+
+msgid "Swipe Left"
+msgstr "Wisch nach links"
+
+msgid "Swipe Right"
+msgstr "Wisch nach rechts"
+
+msgid "Tap"
+msgstr "Tippen"
+
+msgid "Double Tap"
+msgstr "Doppeltippen"
+
+msgid "Long Press"
+msgstr "Langer Druck"
+
+msgid "Palm"
+msgstr "Handfläche"
+
+msgid "No gesture"
+msgstr "Keine Geste"
+
+#, c-format
+msgid "Fingers: %u"
+msgstr "Finger: %u"
+
+#, c-format
+msgid "Most seen: %u"
+msgstr "Maximum: %u"
+
+msgid "Chip"
+msgstr "Chip"
+
+msgid "Firmware"
+msgstr "Firmware"
+
+#. Number of the project that the maker of the touch chip gave to this watch
+msgid "Project"
+msgstr "Projekt"
+
+#. Which gestures the touch chip looks for
+msgid "Gestures"
+msgstr "Gesten"
+
+#. When the touch chip calls the watch
+msgid "Interrupts"
+msgstr "Interrupts"
+
+msgid "Not available"
+msgstr "Nicht verfügbar"
+
+msgid "Touch the screen"
+msgstr "Display berühren"
+
+#. Button hint: Down forgets what the touch test has seen
+msgid "Down: clear"
+msgstr "Unten: löschen"
+
+#. Button hint: Select shows the next page, followed by the number of this page
+#, c-format
+msgid "Select: next (%u/%u)"
+msgstr "Select: weiter (%u/%u)"
+
 #. In place of the picture of a watchface
 msgid "No preview"
 msgstr "Keine Vorschau"
