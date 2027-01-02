@@ -294,6 +294,9 @@ msgstr "Togli da cartella"
 msgid "Keep app installed"
 msgstr "Mantieni app"
 
+msgid "Native app"
+msgstr "Nativa"
+
 msgid "New folder"
 msgstr "Nuova cartella"
 

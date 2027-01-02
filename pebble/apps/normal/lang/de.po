@@ -294,6 +294,9 @@ msgstr "Aus Ordner nehmen"
 msgid "Keep app installed"
 msgstr "App behalten"
 
+msgid "Native app"
+msgstr "Integriert"
+
 msgid "New folder"
 msgstr "Neuer Ordner"
 

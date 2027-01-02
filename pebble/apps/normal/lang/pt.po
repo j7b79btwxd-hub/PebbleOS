@@ -294,6 +294,9 @@ msgstr "Tirar da pasta"
 msgid "Keep app installed"
 msgstr "Manter app"
 
+msgid "Native app"
+msgstr "Nativo"
+
 msgid "New folder"
 msgstr "Nova pasta"
 

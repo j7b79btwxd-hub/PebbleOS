@@ -294,6 +294,9 @@ msgstr "Sortir du dossier"
 msgid "Keep app installed"
 msgstr "Garder l'app"
 
+msgid "Native app"
+msgstr "Native"
+
 msgid "New folder"
 msgstr "Nouveau dossier"
 
