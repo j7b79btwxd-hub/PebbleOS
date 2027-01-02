@@ -22,7 +22,8 @@
 
 //! Columns of a row in the top left quarter, mirrored in the others
 typedef struct {
-  uint8_t start; //!< First visible pixel
+  uint8_t first; //!< First visible pixel, black up to the rounded corner
+  uint8_t start; //!< First colored pixel
   uint8_t gap;   //!< First black pixel
   uint8_t end;   //!< First pixel of the content
 } RingRow;
@@ -62,7 +63,10 @@ static uint8_t prv_edge(uint16_t y, uint16_t inset) {
 static RingRow prv_get_row(uint16_t y) {
   RingRow row = {
 #if PBL_ROUND
+    .first = pbl_display_round_inset(DISPLAY, y),
     .start = pbl_display_round_inset(DISPLAY, y),
+#else
+    .start = prv_edge(y, 0),
 #endif
     .gap = prv_edge(y, COMPOSITOR_RING_COLOR_PX),
     .end = prv_edge(y, COMPOSITOR_RING_COLOR_PX + COMPOSITOR_RING_GAP_PX),
@@ -76,7 +80,7 @@ static Ring *prv_create(void) {
   size_t covered = 0;
   for (uint16_t y = 0; y < HALF_HEIGHT; y++) {
     const RingRow row = prv_get_row(y);
-    covered += 4U * (row.end - row.start);
+    covered += 4U * (row.end - row.first);
   }
   Ring *ring = pbl_malloc(sizeof(*ring) + covered);
   for (uint16_t y = 0; ring != nullptr && y < HALF_HEIGHT; y++) {
@@ -120,19 +124,19 @@ void compositor_ring_apply(FrameBuffer *fb, uint16_t y0, uint16_t y1) {
   for (uint16_t y = y0; y <= y1; y++) {
     const RingRow *row = prv_find_row(y);
     uint8_t *line = (uint8_t *)framebuffer_get_line(fb, y);
-    const size_t covered = row->end - row->start;
-    const size_t colored = row->gap - row->start;
-    uint8_t *left = &line[row->start];
+    const size_t covered = row->end - row->first;
+    uint8_t *left = &line[row->first];
     uint8_t *right = &line[PBL_DISPLAY_WIDTH - row->end];
 
     memcpy(saved, left, covered);
     memcpy(saved + covered, right, covered);
     saved += 2 * covered;
 
-    memset(left, s_argb, colored);
-    memset(left + colored, GColorBlackARGB8, covered - colored);
-    memset(right, GColorBlackARGB8, covered - colored);
-    memset(right + covered - colored, s_argb, colored);
+    memset(left, GColorBlackARGB8, covered);
+    memset(right, GColorBlackARGB8, covered);
+    const size_t colored = row->gap - row->start;
+    memset(&line[row->start], s_argb, colored);
+    memset(&line[PBL_DISPLAY_WIDTH - row->gap], s_argb, colored);
   }
 }
 
@@ -144,9 +148,9 @@ void compositor_ring_restore(FrameBuffer *fb, uint16_t y0, uint16_t y1) {
   for (uint16_t y = y0; y <= y1; y++) {
     const RingRow *row = prv_find_row(y);
     uint8_t *line = (uint8_t *)framebuffer_get_line(fb, y);
-    const size_t covered = row->end - row->start;
+    const size_t covered = row->end - row->first;
 
-    memcpy(&line[row->start], saved, covered);
+    memcpy(&line[row->first], saved, covered);
     memcpy(&line[PBL_DISPLAY_WIDTH - row->end], saved + covered, covered);
     saved += 2 * covered;
   }

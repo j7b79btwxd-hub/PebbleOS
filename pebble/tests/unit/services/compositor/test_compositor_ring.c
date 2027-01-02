@@ -121,19 +121,31 @@ PBL_TEST(compositor_ring, follows_the_edge_without_holes) {
     if (first > 0) {
       pbl_test_assert_eq(prv_pixel(first - 1, y), CONTENT);
     }
+    pbl_test_assert(prv_pixel(first, y) != CONTENT);
     for (uint16_t x = first; x < PBL_DISPLAY_WIDTH / 2; x++) {
       const uint8_t pixel = prv_pixel(x, y);
       pbl_test_assert_eq(prv_pixel(LAST_X - x, y), pixel);
       pbl_test_assert_eq(prv_pixel(x, LAST_Y - y), pixel);
-      // The edge is colored, and the color never touches the content
-      if (x == first) {
-        pbl_test_assert_eq(pixel, RING);
-      } else if (pixel == CONTENT) {
+      // The color never touches the content
+      if (pixel == CONTENT) {
         pbl_test_assert(prv_pixel(x - 1, y) != RING);
         pbl_test_assert(y > 0 && prv_pixel(x, y - 1) != RING);
       }
     }
   }
+}
+
+PBL_TEST(compositor_ring, outer_corners_are_round) {
+  compositor_ring_set(RING);
+  compositor_ring_take();
+  compositor_ring_apply(&s_fb, 0, LAST_Y);
+  // A round display has no corners to cut
+  const uint8_t corner = PBL_IF_ROUND_ELSE(RING, GAP);
+  const uint16_t x = prv_hidden(0);
+  pbl_test_assert_eq(prv_pixel(x, 0), corner);
+  pbl_test_assert_eq(prv_pixel(LAST_X - x, 0), corner);
+  pbl_test_assert_eq(prv_pixel(x, LAST_Y), corner);
+  pbl_test_assert_eq(prv_pixel(LAST_X - x, LAST_Y), corner);
 }
 
 PBL_TEST(compositor_ring, draws_only_the_rows_of_the_flush) {
